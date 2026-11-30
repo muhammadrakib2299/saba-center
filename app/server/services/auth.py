@@ -1665,6 +1665,7 @@ def _link_member(
             full_name=member.display_name,
             role=UserRole.OWNER if _nobody_linked_yet(session) else UserRole.MEMBER,
         )
+        _note_account(user, member)
         _clear_failures(f"id:{identifier.strip().lower()}")
         return user
     if not passwords.verify_password(user.password_hash, password):
@@ -1693,7 +1694,15 @@ def _link_member(
         )
     if member.display_name and not user.full_name:
         user.full_name = users.normalise_full_name(member.display_name)
+    _note_account(user, member)
     return user
+
+
+def _note_account(user: User, member: gateway.Member) -> None:
+    """The person's Saba MoBeLa account id, as the website said it just now (**D254**): kept to
+    be shown on My account. A website that sends none leaves what was kept."""
+    if member.account_id and user.website_account_id != member.account_id:
+        user.website_account_id = member.account_id
 
 
 def _nobody_linked_yet(session: Session) -> bool:
@@ -2467,6 +2476,7 @@ def _admit_by_handoff(
         )
     if answer.member.display_name and not user.full_name:
         user.full_name = users.normalise_full_name(answer.member.display_name)
+    _note_account(user, answer.member)
     center.keep(user, answer.tokens)
     return _complete_login(
         session, user, identifier=identifier, ip=ip, user_agent=user_agent, via=via
@@ -3384,6 +3394,8 @@ def status(
         "account_url": None if get_settings().server_mode else gateway.account_url(),
         # Where Help's *API reference* opens on a PC: center's (D219). The site has its own.
         "api_reference_url": None if get_settings().server_mode else gateway.api_reference_url(),
+        # The website's own address (D254): the key dialog links to a client's Admin Portal page.
+        "website_url": gateway.website_url(),
         "password_known": _password_known(session, principal),
         "screen_locked": bool(principal and principal.screen_locked),
         "screen_pin_set": bool(principal and has_screen_pin(session, principal.user_id)),

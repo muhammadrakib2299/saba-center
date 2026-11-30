@@ -41,6 +41,7 @@ import hashlib
 import json
 import secrets
 import time
+import uuid
 from dataclasses import dataclass, field
 from email.utils import formatdate
 
@@ -64,6 +65,18 @@ class FakeMember:
     suspended: bool = False
     enrolled: bool = True
     codes: list[str] = field(default_factory=list)
+    #: The member's account id at the website, sent as ``member.account_id`` (D254).
+    account_id: str = field(default_factory=lambda: str(uuid.uuid4()))
+
+
+@dataclass
+class FakeClient:
+    """A client of the website's, as its client lookups answer for a team project (D254)."""
+
+    email: str
+    display_name: str | None = None
+    status: str = "active"
+    account_id: str = field(default_factory=lambda: str(uuid.uuid4()))
 
 
 @dataclass
@@ -184,6 +197,20 @@ class FakeCenter:
         #: The version the website offers this project's program (`GET /update`, 2026-11-29),
         #: set with `offer`; None while none is.
         self.offered: dict | None = None
+        #: The website's clients, by account id, as its lookups answer a team project (D254).
+        self.clients: dict[str, FakeClient] = {}
+        #: Whether members may look clients up (*Clients: View*); off, the lookups answer 403.
+        self.may_find_clients = True
+        #: A website from before D254: no lookups at all, so a plain NOT_FOUND for their paths.
+        self.without_client_lookups = False
+        #: A status the lookups answer instead (429 for the website's own rate limit, say).
+        self.client_lookups_refused_with: int | None = None
+
+    def client(self, email: str, display_name: str | None = None, **changes: object) -> FakeClient:
+        """A client of the website's, found by its lookups (D254)."""
+        made = FakeClient(email=email.lower(), display_name=display_name, **changes)  # type: ignore[arg-type]
+        self.clients[made.account_id] = made
+        return made
 
     def offer(
         self,
@@ -319,7 +346,55 @@ class FakeCenter:
             return self._update(request)
         if path == "/update/installer" and request.method == "GET":
             return self._update_installer(request)
+        if path == "/clients" and request.method == "GET" and not self.without_client_lookups:
+            return self._find_clients(request)
+        if (
+            path.startswith("/clients/")
+            and request.method == "GET"
+            and not self.without_client_lookups
+        ):
+            return self._get_client(request, path.removeprefix("/clients/"))
         return _error(404, "NOT_FOUND", "The requested resource was not found.")
+
+    def _client_out(self, client: FakeClient) -> dict:
+        return {
+            "account_id": client.account_id,
+            "email": client.email,
+            "display_name": client.display_name,
+            "status": client.status,
+            "created_at": "2026-11-20T00:00:00Z",
+        }
+
+    def _find_clients(self, request: httpx.Request) -> httpx.Response:
+        """As the website's `GET /center/clients` answers (its CG-17, D254): a member with
+        *Clients: View* searching by address or name; closed clients never listed."""
+        if self._authorized(request) is None:
+            return _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        if self.client_lookups_refused_with is not None:
+            return _error(self.client_lookups_refused_with, "RATE_LIMITED", "Too many requests.")
+        if not self.may_find_clients:
+            return _error(403, "FORBIDDEN", "You do not have permission to do this.")
+        needle = (request.url.params.get("q") or "").strip().lower()
+        limit = int(request.url.params.get("limit") or 10)
+        found = [
+            self._client_out(client)
+            for client in self.clients.values()
+            if client.status != "closed"
+            and (needle in client.email or needle in (client.display_name or "").lower())
+        ]
+        return httpx.Response(200, json={"items": found[:limit]})
+
+    def _get_client(self, request: httpx.Request, account_id: str) -> httpx.Response:
+        """As the website's `GET /center/clients/{id}`: the client, or CLIENT_NOT_FOUND for an id
+        that is none of its clients (unknown, staff, the first System Admin, alike)."""
+        if self._authorized(request) is None:
+            return _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        if not self.may_find_clients:
+            return _error(403, "FORBIDDEN", "You do not have permission to do this.")
+        client = self.clients.get(account_id.lower())
+        if client is None:
+            return _error(404, "CLIENT_NOT_FOUND", "No client has that account ID.")
+        return httpx.Response(200, json=self._client_out(client))
 
     def _sign_in(self, request: httpx.Request, body: dict) -> httpx.Response:
         # As the website does: a proof that is sent is checked before the password (D218).
@@ -387,7 +462,11 @@ class FakeCenter:
             200,
             json={
                 **self._tokens(session_id, jkt),
-                "member": {"email": member.email, "display_name": member.display_name},
+                "member": {
+                    "email": member.email,
+                    "display_name": member.display_name,
+                    "account_id": member.account_id,
+                },
                 "project": {"key": "tg_sell", "name": "Saba Center"},
             },
         )
@@ -429,7 +508,11 @@ class FakeCenter:
             200,
             json={
                 **self._tokens(session_id, offer.jkt),
-                "member": {"email": member.email, "display_name": member.display_name},
+                "member": {
+                    "email": member.email,
+                    "display_name": member.display_name,
+                    "account_id": member.account_id,
+                },
                 "project": {"key": "tg_sell", "name": "Saba Center"},
             },
         )
@@ -471,7 +554,11 @@ class FakeCenter:
             200,
             json={
                 **self._tokens(session_id, None),
-                "member": {"email": member.email, "display_name": member.display_name},
+                "member": {
+                    "email": member.email,
+                    "display_name": member.display_name,
+                    "account_id": member.account_id,
+                },
                 "project": {"key": "tg_sell", "name": "Saba Center"},
             },
         )
@@ -542,7 +629,11 @@ class FakeCenter:
         return httpx.Response(
             200,
             json={
-                "member": {"email": member.email, "display_name": member.display_name},
+                "member": {
+                    "email": member.email,
+                    "display_name": member.display_name,
+                    "account_id": member.account_id,
+                },
                 "project": {"key": "tg_sell", "name": "Saba Center"},
                 "session": {"id": "s", "created_at": "2026-11-12T00:00:00Z", "device_name": None},
             },

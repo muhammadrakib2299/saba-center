@@ -228,6 +228,7 @@ def summarise(session: Session, user: User) -> dict:
         "updated_at": user.updated_at,
         "deleted_at": user.deleted_at,
         "team": user.team or "",
+        "website_account_id": user.website_account_id,
     }
 
 

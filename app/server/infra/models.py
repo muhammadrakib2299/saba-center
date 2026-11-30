@@ -1586,6 +1586,10 @@ class User(Base):
     center_refresh_enc: Mapped[bytes | None] = mapped_column(LargeBinary)
     """The gateway's refresh token for this PC's session, sealed with the vault key under AAD
     ``users:center_refresh:<id>``. Spent and replaced at every refresh; NULL once signed out."""
+    website_account_id: Mapped[str | None] = mapped_column(String(36))
+    """This person's Saba MoBeLa account id, as the website last said it at a sign-in or a
+    check (**D254**): shown on My account, where the owner asked to see it. Not a secret and
+    not an authority -- nothing here is decided on it. NULL until the website sends it."""
     created_by: Mapped[int | None] = mapped_column(Integer)
     """The user who created this one; NULL for the owner who claimed the installation."""
     created_at: Mapped[datetime] = mapped_column(UtcDateTime, default=utcnow)

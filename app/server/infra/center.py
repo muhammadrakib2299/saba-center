@@ -31,6 +31,7 @@ from __future__ import annotations
 import hashlib
 import ipaddress
 import os
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from email.utils import parsedate_to_datetime
@@ -122,6 +123,29 @@ class Tokens:
 class Member:
     email: str
     display_name: str | None
+    #: The person's Saba MoBeLa account id, as the website sends it since **D254** (its
+    #: ``MemberOut.account_id``); None from a website that does not send it yet.
+    account_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class WebsiteClient:
+    """A client as the website tells a team project about them (**D254**, the website's CG-17):
+    their account id -- which is the hub's tenant (D188) -- their address, name and status."""
+
+    account_id: str
+    email: str
+    display_name: str | None
+    status: str
+    created_at: str | None = None
+
+
+def _account_id(value: object) -> str | None:
+    """An account id the website sent, as the hub writes one (a UUID, lower case), or None."""
+    try:
+        return str(uuid.UUID(str(value))) if value else None
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -326,7 +350,9 @@ def _signed_in(body: dict, *, address: str) -> SignedIn:
     return SignedIn(
         tokens=_tokens(body),
         member=Member(
-            email=str(member.get("email") or address), display_name=str(name) if name else None
+            email=str(member.get("email") or address),
+            display_name=str(name) if name else None,
+            account_id=_account_id(member.get("account_id")),
         ),
     )
 
@@ -461,6 +487,16 @@ def password_reset_url() -> str | None:
     ``center_origin``), so the website is that host without it. ``None`` for an address that may
     not be used, exactly as a sign-in would refuse it.
     """
+    site = website_url()
+    return f"{site}/password-reset/request" if site else None
+
+
+def website_url() -> str | None:
+    """The website's own address, made of the one this app was given: the gateway is served at
+    ``center.`` in front of the website's host (the website's ``center_origin``), so the website
+    is that host without it. For links to its pages -- *Forgot password?*, a client's page in
+    the Admin Portal from the key dialog (**D254**). ``None`` for an address that may not be
+    used, exactly as a sign-in would refuse it."""
     try:
         base_url()
     except CenterUnreachable:
@@ -469,7 +505,7 @@ def password_reset_url() -> str | None:
     host = parts.netloc.lower()
     if host.startswith("center."):
         host = host[len("center.") :]
-    return f"{parts.scheme}://{host}/password-reset/request"
+    return f"{parts.scheme}://{host}"
 
 
 def exchange(*, code: str, verifier: str, device: Device) -> SignedIn:
@@ -549,7 +585,98 @@ def me(access_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Member:
     )
     member = body.get("member") if isinstance(body.get("member"), dict) else {}
     name = member.get("display_name")
-    return Member(email=str(member.get("email") or ""), display_name=str(name) if name else None)
+    return Member(
+        email=str(member.get("email") or ""),
+        display_name=str(name) if name else None,
+        account_id=_account_id(member.get("account_id")),
+    )
+
+
+def _website_client(body: dict) -> WebsiteClient | None:
+    account_id = _account_id(body.get("account_id"))
+    if account_id is None:
+        return None
+    name = body.get("display_name")
+    return WebsiteClient(
+        account_id=account_id,
+        email=str(body.get("email") or ""),
+        display_name=str(name) if name else None,
+        status=str(body.get("status") or ""),
+        created_at=str(body["created_at"]) if body.get("created_at") else None,
+    )
+
+
+def find_clients(
+    access_token: str, query: str, *, limit: int = 10, timeout: float = TIMEOUT_SECONDS
+) -> list[WebsiteClient]:
+    """The website's clients whose address or name holds ``query`` (**D254**), as the member
+    whose token this is may see them: the website answers only a team project's member who
+    holds *Clients: View* there (``customer:read``) and refuses anyone else with 403, raised
+    here as :class:`CenterRefusal`. Closed clients, staff and the first System Admin are never
+    in it -- the website's rule, not this side's. A website from before D254 answers 404, raised
+    as :class:`CenterUnreachable` (it did not answer the question)."""
+    try:
+        body = _call(
+            "GET",
+            "/clients",
+            timeout=timeout,
+            params={"project": PROJECT, "q": query, "limit": limit},
+            sign=lambda: _authorization("GET", "/clients", access_token),
+        )
+    except CenterRefusal as refusal:
+        if refusal.status == 404:
+            raise _no_lookups_yet() from None
+        raise
+    items = body.get("items") if isinstance(body.get("items"), list) else []
+    found = (_website_client(item) for item in items if isinstance(item, dict))
+    return [client for client in found if client is not None]
+
+
+def get_client(
+    access_token: str, account_id: str, *, timeout: float = TIMEOUT_SECONDS
+) -> WebsiteClient | None:
+    """One client, by their account id (**D254**): what the website says they are, or None
+    when that id is no client of the website's -- unknown, staff, or the first System Admin,
+    which the website answers alike so that nothing tells them apart. A closed client is
+    answered, with its status, so that a key is refused for the right reason. Only a UUID is
+    ever written into the address."""
+    cleaned = _account_id(account_id)
+    if cleaned is None:
+        return None
+    path = f"/clients/{cleaned}"
+    try:
+        body = _call(
+            "GET",
+            path,
+            timeout=timeout,
+            params={"project": PROJECT},
+            sign=lambda: _authorization("GET", path, access_token),
+        )
+    except CenterRefusal as refusal:
+        if refusal.status == 404 and refusal.code == CLIENT_NOT_FOUND:
+            return None
+        if refusal.status == 404:
+            raise _no_lookups_yet() from None
+        raise
+    found = _website_client(body)
+    if found is None:
+        # A 200 without a client in it is a website that did not answer the question -- never
+        # *no such client*, which only its own CLIENT_NOT_FOUND says.
+        raise CenterUnreachable("sabamobela.com answered a client lookup without a client.")
+    return found
+
+
+#: What the website calls an id that is no client of its own (**D254**), as told apart from
+#: ``NOT_FOUND``, which it answers for an address it does not have at all.
+CLIENT_NOT_FOUND = "CLIENT_NOT_FOUND"
+
+
+def _no_lookups_yet() -> CenterUnreachable:
+    """A website from before **D254** has no client lookups and answers their addresses with a
+    plain ``NOT_FOUND`` -- the very answer it gives for a page it does not have. That is never
+    read as *no such client*: a key would be refused for a client who exists. It is the website
+    not answering the question, so what the hub already knows is used instead."""
+    return CenterUnreachable("sabamobela.com does not answer client lookups yet.")
 
 
 def sign_out(access_token: str) -> None:

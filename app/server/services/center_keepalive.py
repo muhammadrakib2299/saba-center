@@ -54,6 +54,11 @@ def run(session: Session) -> dict:
         report["checked"] += 1
         with _asking:
             report[_check(session, user)[0]] += 1
+            # Kept now, person by person (review of D254): a refresh token the check just spent
+            # is good nowhere else, and one transaction across everybody held the write lock
+            # through the next person's network wait -- a commit that then failed lost the new
+            # pair and signed this person out for nothing they did.
+            session.commit()
     auth.flush_closures(session)
     return report
 
@@ -77,7 +82,7 @@ def _check(
         if access is None:
             return _within_the_offline_days(session, user)
         try:
-            gateway.me(access, timeout=timeout)
+            member = gateway.me(access, timeout=timeout)
         except gateway.CenterRefusal as refusal:
             if refusal.status != 401:
                 raise
@@ -86,7 +91,11 @@ def _check(
             access = _refreshed(user, timeout=timeout)
             if access is None:
                 return _within_the_offline_days(session, user)
-            gateway.me(access, timeout=timeout)
+            member = gateway.me(access, timeout=timeout)
+        # Who the website says this is, kept for My account (D254) -- so a person signed in
+        # before the website sent their account id sees it after the next check.
+        if member.account_id and user.website_account_id != member.account_id:
+            user.website_account_id = member.account_id
     except gateway.CenterUnreachable:
         auth.mark_offline(user.id, True)
         return _within_the_offline_days(session, user)

@@ -27,6 +27,15 @@ the same batch, so a hand-off sent again after a dropped answer changes nothing.
 ``PUT /hub/v1/staff/tenants/{tenant}`` makes a client the hub has not met yet -- one who has
 never signed in with the program, and so has no row -- so that a key can be tied to them. It
 takes ``hub.manage``, as a client's limits do.
+
+**The team's own files** (**D254**; the owner, 30 Nov 2026: a key for the team as well as for a
+client). Staff may make a key on purpose for the team's own stock: what it sends is the team's,
+as what a team member's desktop imports is (D235), and goes to the **house**. Such a key is
+named here by the word ``house`` in the tenant's place, never by an id: the hub resolves the
+word to its house itself (`app/hub/house.py`), so center never needs the house's id, and an id
+-- a client's, pasted or chosen -- can never reach the house. A UUID that happens to be the
+house's own is still refused below, as before. The batch is center's as any other
+(``source`` ``center``, naming the key), only under the house.
 """
 
 from __future__ import annotations
@@ -68,6 +77,8 @@ from app.hub.staff import (
 #: What center's hand-off job holds, and what these routes ask for.
 DELIVER = "hub.deliver"
 SOURCE = "center"
+#: The word a key made for the team's own stock is named by, in the tenant's place (**D254**).
+HOUSE = "house"
 
 _TENANT = re.compile(r"^[0-9a-fA-F-]{32,36}$")
 _NO_STORE = {"Cache-Control": "no-store"}
@@ -98,9 +109,18 @@ def sender_for(request: Request, caller: StaffCaller, tenant: str) -> Sender:
     that follows is the tenant's, and never under this one's wider sight."""
     if DELIVER not in caller.may:
         raise StaffForbidden()
-    tenant_id = _tenant_id(tenant)
     database = _state(request).database
     assert database is not None  # require_staff refused already
+    if tenant == HOUSE:
+        # A key staff made on purpose for the team (D254): the hub's own house, found or made
+        # as a team desktop's first send finds or makes it. Never reached by an id.
+        from app.hub.house import house_of
+
+        house, status = house_of(database)
+        if status != "active":
+            raise IntakeRefused(403, "SUSPENDED", "The team's own store is suspended at the hub.")
+        return Sender(tenant=house, source=SOURCE, name=caller.person[:80])
+    tenant_id = _tenant_id(tenant)
     with database.session() as db:
         as_staff(db)
         known = db.execute(

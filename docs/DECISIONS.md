@@ -8098,3 +8098,91 @@ best decision".*
   with No and with Yes; an update, a silent run, `--delete-app-data`, another copy installed,
   and a folder that cannot be deleted; and what is named is exactly what is deleted. Each was
   watched to fail with its fix taken back out.
+
+### D254 — A delivery key says whose accounts it sends: the team's own, or a client found on sabamobela.com; the Account ID is shown
+
+*2026-11-30. The owner, on center.sabamobela.com: "Create API for imports accounts or select all
+options then can't create API. There need provide the Account ID. But in UI of any pages i can't
+see the ID. In User Profile page need show the ID", and "At first we need fix the Imports accounts
+via API, API create workflow". Asked whose accounts a key should deliver, he chose **the team's
+own and a client's** ("Team + client").*
+
+- **What was wrong, reproduced on the live site.** New key → *Import preset* (or every
+  permission ticked) → *Create* stayed off: "Choose whose files this key will send."
+  `GET /api-keys/clients` answered `connected, may_tie, items: []` -- the hub had met no client
+  -- so D252's picker offered only a box: "Their ID: the last part of their page's address in the
+  website's Admin Portal". The website's client page had shown the ID with a Copy button since
+  2026-11-25, but nothing here said so, and nothing anywhere showed a person their own. Under it:
+  1. *An id pasted was checked for its shape only.* `_make_known` made a hub tenant of any UUID,
+     so a typo, or a member of staff's own id, became a "client" nobody was.
+  2. *The team's own stock could not be delivered to by key.* D252 offered no house, and the
+     hub's center door refused it (`NOT_A_CLIENT`); a team member with files and no desktop app had
+     no way in but a client's name.
+  3. *The dialog offered every permission on a server,* where a key reaches only delivery, live
+     prices and the MCP's reads (D211). Ticking everything ticked `imports.run`, which demanded
+     a client; the rest did nothing there.
+- **Whose accounts** (`ApiKeyCreate.delivers_for`, `ApiKeyOut.delivers_for`). Where deliveries go
+  on to the hub, a delivery key says it once: **`team`** -- the team's own stock -- or
+  **`client`** with the client's Account ID. Never both (`key.whose_both`); either needs
+  `hub.manage`, as tying did (D234); on a site with no hub neither is said (`key.no_hub`).
+- **The team's own key goes to the house** (`api_keys.HOUSE`, `app/hub/staff_intake.HOUSE`).
+  Stored as the hub's *word* `house`, never an id: center needs no house id (the hub draws it,
+  D235), and an id -- pasted or chosen -- can never reach the house; a UUID that is the house's
+  own is still refused as before. The hub resolves the word with `house_of` and the batch is
+  center's as any other (`source` `center`, the key named, no computer, nobody signed in), only
+  under the house. This amends D252's "the house is never offered": it is still never offered
+  *as a client*. The upload page's key check says "goes to the team's own stock at the hub".
+- **A client is found, not pasted** (website CG-17). `GET /api-keys/clients?q=` asks
+  sabamobela.com -- `GET /api/v1/center/clients`, as the person making the key, with their own
+  website session -- for clients by name or email, each with what the hub holds for them;
+  without `q`, the hub's and the keys' clients as before. Only a team project's member with
+  *Clients: View* (`customer:read`) may ask; the website answers under its client list's rules
+  (no staff, never the first System Admin, closed left out).
+- **An Account ID is confirmed before anything is tied** (`GET /api-keys/clients/{id}`, and on
+  create and update). Asked of the website (`GET /api/v1/center/clients/{id}`): not a client
+  (`key.client_unknown`), closed (`key.client_closed`) and blocked (`key.client_suspended`) are
+  refused, in words that say what to do. The website out of reach, the person's website session
+  ended, or *Clients: View* missing: a client the hub already holds is tied as D252 allowed;
+  any other is refused, to try again (`key.client_unconfirmed`, 503). No label given: the
+  client's name on the website.
+- **Deployment order cannot strand a client.** The website answers an address it does not have
+  with the very `NOT_FOUND` it would give a missing record, so its lookup's "not a client" is
+  its own code, `CLIENT_NOT_FOUND`, and center reads a plain `NOT_FOUND` from the lookups as *the
+  website does not answer this yet* -- the fallback above -- never as *no such client*.
+- **The person's own website session, kept whatever the request does.** Asking as the person
+  may spend their refresh token for a new pair; it is done in a transaction of its own and
+  committed, so a key refused afterwards does not lose the new token and sign them out.
+- **On a server, only what works from another machine** (`ScopeOut.remote`). Read off the code,
+  not listed by hand: what the routes another device may reach ask for (`deps.REMOTE_ROUTES`:
+  `imports.run`, `prices.read`) and what the MCP's read-only tools ask beyond that (`audit.read`,
+  `hub.read`). The dialog offers only these there; `POST` refuses the others
+  (`key.scope_not_remote`). On a PC nothing changes.
+- **The Account ID is shown.** Center's *My account* shows the person's Saba MoBeLa Account ID
+  with Copy (`users.website_account_id`, migration `b6d1e8f3a9c2`, from the website's
+  `MemberOut.account_id` at every sign-in, hand-off and check). The website shows it on *My
+  account* and as *Account ID* on a client's page and list (its CP-16). The key dialog shows a
+  chosen client's whole Account ID with Copy and *Open in Admin Portal* (`session.website_url`).
+- **Send by API.** *Key created* for a delivery key says whose accounts it sends and gives the
+  two requests a partner's program makes: `GET /api/v1/imports/key` and
+  `POST /api/v1/imports/upload` with the key as `x-api-key`.
+- **Tests.** `tests/test_center_reads_the_hub.py` (team key, both refused, search, confirmation
+  and its three refusals, default label, a website without lookups, a member without *Clients:
+  View*, remote permissions, My account's id), `tests/test_an_upload_key_is_tied_to_a_client.py`
+  (team keys in the service), `tests/test_the_hub_takes_a_clients_files_from_center.py` (the
+  house by its word, and a suspended house, on PostgreSQL), `keyClients.test.mjs`.
+- **An independent review, the same evening, and what it changed.** (1) *A team key could not be
+  rotated*: `rotate` handed the word `house` to `mint` as a client's id, which refused it, so a
+  leaked team key could never be given a new secret -- it rotates as the team's now, tested.
+  (2) *A client chosen and left could still be sent*: the dialog kept the id while the picker,
+  shown again, started empty; leaving *A client* (or unticking delivery) forgets the client now
+  (`chooseWhose`). (3) *A name filled in for one client followed the key to the next*: a name
+  the dialog filled is replaced by the next choice and cleared by *Change*; one the person typed
+  stays. (4) *Only a 401 is a website session that ended*: the website's rate limit and other
+  refusals are "try again", not "sign in again"; a search is two characters once its blanks are
+  gone (`key.search_short`). (5) *A garbled answer is not "no such client"*: a 200 with no client
+  in it is the website not answering. And (6), the risk behind "the new token pair is always
+  kept": the keepalive job now commits person by person (`center_keepalive.run`), so one slow
+  check never holds the write lock until another person's commit fails and loses the refresh
+  token it had just spent. Left as decided (D252): with the website out of reach, a client the
+  hub already holds is still tied -- including any phantom tenant made before D254 from a pasted
+  id; a one-off clean-up of hub tenants with no batches would close that.

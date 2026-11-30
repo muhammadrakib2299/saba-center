@@ -1295,6 +1295,14 @@ class ScopeOut(BaseModel):
     key: str
     label: str
     description: str
+    remote: bool = False
+    """Whether a key with it can do anything from another machine (**D254**): what the routes
+    another device may reach ask for, and the remote MCP's tools. On a server every caller is
+    another machine, so only these are offered there, and the others are refused."""
+
+
+#: Whose accounts a delivery key sends (**D254**): the team's own stock, or one client's.
+DeliversFor = Literal["team", "client"]
 
 
 class ApiKeyCreate(BaseModel):
@@ -1305,20 +1313,27 @@ class ApiKeyCreate(BaseModel):
     """Permission keys. Empty — the default — is a read-only key: everything that only asks
     *are you authenticated*, and nothing that names a permission."""
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    delivers_for: DeliversFor | None = None
+    """Whose accounts a key that delivers sends (**D254**): ``team`` -- the team's own stock,
+    with no client -- or ``client``, with ``client`` set. Left out, ``client`` says it."""
     client: str | None = Field(default=None, max_length=36)
-    """The client this key sends account files for (**D234**): their id, from their page in the
-    website's Admin Portal. A key that uploads needs one; a key that only reads does not."""
+    """The client this key sends account files for (**D234**): their Account ID, as the
+    website's Admin Portal shows it, confirmed with sabamobela.com before the key is made
+    (**D254**). A key that uploads needs one, or ``delivers_for`` ``team``."""
     client_label: str | None = Field(default=None, max_length=60)
-    """What you call that client. A note for the list of keys."""
+    """What you call that client. A note for the list of keys; the client's name on the
+    website when left out."""
 
 
 class ApiKeyUpdate(BaseModel):
     """What may change on a live key (**D213**): its name, fewer permissions, an earlier end --
-    and a client, once, for a key that has none (**D234**). A field left out is left as it is."""
+    and whose accounts it delivers, once, for a key that says nobody's (**D234**, **D254**). A
+    field left out is left as it is."""
 
     name: str | None = Field(default=None, min_length=1, max_length=60)
     scopes: list[str] | None = None
     expires_in_days: int | None = Field(default=None, ge=1, le=3650)
+    delivers_for: DeliversFor | None = None
     client: str | None = Field(default=None, max_length=36)
     client_label: str | None = Field(default=None, max_length=60)
 
@@ -1351,26 +1366,40 @@ class ApiKeyOut(BaseModel):
     """How many requests this key has made — the cheap answer to *"is anything still using
     it?"*, which is the question that decides whether revoking it is safe."""
     client: str | None = None
-    """The client whose files this key sends (**D234**), or null: it cannot upload."""
+    """The client whose files this key sends (**D234**), or null: the team's own key
+    (``delivers_for`` ``team``), or a key that cannot upload."""
     client_label: str = ""
+    delivers_for: DeliversFor | None = None
+    """Whose accounts it delivers (**D254**): ``team``, ``client``, or null for nobody yet."""
     needs_client: bool = False
     """A live key that delivers, tied to nobody, where deliveries go on to the hub: every
-    upload it tries is refused until it is given its client (**D252**)."""
+    upload it tries is refused until it is told whose accounts it sends (**D252**, **D254**)."""
 
 
 class KeyClientOut(BaseModel):
-    """A client a key may be tied to (**D252**): one the hub knows, or one a key already names."""
+    """A client a key may be tied to (**D252**, **D254**): one the website found, one the hub
+    knows, or one a key already names."""
 
     tenant_id: str
+    """Their Account ID on sabamobela.com, which is the hub's tenant (D188)."""
     label: str = ""
     """What the team calls them, from the newest key tied to them. The hub has no names."""
     status: str
-    """``active`` · ``suspended`` (the hub takes nothing for them) · ``unknown`` (a key names
-    them and the hub's list did not)."""
+    """At the hub: ``active`` · ``suspended`` (the hub takes nothing for them) · ``unknown``
+    (not in the hub's list: one it has not met yet, or a list that could not be read)."""
     accounts: int = 0
     batches_30d: int = 0
     last_batch_at: str | None = None
     live_keys: int = 0
+    email: str = ""
+    """Their address on sabamobela.com, when the website was asked (**D254**)."""
+    name: str = ""
+    """Their name on sabamobela.com, when the website was asked and they gave one."""
+    website_status: str = ""
+    """On sabamobela.com: ``active`` · ``pending`` (email not confirmed yet) · ``suspended`` ·
+    ``closed``; empty when the website was not asked."""
+    source: Literal["website", "hub", "key"] = "hub"
+    """Where this entry came from: found on the website, known to the hub, or named by a key."""
 
 
 class KeyClientsOut(BaseModel):
@@ -1382,7 +1411,10 @@ class KeyClientsOut(BaseModel):
     """Whether the person asking may tie a key to a client (``hub.manage``)."""
     items: list[KeyClientOut]
     error: str | None = None
-    """The hub's sentence when its list could not be read; the clients keys name are still here."""
+    """Why something could not be read -- the hub's list, or the website -- in one sentence;
+    what could be read is still here."""
+    website: Literal["ok", "unreachable", "forbidden", "signed_out", "off"] = "off"
+    """How asking sabamobela.com went (**D254**): ``off`` when nothing was searched for."""
 
 
 class ApiKeyMintedOut(BaseModel):
@@ -1490,6 +1522,10 @@ class SessionOut(BaseModel):
     program uses are made (D219). Opened there directly, the installed app hands it to the
     person's browser (2026-11-25). ``None`` on the server, whose reference is its own
     ``/api/docs``."""
+    website_url: str | None = None
+    """The website's own address -- ``https://sabamobela.com`` -- for links to its pages: the
+    key dialog's *Open in Admin Portal* for a client (**D254**). ``None`` without a usable
+    sign-in server address."""
     password_known: bool = True
     """``False`` only for a signed-in person who came in from the website and has never signed
     in on the form here (**D128**): this app has not seen their password, so what asks for it
@@ -3634,6 +3670,9 @@ class UserOut(BaseModel):
     deleted_at: Utc | None = None
     team: str = ""
     """A label and nothing more — no permission, no scope (**D60**)."""
+    website_account_id: str | None = None
+    """The person's Saba MoBeLa account id, as the website last said it (**D254**); shown on My
+    account. None until the website has sent it."""
 
 
 class UserPatchRequest(BaseModel):

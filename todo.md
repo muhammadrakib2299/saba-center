@@ -12,14 +12,15 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
 
-**Now, 2026-11-30, night (`D:\Saba Center\wt-center`, `dev` pushed):** **D254** (§33) -- the
-owner could make no import key on center.sabamobela.com: a delivery key now says whose accounts
-it sends, *Our team* (the hub's house) or *A client* found by name or email on sabamobela.com, an
-Account ID is confirmed there, the server offers only permissions that work there, and My
-account shows the Account ID; an independent review's six findings fixed (`75c5af73`). Checked
-on the server: center's gate on `75c5af73` PASS, the hub's PostgreSQL suites 249 passed, the
-website's gate on its `efcc670` PASS (3216 passed). Nothing deployed. **Next:** `[!]` the owner
-merges -- **the website first** (its PR `dev` -> `main`), then center -- then both deploy.
+**Now, 2026-11-30, night -- live:** `main` = `d7623c08` (PR #156: **D254**, §33), deployed by
+run `46472380458` (release gate on GitHub Actions all green, py3.12 and py3.14): center.sabamobela.com
+runs `d7623c08`, migration `b6d1e8f3a9c2` applied, the database kept first
+(`app-20261130T173027Z-f9ff46865254.db.gz`). The website's half went first: PR #106 (`6e79932`, run
+`46470556732`), its client lookups answering. A delivery key now says whose accounts it sends --
+*Our team* or *A client* found by name or email on sabamobela.com -- and My account shows the
+Account ID on both sites. The deploy signed everyone out of center.sabamobela.com. **Next:** the
+owner tries New key -> Our team / A client; the 44-flow audit, stopped at a usage limit, runs
+again; §33's open items.
 
 **Now, 2026-11-30:** `main` = `dev` = `f9ff4686` (PR #154: **D253**, the data folder made safe
 for every PC, §32), deployed by run `46320464375`: center.sabamobela.com runs `f9ff4686`. **Next:**
@@ -1862,9 +1863,11 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
   run in ten fails. It gives a 0.05 s deadline and allows 1.5 s for the call to end: the margin
   is spent by a busy machine, not by a call without a deadline. Widen `STILL_WAITING` or measure
   from the call's own start.
-- [!] **The owner merges the website first, then center.** Center alone still works -- a client
-  the hub holds is tied as before, others are refused until the website answers -- but no
-  client can be found or confirmed until the website is live.
+- [x] **Merged and live, the website first** (the owner, 2026-11-30: *"Yes push in dev and marge
+  with main"*): website PR #106 (`6e79932`, run `46470556732`; `GET /api/v1/center/clients`
+  answers 401 without a token, no longer 404), then center PR #156 (`d7623c08`, run
+  `46472380458`; `BUILD_COMMIT=d7623c08…`, `alembic_version` `b6d1e8f3a9c2`,
+  `users.website_account_id` present, every container healthy).
 - [ ] Seen while testing, not this change's: `tests/test_the_installer_is_built_the_same_way_twice.py
   ::test_the_fuses_read_back_are_the_ones_the_hook_flips` fails on this PC on `main` too -- the
   `@electron/fuses` in `desktop/node_modules` here knows `WasmTrapHandlers`; CI installs the pin.

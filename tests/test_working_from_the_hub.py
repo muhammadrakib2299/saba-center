@@ -191,11 +191,13 @@ def in_stock(availability: Availability = Availability.SELLABLE) -> Account:
     return Account(phone=PHONE, country_iso="TR", vault_path="unused", availability=availability)
 
 
-def finished(state: TaskState) -> None:
-    """The import of the one live lease's files ends in ``state``."""
+def finished(state: TaskState, *, ago: timedelta = timedelta(minutes=5)) -> None:
+    """The import of the one live lease's files ended in ``state``, ``ago``."""
     (lease,) = [each for each in leases() if each.state == "live"]
     with session_scope() as session:
-        session.get(Task, lease.task_id).state = state
+        task = session.get(Task, lease.task_id)
+        task.state = state
+        task.finished_at = datetime.now(UTC) - ago
 
 
 def test_off_takes_nothing_from_the_hub(hub: FakeHub) -> None:
@@ -412,12 +414,19 @@ def test_a_delivery_the_importer_set_aside_goes_back_to_the_hubs_review(hub: Fak
     assert hub.calls.count("POST /leases/renew") == renewals
 
 
-def test_an_import_that_failed_goes_back_to_the_hubs_review(hub: FakeHub) -> None:
+def test_an_import_that_died_goes_back_to_the_hubs_review_after_a_grace(hub: FakeHub) -> None:
+    """A cancelled import is DEAD at once and still finishes the pair it is on: its account may
+    arrive in the minute after. It is looked at again before the lease is given back."""
     turn()
-    finished(TaskState.FAILED)
+    finished(TaskState.DEAD, ago=timedelta(seconds=10))
 
     turn()
+    assert hub.released == []
+    (lease,) = leases()
+    assert lease.state == "live"
 
+    finished(TaskState.DEAD, ago=timedelta(minutes=3))
+    turn()
     assert [why for _, _, why in hub.released] == [hub_mode.NOT_IMPORTED]
 
 
@@ -511,3 +520,173 @@ def test_the_desks_renewal_size_is_the_hubs() -> None:
     from app.hub.leases import MOST_AT_ONCE
 
     assert hub_client.RENEW_AT_ONCE == MOST_AT_ONCE
+
+
+def test_a_lost_lease_does_not_hold_what_was_not_for_sale_nor_lift_it_for_sale(
+    hub: FakeHub,
+) -> None:
+    """The hold of a lost lease turned any account into a held one, wiping why; the lift after a
+    new lease then put it up for sale (the review of H-INTAKE-4). A banned account stays banned,
+    and its new lease ends as gone; one not yet verified stays as it was."""
+    turn()
+    with session_scope() as session:
+        session.add(in_stock(Availability.UNVERIFIED))
+    (first,) = leases()
+    hub.lost.add(first.lease_id)
+    hub.leases[first.lease_id]["state"] = "expired"
+
+    turn()  # lost here, and leased here again in the same turn
+    finished(TaskState.DONE)
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.UNVERIFIED
+        account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.BANNED
+    (second,) = [lease for lease in leases() if lease.state == "live"]
+    hub.lost.add(second.lease_id)
+    hub.leases[second.lease_id]["state"] = "expired"
+
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert (account.availability, account.disposition) == (
+            Availability.QUARANTINED,
+            AccountDisposition.BANNED,
+        )
+    assert [outcome for _, _, outcome in hub.completed] == ["gone"]
+
+
+def test_a_lease_lost_while_its_files_were_imported_holds_what_arrived(hub: FakeHub) -> None:
+    turn()
+    (lease,) = leases()
+    hub.lost.add(lease.lease_id)
+    hub.assigned = []
+    turn()  # lost before its import ended: there was nothing to hold yet
+    with session_scope() as session:
+        session.add(in_stock())
+        task = session.get(Task, lease.task_id)
+        task.state, task.finished_at = TaskState.DONE, datetime.now(UTC)
+
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.HELD
+        assert (account.held_reason or "").startswith(hub_mode.HUB_HOLD)
+
+
+def test_a_lease_taken_in_before_with_no_account_here_goes_back(hub: FakeHub) -> None:
+    """Before the review, every import that ended DONE was marked taken in, account or not."""
+    turn()
+    (lease,) = leases()
+    with session_scope() as session:
+        row = session.get(HubLease, lease.lease_id)
+        row.imported_at, row.folder = datetime.now(UTC), None
+    hub.assigned = []
+
+    report = turn()
+
+    assert report["given_back"] == 1, report
+    assert [why for _, _, why in hub.released] == [hub_mode.NOT_IN_STOCK]
+
+
+def test_an_unreachable_hub_in_the_leases_half_does_not_stop_the_outbox(hub: FakeHub) -> None:
+    turn()
+    real = hub.handle
+
+    def cut(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/leases/renew"):
+            raise httpx.ConnectError("the line dropped", request=request)
+        return real(request)
+
+    hub_client.use_transport_for_tests(httpx.MockTransport(cut))
+    with session_scope() as session:
+        hub_mode.emit(session, "hub.test_event", subject=None)
+
+    report = turn()
+
+    assert "unreachable" in report, report
+    assert hub.events[-1]["type"] == "hub.test_event"
+
+
+def test_an_account_not_yet_verified_is_held_and_given_back_unverified(hub: FakeHub) -> None:
+    """A lost lease holds an unverified account too -- else it is verified and sold here -- and
+    the lift puts back what it was, not *sellable* (the review of H-INTAKE-4)."""
+    turn()
+    with session_scope() as session:
+        session.add(in_stock(Availability.UNVERIFIED))
+    (first,) = leases()
+    hub.lost.add(first.lease_id)
+    hub.leases[first.lease_id]["state"] = "expired"
+
+    turn()
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.HELD
+        assert account.held_reason.endswith("[was unverified]")
+
+    finished(TaskState.DONE)
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.UNVERIFIED
+
+
+def test_a_hold_written_before_it_said_what_the_account_was_lifts_to_unverified() -> None:
+    assert hub_mode._restored(f"{hub_mode.HUB_HOLD}it ran out") is Availability.UNVERIFIED
+    assert hub_mode._restored(f"{hub_mode.HUB_HOLD}x [was offered]") is Availability.SELLABLE
+    assert hub_mode._restored(f"{hub_mode.HUB_HOLD}x [was locked_2fa]") is Availability.LOCKED_2FA
+    assert hub_mode._restored(f"{hub_mode.HUB_HOLD}x [was quarantined]") is Availability.UNVERIFIED
+
+
+def test_an_old_lost_lease_does_not_hold_what_a_newer_lease_works(hub: FakeHub) -> None:
+    turn()
+    (first,) = leases()
+    hub.lost.add(first.lease_id)
+    hub.leases[first.lease_id]["state"] = "expired"
+    turn()  # lost, and leased here again in the same turn
+    with session_scope() as session:
+        session.add(in_stock())
+        old = session.get(Task, session.get(HubLease, first.lease_id).task_id)
+        old.state, old.finished_at = TaskState.DEAD, datetime.now(UTC) - timedelta(minutes=5)
+
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.SELLABLE
+
+
+def test_an_old_lease_whose_number_was_never_read_is_left(hub: FakeHub) -> None:
+    turn()
+    (lease,) = leases()
+    with session_scope() as session:
+        row = session.get(HubLease, lease.lease_id)
+        row.imported_at, row.folder, row.phone = datetime.now(UTC), None, None
+    hub.assigned = []
+
+    report = turn()
+
+    assert report["given_back"] == 0 and hub.released == [], report
+
+
+def test_an_old_imported_lease_whose_account_the_hub_still_holds_is_lifted(hub: FakeHub) -> None:
+    turn()
+    (lease,) = leases()
+    with session_scope() as session:
+        held = in_stock(Availability.HELD)
+        held.held_reason = f"{hub_mode.HUB_HOLD}it ran out or was revoked"
+        session.add(held)
+        row = session.get(HubLease, lease.lease_id)
+        row.imported_at, row.folder = datetime.now(UTC), None
+    hub.assigned = []
+
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.UNVERIFIED

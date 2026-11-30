@@ -377,12 +377,19 @@ def test_delivery_guard_reports_small_body_limit_in_kb_and_honors_via_proxy(serv
     assert "64 KB" in body["detail"]
 
 
-def test_upload_portal_scrubs_query_and_fragment_key_and_tracks_skipped_files(server_app) -> None:
+def test_upload_portal_reads_its_key_from_the_address_and_tracks_skipped_files(server_app) -> None:
+    from app.server.infra.db import session_scope
+    from app.server.services import api_keys
+
+    with session_scope() as session:
+        token = api_keys.mint(session, name="Partner", scopes=["imports.run"]).token
     client = _remote_client(server_app)
-    res = client.get("/upload")
+    res = client.get(f"/upload/{token}")
     assert res.status_code == 200
     html = res.text
-    assert 'searchParams.delete("key")' in html
+    # (D255) The key is the address; the page keeps none in the browser.
+    assert 'var PAGE_PATH = "/upload/";' in html
+    assert "localStorage.setItem" not in html
     assert "state.skipped" in html
     assert "Reading the folder..." in html
 

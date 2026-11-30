@@ -27,8 +27,9 @@ the server (``server_mode``) never works from the hub: center manages, the deskt
 from __future__ import annotations
 
 import base64
+import re
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -196,15 +197,45 @@ def _inbox() -> Path:
     return get_settings().data_dir.parent / "deliveries" / "hub"
 
 
+#: What a lease the hub ended holds here: anything that could still go on to be sold --
+#: verified or not yet, locked or not. Never what is set aside (its disposition is why) or
+#: sold. The state it had is written into the hold, and the lift restores it: lifted to
+#: *sellable* always, an account never verified was put up for sale (the reviews of
+#: H-INTAKE-4, 2026-12-01).
+_HOLDABLE = frozenset(
+    {
+        Availability.SELLABLE,
+        Availability.OFFERED,
+        Availability.UNVERIFIED,
+        Availability.LOCKED_2FA,
+    }
+)
+#: How the hold says what the account was: `… [was unverified]`.
+_WAS = re.compile(r" \[was ([a-z_0-9]+)\]$")
+
+
+def _account_for(
+    session: Session, phone: str | None, *, with_deleted: bool = False
+) -> Account | None:
+    """The account this computer has under a delivered number, in the importer's form (B1)."""
+    number = normalise_phone(phone or "")
+    if not number:
+        return None
+    query = select(Account).where(Account.phone == number)
+    if not with_deleted:
+        query = query.where(Account.deleted_at.is_(None))
+    return session.scalar(query)
+
+
 def _hold(session: Session, phone: str, why: str) -> None:
     from . import inventory
 
-    account = session.scalar(select(Account).where(Account.phone == phone))
-    if account is None or account.availability is Availability.SOLD:
+    account = _account_for(session, phone)
+    if account is None or account.availability not in _HOLDABLE:
         return
-    if account.availability is Availability.HELD and account.held_reason == why:
-        return
-    inventory.set_availability(session, account, Availability.HELD, reason=why, actor="hub")
+    was = f" [was {account.availability.value}]"
+    reason = f"{why[: 300 - len(was)]}{was}"
+    inventory.set_availability(session, account, Availability.HELD, reason=reason, actor="hub")
 
 
 #: How a hold this computer put on an account whose lease the hub ended begins.
@@ -402,10 +433,11 @@ def _settle_imports(session: Session, token: str) -> int:
     staff to review, where it was renewed for ever with nobody told (H-INTAKE-3).
     """
     done = 0
+    now = utcnow()
     for lease in list(
         session.scalars(
             select(HubLease).where(
-                HubLease.state == "live",
+                HubLease.state.in_(("live", "lost")),
                 HubLease.task_id.is_not(None),
                 HubLease.imported_at.is_(None),
             )
@@ -414,8 +446,20 @@ def _settle_imports(session: Session, token: str) -> int:
         task = session.get(Task, lease.task_id)
         if task is None or task.state not in (TaskState.DONE, TaskState.FAILED, TaskState.DEAD):
             continue
+        if task.state is not TaskState.DONE and _ended_just_now(task, now):
+            # A cancelled import is DEAD at once, and finishes the pair it is on after: its
+            # account may still arrive (the review of H-INTAKE-3). Looked at again next turn.
+            continue
         _clear_folder(lease)
         account = _in_stock(session, lease.phone)
+        if lease.state == "lost":
+            # The hub ended the lease while its files were being imported: what arrived is not
+            # this computer's to sell, as it is not for any lease the hub ended (`_lost`) --
+            # unless the hub has since granted it here again, and a newer lease works it.
+            if account is not None and not _worked_by_a_newer_lease(session, lease):
+                _hold(session, account.phone, f"{HUB_HOLD}it ended while the files were imported")
+            lease.imported_at = now
+            continue
         if account is None:
             why = SET_ASIDE if task.state is TaskState.DONE else NOT_IMPORTED
             if _give_back(session, token, lease, why):
@@ -436,12 +480,79 @@ def _settle_imports(session: Session, token: str) -> int:
 
 def _in_stock(session: Session, phone: str | None) -> Account | None:
     """The account a hub delivery became here, if it did: found by the number, not deleted."""
-    number = normalise_phone(phone or "")
-    if not number:
-        return None
-    return session.scalar(
-        select(Account).where(Account.phone == number, Account.deleted_at.is_(None))
+    return _account_for(session, phone)
+
+
+#: How long a failed or cancelled import is left before its lease is given back.
+SETTLE_GRACE = timedelta(minutes=2)
+
+
+def _ended_just_now(task: Task, now: datetime) -> bool:
+    ended = task.finished_at or task.updated_at
+    return ended is not None and now - ended < SETTLE_GRACE
+
+
+#: Why a lease taken in stock before is given back: nothing here holds its number any more.
+NOT_IN_STOCK = (
+    "The computer it was leased to does not hold it: the importer set it aside, or it was "
+    "removed there."
+)
+
+
+def _imported_and_gone(session: Session, token: str) -> int:
+    """Leases whose import ended before the account's presence was checked (every lease fetched
+    before the review of H-INTAKE-3, 2026-12-01). One with no account here at all, deleted or
+    not, is given back for review rather than renewed for ever; one whose account still carries
+    the hold of an earlier lost lease has it lifted, as a new lease's import does now. A lease
+    whose number was never read (a `.SESSION` name before then) is left: nothing says it is not
+    here."""
+    gone = 0
+    for lease in list(
+        session.scalars(
+            select(HubLease).where(
+                HubLease.state == "live",
+                HubLease.imported_at.is_not(None),
+                HubLease.phone.is_not(None),
+            )
+        )
+    ):
+        account = _account_for(session, lease.phone, with_deleted=True)
+        if account is None:
+            if _give_back(session, token, lease, NOT_IN_STOCK):
+                gone += 1
+        elif account.deleted_at is None:
+            _lift_the_hubs_hold(session, lease, account)
+    return gone
+
+
+def _worked_by_a_newer_lease(session: Session, lease: HubLease) -> bool:
+    return (
+        session.scalar(
+            select(HubLease.lease_id).where(
+                HubLease.account_id == lease.account_id,
+                HubLease.state == "live",
+                HubLease.lease_id != lease.lease_id,
+            )
+        )
+        is not None
     )
+
+
+def _restored(reason: str) -> Availability:
+    """What a hold of the hub's puts back: the state written into it. Offered was an offer the
+    hold ended, so *sellable*; a hold written before the state was (2026-12-01), *unverified*,
+    and verification decides -- never straight to sale."""
+    found = _WAS.search(reason)
+    was = (
+        Availability(found.group(1))
+        if found and found.group(1) in Availability._value2member_map_
+        else None
+    )
+    if was is Availability.OFFERED:
+        return Availability.SELLABLE
+    if was in _HOLDABLE:
+        return was
+    return Availability.UNVERIFIED
 
 
 def _lift_the_hubs_hold(session: Session, lease: HubLease, account: Account) -> None:
@@ -454,7 +565,7 @@ def _lift_the_hubs_hold(session: Session, lease: HubLease, account: Account) -> 
     inventory.set_availability(
         session,
         account,
-        Availability.SELLABLE,
+        _restored(account.held_reason or ""),
         reason="The hub granted this computer a new lease of it.",
         actor="hub",
     )
@@ -496,7 +607,7 @@ def _report(session: Session, token: str) -> int:
             select(HubLease).where(HubLease.state == "live", HubLease.phone.is_not(None))
         )
     ):
-        account = session.scalar(select(Account).where(Account.phone == lease.phone))
+        account = _account_for(session, lease.phone, with_deleted=True)
         if account is None:
             continue
         if account.availability is Availability.SOLD:
@@ -563,6 +674,10 @@ def sync_once(session: Session) -> dict[str, Any]:
             except hub.HubRefused as refused:
                 log.warning("hub_mode.work_refused", status=refused.status, code=refused.code)
                 report["refused"] = f"{refused.status} {refused.code}"
+            except hub.HubUnreachable as exc:
+                # One file that will not come in a minute is the leases' half's trouble, not the
+                # uploads' or the outbox's (the review of H-INTAKE-2).
+                report["unreachable"] = str(exc)[:200]
         # What the leases' work wrote is kept before anything else is tried: the upload
         # below commits and rolls back as it goes, in this same session, and a lease the hub
         # has already granted or completed must not be forgotten here because a file could
@@ -625,6 +740,7 @@ def _work(session: Session, token: str) -> dict[str, Any]:
     report["fetched"] = _fetch(session, token)
     report["imported"] = _settle_imports(session, token)
     report["completed"] = _report(session, token)
+    report["given_back"] = _imported_and_gone(session, token)
     return report
 
 

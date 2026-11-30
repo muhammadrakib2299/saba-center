@@ -353,6 +353,31 @@ def resolve(session: Session, token: str, *, ip: str = "") -> ApiKey | None:
     return row
 
 
+def live_scopes(token: str) -> frozenset[str] | None:
+    """What a token that works may do, or None. **Reads only** (as :func:`actor_for`).
+
+    For the upload page (D255), which is drawn only for a key that may deliver: opening it is
+    not a use of the key -- the page's first question to the API is, and that one is counted
+    and rate-limited where every keyed request is. Checked here it wrote a row on every load,
+    with no limit, for anybody holding any key (the review of D255).
+    """
+    from ..infra.db import session_scope
+
+    parsed = parse(token)
+    if parsed is None:
+        return None
+    prefix, secret = parsed
+    with session_scope() as session:
+        row = session.scalar(select(ApiKey).where(ApiKey.prefix == prefix))
+        if row is None or not secrets.compare_digest(row.secret_hash, _hash(secret)):
+            return None
+        if row.revoked_at is not None:
+            return None
+        if row.expires_at is not None and row.expires_at <= utcnow():
+            return None
+        return frozenset(row.scopes or []) - NEVER_A_KEYS
+
+
 def actor_for(token: str) -> str | None:
     """``key:<name>`` for a token that works, else None. **Reads only.**
 

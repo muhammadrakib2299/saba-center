@@ -217,8 +217,10 @@ def test_a_key_from_the_internet_delivers_accounts_and_does_nothing_else(server)
     assert local_only.status_code == 409, local_only.text
     assert local_only.json()["code"] == "server.pc_only"
 
-    # The delivery portal is what a key from elsewhere is for, and it still answers.
-    assert client.get("/upload").status_code == 200
+    # The delivery portal is what a key from elsewhere is for, and it still answers -- at the
+    # key's own address (D255); /upload alone shows nothing.
+    assert client.get(f"/upload/{token}").status_code == 200
+    assert client.get("/upload").status_code == 404
 
 
 def test_on_a_server_nobody_signs_in_without_the_sign_in_server(server, center_gateway) -> None:
@@ -455,9 +457,6 @@ OPEN_TO_A_STRANGER = {
     ("GET", "/api/v1/auth/session"),
     # Is the app up — the status and nothing else.
     ("GET", "/api/v1/health"),
-    # The delivery portal's own page, at both of its addresses. Delivering asks for a key.
-    ("GET", "/upload"),
-    ("GET", "/api/v1/imports/upload"),
     # Signing out, and locking, with no session: there is nothing of the caller's to end, and
     # nothing of anybody else's is touched. The test below holds that.
     ("POST", "/api/v1/auth/logout"),

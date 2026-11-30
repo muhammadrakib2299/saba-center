@@ -291,7 +291,11 @@ def test_a_revoked_key_is_not_accepted_by_the_check(site: TestClient) -> None:
 
 
 def test_the_upload_page_checks_the_key_and_says_where_a_delivery_goes(site: TestClient) -> None:
-    page = site.get("/upload", headers=REMOTE).text
+    from app.server.infra.db import session_scope
+
+    with session_scope() as db:
+        token = api_keys.mint(db, name="Partner", scopes=["imports.run"]).token
+    page = site.get(f"/upload/{token}", headers=REMOTE).text
 
     assert KEY_CHECK in page
     assert 'id="keyState"' in page

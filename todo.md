@@ -1918,6 +1918,31 @@ found 17 things a second reviewer confirmed. All of the lease ones apply only to
   behind a long sweep, or a backup's drain (which waits for the longest running task, up to an
   import's 20 minutes), every lease can run out (10 min) to review. Proposed: renewal as a task
   kind of its own (HTTP only, no files), in a lane of its own and not held by a drain.
+- [x] **A second review of these fixes (2026-12-01) found, and these are fixed:** the hold of a
+  lost lease turned any account -- banned, unverified, locked -- into a held one and the lift put
+  it up for sale (now only sellable or offered accounts are held); numbers compared as sent in
+  `_hold` and `_report` (one form now, a sold account cleaned up later still found); a cancelled
+  import given back while its last pair was landing (two minutes' grace); a lease lost while its
+  files were imported left what arrived for sale (held now); leases taken in before with no
+  account here renewed for ever (given back, `NOT_IN_STOCK`); an unreachable hub in the leases'
+  half still skipped the outbox; *Send again* kept a delivery's files for its own accounts.
 - [ ] The rest of H-INTAKE (lows, and the parts of H-INTAKE-1 that need the worker to say which
-  duplicates hit a gone or done account): in the audit files.
+  duplicates hit a gone or done account): in the audit files. Holds put on non-sellable accounts
+  by the code before 2026-12-01 are not told apart from the rest: a desk that worked from the hub
+  before then should look at its held accounts once.
 
+## 35. The upload page opens only for its key (D255, 2026-12-01)
+
+The owner: *"https://center.sabamobela.com/upload ... we need add more security ... Using direct
+API keys in the urls, without api key if someone hit the urls Then nothing to shows"*.
+
+- [x] `/upload/<key>` draws the delivery page for a key that is live and may deliver; `/upload`,
+  `/upload/`, any other key (wrong, off, run out, prices only), `/upload/<key>/more`,
+  `/upload?key=` and the old `GET /api/v1/imports/upload` answer one bare `404 Not Found`.
+- [x] The key in the address stays out of the access log (`/upload/[redacted]`), every Referer and
+  every cache; the page keeps nothing in the browser (*Remember* removed, old copies wiped).
+- [x] *Key created* gives `…/upload/<key>`; the bare *Copy upload link* is gone from API keys.
+- [ ] **For the owner:** links sent before (`/upload#key=…`) show nothing now. Partners need the
+  new link: *Rotate* the key (its new link is shown once) or make one.
+- [ ] A link is a secret now: a chat's link preview fetches it, and it stays in browser history.
+  If that is ever too much, a separate one-purpose upload token per link is the next step.

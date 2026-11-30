@@ -131,6 +131,7 @@ def test_on_a_pc_another_device_reaches_nothing_not_even_the_delivery_routes(cli
 
     for method, path in [
         ("GET", "/upload"),
+        ("GET", f"/upload/{token}"),
         ("GET", "/api/v1/imports/upload"),
         ("POST", "/api/v1/imports/push"),
         ("POST", "/api/v1/imports/uploads"),
@@ -166,7 +167,9 @@ def test_through_the_site_a_key_reaches_the_delivery_routes_and_nothing_else(sit
     opens the upload page and the delivery routes, and no screen of the operator's."""
     token = _key(["imports.run", "inventory.write", "settings.manage"])
 
-    assert site.get("/upload", headers=REMOTE).status_code == 200
+    # (D255) The page is the key's own address; /upload alone shows nothing.
+    assert site.get(f"/upload/{token}", headers=REMOTE).status_code == 200
+    assert site.get("/upload", headers=REMOTE).status_code == 404
     for method, path in [
         ("GET", "/api/v1/accounts/stats"),
         ("GET", "/api/v1/imports/incoming"),
@@ -363,7 +366,8 @@ def test_api_key_create_revoke_and_purge(client):
 
 
 def test_browser_upload_portal_html_rendering(site):
-    res = site.get("/api/v1/imports/upload")
+    token = _key()
+    res = site.get(f"/upload/{token}", headers=REMOTE)
     assert res.status_code == 200
     assert "text/html" in res.headers["content-type"]
     assert "Saba Center" in res.text
@@ -372,19 +376,20 @@ def test_browser_upload_portal_html_rendering(site):
     # A folder of 100,000 accounts is chosen as a folder, and sent in pieces (D198).
     assert "webkitdirectory" in res.text
     assert "/api/v1/imports/uploads" in res.text
+    # The page holds no key: its script reads it from the address (D255).
+    assert token not in res.text
 
-    # An old link with ?key= still pre-fills the field.
-    assert 'value="tgs_test_123"' in site.get("/api/v1/imports/upload?key=tgs_test_123").text
-    assert "Saba Center" in site.get("/upload").text
-    lan = site.get("/api/v1/imports/upload", headers=REMOTE)
-    assert lan.status_code == 200
-    assert "text/html" in lan.headers["content-type"]
+    # The old addresses of the page show nothing, a key in their query or not (D255).
+    for path in ["/api/v1/imports/upload", f"/api/v1/imports/upload?key={token}", "/upload"]:
+        old = site.get(path, headers=REMOTE)
+        assert (old.status_code, old.text) == (404, "Not Found"), path
 
 
 def test_the_portals_script_is_allowed_to_run(site):
     """The app's policy is `script-src 'self'`, and the portal is one inline script: served
     under that policy the form drew and *Deliver* did nothing. Its own nonce opens it."""
-    res = site.get("/upload", headers=REMOTE)
+    token = _key()
+    res = site.get(f"/upload/{token}", headers=REMOTE)
     policy = res.headers["content-security-policy"]
     nonce = policy.split("'nonce-", 1)[1].split("'", 1)[0]
     assert f'<script nonce="{nonce}">' in res.text
@@ -395,7 +400,7 @@ def test_the_portals_script_is_allowed_to_run(site):
     app_policy = SecurityHeaders.HEADERS["content-security-policy"]
     assert PORTAL_POLICY.format(nonce="N").replace(" 'nonce-N'", "") == app_policy
     # A fresh nonce per response.
-    assert site.get("/upload").headers["content-security-policy"] != policy
+    assert site.get(f"/upload/{token}").headers["content-security-policy"] != policy
 
 
 def test_a_key_in_the_query_string_is_not_a_key(site):

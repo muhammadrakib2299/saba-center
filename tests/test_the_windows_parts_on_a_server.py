@@ -212,7 +212,7 @@ def test_on_a_server_the_network_answer_is_the_sites_own_address(server, center_
     assert answer.status_code == 200, answer.text
     info = answer.json()
     assert info["public_url"] == PUBLIC
-    assert info["upload_endpoint"] == f"{PUBLIC}/upload"
+    assert info["upload_endpoint"] == f"{PUBLIC}/upload/<key>"  # each key's own page (D255)
     assert info["push_endpoint"] == f"{PUBLIC}/api/v1/imports/push"
     assert (info["tunnel_url"], info["tunnel_active"], info["lan_url"]) == (None, False, None)
 

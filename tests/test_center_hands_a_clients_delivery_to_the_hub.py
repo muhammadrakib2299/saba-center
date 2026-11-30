@@ -540,6 +540,37 @@ def test_a_part_the_hubs_worker_gave_up_on_is_sent_again(site, hub: Hub, engine:
     assert hub.accounts_of(tenant) == 2
 
 
+def test_what_a_part_sent_again_had_already_given_the_hub_is_not_kept_as_already_there(
+    site, hub: Hub, engine: Engine
+) -> None:
+    """The worker kept the accounts, then failed the batch: sent again, they come back as
+    *already there*. They are this delivery's own -- no reason to keep its files (the review
+    of H-INTAKE-1)."""
+    tenant = a_client()
+    delivery = deliver(site, a_key(tenant), pair("8801700000041") + pair("8801700000042"))
+    hub_handoff.sweep()
+    assert hub.work()["accepted"] == 2
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update intake_batches set state = 'failed', finished_at = now(), "
+                "error = 'The hub could not finish this batch (OSError).'"
+            )
+        )
+    assert hub_handoff.sweep()["asked"] == [delivery]
+    assert manifest_of(delivery)["hub"]["state"] == "parked"
+
+    hub_handoff.send_again(delivery)
+    hub_handoff.sweep()
+    assert hub.work()["duplicate"] == 2
+    hub_handoff.sweep()
+
+    finished = manifest_of(delivery)
+    assert finished["hub"]["state"] == "done"
+    assert "kept" not in finished["hub"]
+    assert left_on_center(delivery) == ["manifest.json"]
+
+
 def test_a_delivery_that_cannot_be_read_is_parked_and_stands_in_nobodys_way(
     site, hub: Hub, monkeypatch
 ) -> None:

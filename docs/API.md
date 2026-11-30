@@ -81,9 +81,11 @@ browser history, link previews, ngrok's inspector and the access log, none of wh
 scrubber sees. From another device the two delivery routes are also guarded *before* the body
 is read: no key-shaped header → 401, no numeric `Content-Length` → 411, over the ceiling → 413.
 
-For account delivery, create a key with the `imports.run` scope. Settings → API keys exposes
-the browser upload portal and the API endpoint so the key can be shared with a partner without
-sharing a person’s sign-in cookie. The upload accepts one ZIP or repeated `.session`/`.json`
+For account delivery, create a key with the `imports.run` scope. The key's own page,
+`/upload/<key>`, is given once when the key is made or rotated (D255: the page is drawn only for
+a key that opens it; `/upload` and every other address under it answer a bare 404), and the API
+endpoint takes the key in a header, so it can be shared with a partner without sharing a
+person’s sign-in cookie. The upload accepts one ZIP or repeated `.session`/`.json`
 parts plus an optional `note` of at most 500 characters. Every upload is staged with
 `status=pending_acceptance`; it never imports automatically. The operator reviews the delivery
 and note under **Imports → Incoming deliveries**, then uses **Accept & Import** to start the
@@ -954,8 +956,8 @@ POST   /imports                  {source_path, note?(≤500)}
                                  (import #28: 15 of 15). The worker now defers an import task
                                  that meets the lock, like every other task, and the wizard
                                  says *Waiting for the vault to be unlocked*
-GET    /imports/key              Can the key presented deliver? (D252) — asked by `/upload` the
-                                 moment a key is typed or remembered, before any file is chosen.
+GET    /imports/key              Can the key presented deliver? (D252) — asked by the key's page
+                                 (`/upload/<key>`, D255) as it opens, before any file is chosen.
                                  A remote route (`deps.REMOTE_ROUTES`); reads the key's own row,
                                  changes nothing. 200 `{ready, code, detail, name, to_the_hub,
                                  expires_at}` — `code` is null, `key.no_scope` (not an

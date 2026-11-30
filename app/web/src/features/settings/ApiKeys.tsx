@@ -85,7 +85,6 @@ function Scopes({ scopes }: { scopes: string[] }) {
 }
 
 export function ApiKeysTab() {
-  const onAServer = useOnAServer();
   const queryClient = useQueryClient();
   const toast = useToast();
   const [creating, setCreating] = useState(false);
@@ -128,13 +127,8 @@ export function ApiKeysTab() {
   const live = rows.filter((row) => row.state === "live");
   // Delivery keys every upload refuses until they are given their client (D234, D252).
   const stranded = live.filter((row) => row.needs_client);
-  const fallbackOrigin =
-    onAServer && typeof window !== "undefined" && window.location?.origin
-      ? window.location.origin
-      : "http://127.0.0.1:8765";
-  // Where a partner delivers: this site's public address (D219: a PC opens no door).
-  const effectiveUrl = netInfo.data?.public_url || fallbackOrigin;
-  const uploadPortalUrl = `${effectiveUrl}/upload`;
+  // (D255) No address of the upload page is shown here: each delivery key's page is its own
+  // link, given once when the key is made (or rotated), and /upload alone shows nothing.
 
   const columns: Column<ApiKeyRow>[] = [
     {
@@ -249,9 +243,6 @@ export function ApiKeysTab() {
         bodyClassName="p-0"
         actions={
           <span className="flex items-center gap-2">
-            <CopyButton value={uploadPortalUrl} size="sm">
-              Copy upload link
-            </CopyButton>
             <a
               href="/api/docs"
               target="_blank"

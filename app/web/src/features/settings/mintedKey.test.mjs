@@ -7,10 +7,10 @@ import { mintedLink } from "./mintedKey.ts";
 /* The minted key is shown once. The dialog drew it as a truncated value whose copy control was
    an 11 px icon hidden until hovered, so Done could be pressed with the key never copied. */
 
-test("an import key's link carries the key in the fragment, never the query", () => {
-  const link = mintedLink("tgs_abc_secret", true, { public_url: "https://x.trycloudflare.com" });
-  assert.deepEqual(link, { label: "Upload link", value: "https://x.trycloudflare.com/upload#key=tgs_abc_secret" });
-  assert.doesNotMatch(link.value, /\?key=/);
+test("an import key's link is its own page: the key is the address, never a query (D255)", () => {
+  const link = mintedLink("tgs_abc_secret", true, { public_url: "https://center.sabamobela.com" });
+  assert.deepEqual(link, { label: "Upload link", value: "https://center.sabamobela.com/upload/tgs_abc_secret" });
+  assert.doesNotMatch(link.value, /\?key=|#key=/);
 });
 
 test("a read-only key's link is the address alone", () => {

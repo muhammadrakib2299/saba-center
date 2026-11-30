@@ -36,6 +36,9 @@ HIDDEN_FROM_THE_SCHEMA: dict[tuple[str, str], str] = {
     # H-50 (D233): MCP's transport, JSON-RPC over one address -- not a REST operation.
     ("POST", "/mcp"): "the remote MCP server's messages (Streamable HTTP)",
     ("GET", "/mcp"): "the remote MCP server's stream, which it does not open (405)",
+    # D255: the upload page's old address. It drew the page for anybody; it answers a bare 404
+    # now, and the page is /upload/<key>, drawn only for a key that opens it.
+    ("GET", "/imports/upload"): "the old address of the upload page, which shows nothing now",
 }
 
 _SPREADSHEET = (
@@ -114,8 +117,8 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
     # -- the upload page ------------------------------------------------------------------
     ("GET", "/imports/upload"): (
         "portal",
-        "the upload page asks what it may send, from a device on the WiFi or through the "
-        "tunnel. The app's own Imports page posts to the same address and never reads it",
+        "the old address of the upload page, which drew it for anybody; a bare 404 now (D255). "
+        "The page is /upload/<key>, drawn only for a key that opens it",
     ),
     # Resume lookup (D198) for checking how far a ZIP upload got after a dropped connection;
     # the active upload methods (`POST /imports/uploads`, chunks, files, finish, cancel) are now

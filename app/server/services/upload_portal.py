@@ -1,8 +1,16 @@
 """The account delivery page (`/upload`): a folder of 100,000 accounts, or a ZIP of gigabytes, from
 any browser anywhere (D198).
 
-Opened by whoever was given a key — a partner abroad, a friend, the team — with no account of
-their own on the website. It sends a delivery the way `delivery_uploads` takes one: opened once,
+Opened by whoever was given a key's link — a partner abroad, a friend, the team — with no
+account of their own on the website.
+
+**The key is the address** (D255, the owner, 2026-12-01: *"Using direct API keys in the urls,
+without api key if someone hit the urls Then nothing to shows"*): ``/upload/<key>``. The page is
+drawn only for a key that is live and may deliver (`opens`); ``/upload`` itself, a wrong key, a
+key turned off and a key made for something else all get the same bare 404 (`nothing_here`), so
+the address says nothing about whether a delivery page is behind it. The key is still sent to
+the API in a header, as before, never in a query; the address's copy is kept out of the access
+log (``infra.logging``) and out of every Referer (``no-referrer``). It sends a delivery the way `delivery_uploads` takes one: opened once,
 filled in pieces (a few hundred files per request, four requests at a time; or a ZIP in 16 MB
 chunks that resume where a dropped line left them), and finished. What arrives waits on the
 Imports page for the team to accept it -- or, for a key tied to a client where the hub takes
@@ -12,9 +20,9 @@ deliveries (D234), goes on to the hub as that client's.
 remembered, so a key that cannot deliver -- off, made for prices, or tied to no client -- says so
 under the key, and *Deliver* stays off, before anybody chooses 600 accounts.
 
-One inline script, opened by a nonce per response (``PORTAL_POLICY``); the key travels only in a
-header (``X-API-Key``), and a key in the address's fragment (``/upload#key=…``) is read and
-wiped from the address bar. It is kept in the browser only when the person ticks *Remember*.
+One inline script, opened by a nonce per response (``PORTAL_POLICY``); the key travels to the API
+only in a header (``X-API-Key``), read from the address by the script. The browser keeps nothing:
+a key the page once remembered (*Remember*, before D255) is wiped.
 """
 
 from __future__ import annotations
@@ -22,7 +30,9 @@ from __future__ import annotations
 import html
 import secrets
 
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+
+from . import api_keys
 
 #: The app's own policy (``main.SecurityHeaders``) with one change: this page's script may run.
 #: That policy is ``script-src 'self'``, and this page is one inline script — so in a real
@@ -36,26 +46,49 @@ PORTAL_POLICY = (
 )
 
 
-def portal_response(key: str = "") -> HTMLResponse:
-    """The portal page, with the policy that lets its own script run."""
+#: What every address of the upload page answers when it opens nothing: no page, no form, no
+#: word of a key or of Saba Center. The same for ``/upload``, a key that is wrong, off or for
+#: something else, and the old ``/api/v1/imports/upload`` page.
+NOT_FOUND = "Not Found"
+_NOTHING_HEADERS = {
+    "cache-control": "no-store",
+    "referrer-policy": "no-referrer",
+    "x-robots-tag": "noindex, nofollow",
+}
+
+
+def nothing_here() -> Response:
+    """The answer of an upload address that opens nothing (D255)."""
+    return PlainTextResponse(NOT_FOUND, status_code=404, headers=dict(_NOTHING_HEADERS))
+
+
+def opens(token: str) -> bool:
+    """Does this key open the delivery page? Live -- not revoked, not expired, its secret right
+    -- and allowed to deliver (``imports.run``). A key that may deliver but is not ready yet (no
+    client, D252) still opens it: the page then says what to ask the team for. Reads only:
+    the page's own first request to the API is the counted, rate-limited use of the key."""
+    scopes = api_keys.live_scopes(token)
+    return scopes is not None and api_keys.DELIVERS in scopes
+
+
+def portal_response() -> HTMLResponse:
+    """The portal page, with the policy that lets its own script run. Only for a key `opens`."""
     nonce = secrets.token_urlsafe(18)
     return HTMLResponse(
-        content=render_upload_portal(key=key, nonce=nonce),
+        content=render_upload_portal(nonce=nonce),
         headers={
             "content-security-policy": PORTAL_POLICY.format(nonce=nonce),
-            # The key may be in the address; never let it leave in a Referer.
+            # The key is in the address; never let it leave in a Referer.
             "referrer-policy": "no-referrer",
             "cache-control": "no-store",
+            "x-robots-tag": "noindex, nofollow",
         },
     )
 
 
-def render_upload_portal(key: str = "", nonce: str = "") -> str:
-    """The self-contained page. ``key`` pre-fills the field for links made before keys moved to
-    the fragment (``/upload#key=…``, which the script reads and the server never sees)."""
-    return _PAGE.replace("__KEY__", html.escape(key.strip())).replace(
-        "__NONCE__", html.escape(nonce)
-    )
+def render_upload_portal(nonce: str = "") -> str:
+    """The self-contained page. It holds no key: its script reads the key from the address."""
+    return _PAGE.replace("__NONCE__", html.escape(nonce))
 
 
 # A plain template, not an f-string: the script is full of braces.
@@ -167,12 +200,11 @@ _PAGE = """<!DOCTYPE html>
 
   <form id="form" autocomplete="off">
     <div class="panel">
-      <div class="label"><span>Your key</span><small>Given to you by the Saba Center team</small></div>
+      <div class="label"><span>Your key</span><small>From the link the Saba Center team gave you</small></div>
       <div class="row">
-        <input type="password" id="key" value="__KEY__" placeholder="tgs_..." spellcheck="false" required>
+        <input type="password" id="key" value="" placeholder="tgs_..." spellcheck="false" readonly required>
         <button type="button" class="ghost" id="showKey">Show</button>
       </div>
-      <label class="check"><input type="checkbox" id="remember"> Remember on this computer</label>
       <div class="keystate" id="keyState" role="status" aria-live="polite"></div>
     </div>
 
@@ -244,28 +276,24 @@ _PAGE = """<!DOCTYPE html>
   var API = "/api/v1/imports/uploads";
   var BATCH_FILES = 500, BATCH_BYTES = 24 * 1024 * 1024, PARALLEL = 4;
   var ZIP_CHUNK = 16 * 1024 * 1024, MAX_TRIES = 8, MAX_BYTES = 8 * 1024 * 1024 * 1024;
-  var REMEMBER = "saba_center_upload_key";
   var $ = function (id) { return document.getElementById(id); };
 
-  var key = $("key"), remember = $("remember"), note = $("note"), alertBox = $("alert");
+  var key = $("key"), note = $("note"), alertBox = $("alert");
   var state = { files: [], zip: null, ignored: 0, reading: false, running: false, paused: false,
                 cancelled: false, upload: null, xhrs: [], sent: 0, total: 0, done: 0,
                 skipped: 0, samples: [] };
 
-  // A key in the fragment never reaches a server or a log. Take it, then wipe it from the address
-  // (and scrub any legacy ?key= query parameter from the URL bar too).
-  var fragment = new URLSearchParams(window.location.hash.slice(1));
-  var searchParams = new URLSearchParams(window.location.search);
-  if (fragment.get("key")) { key.value = fragment.get("key"); }
-  if (fragment.get("key") || searchParams.get("key")) {
-    searchParams.delete("key");
-    var cleanQuery = searchParams.toString();
-    history.replaceState(null, "", location.pathname + (cleanQuery ? "?" + cleanQuery : ""));
-  }
+  // (D255) The key is the address: /upload/<key>. The server drew this page only because that
+  // key opens it; the script takes it from there and sends it to the API in a header.
+  var PAGE_PATH = "/upload/";
+  var fromPath = location.pathname.indexOf(PAGE_PATH) === 0
+    ? location.pathname.slice(PAGE_PATH.length).split("/")[0] : "";
+  try { fromPath = decodeURIComponent(fromPath); } catch (e) {}
+  key.value = fromPath;
   try {
-    localStorage.removeItem("tgsell_api_key");  // the old page kept it without asking
-    var saved = localStorage.getItem(REMEMBER);
-    if (saved && !key.value) { key.value = saved; remember.checked = true; }
+    // What the pages before D255 kept in this browser: a key belongs to its link now.
+    localStorage.removeItem("tgsell_api_key");
+    localStorage.removeItem("saba_center_upload_key");
   } catch (e) {}
 
   $("showKey").onclick = function () {
@@ -611,14 +639,14 @@ _PAGE = """<!DOCTYPE html>
     state.running = on;
     $("send").disabled = on;
     $("progress").classList.toggle("show", on || state.paused);
-    ["key", "note", "remember", "clear"].forEach(function (id) { $(id).disabled = on; });
+    ["note", "clear"].forEach(function (id) { $(id).disabled = on; });
   }
 
   $("form").addEventListener("submit", async function (e) {
     e.preventDefault();
     hideAlert();
     var k = key.value.trim();
-    if (!k) { showAlert("Enter the key the Saba Center team gave you."); key.focus(); return; }
+    if (!k) { showAlert("Open the link the Saba Center team gave you."); return; }
     // Asked again here: a key typed and sent at once has not been checked yet.
     var verdict = await checkKey();
     if (verdict === false) {
@@ -626,9 +654,6 @@ _PAGE = """<!DOCTYPE html>
       key.focus();
       return;
     }
-    try {
-      if (remember.checked) localStorage.setItem(REMEMBER, k); else localStorage.removeItem(REMEMBER);
-    } catch (err) {}
     state.cancelled = false; state.paused = false; state.sent = 0; state.done = 0; state.skipped = 0; state.samples = []; inflight = {};
     state.total = state.zip ? state.zip.size : state.files.reduce(function (a, f) { return a + f.file.size; }, 0);
     $("pTitle").textContent = "Sending"; $("pause").textContent = "Pause"; $("pState").textContent = "";

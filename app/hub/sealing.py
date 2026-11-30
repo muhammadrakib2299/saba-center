@@ -169,16 +169,21 @@ def unbundle(data: bytes) -> list[tuple[str, bytes]]:
         raise SealError("a bundle's header is not one")
     try:
         header = json.loads(data[8 : 8 + size])
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: nested past what the parser follows
         raise SealError("a bundle's header is not JSON") from None
+    # A header of another shape -- a list, an entry that is not an object -- is refused here, as
+    # every other bundle that is not one: it raised, and the batch it was in failed whole (the
+    # audit of 2026-11-30, H-INTAKE-6).
     entries = header.get("files") if isinstance(header, dict) else None
-    if header.get("v") != 1 or not isinstance(entries, list):
+    if not isinstance(header, dict) or header.get("v") != 1 or not isinstance(entries, list):
         raise SealError("a bundle of a kind this hub does not read")
     if not 1 <= len(entries) <= MAX_BUNDLE_FILES:
         raise SealError(f"a bundle holds 1 to {MAX_BUNDLE_FILES} files")
     out: list[tuple[str, bytes]] = []
     at = 8 + size
     for entry in entries:
+        if not isinstance(entry, dict):
+            raise SealError("a bundle names a file it does not describe")
         name, length = entry.get("name"), entry.get("size")
         if not isinstance(name, str) or not isinstance(length, int) or length < 0:
             raise SealError("a bundle names a file it does not describe")

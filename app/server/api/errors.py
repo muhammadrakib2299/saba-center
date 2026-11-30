@@ -15,7 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from ..domain.errors import AppError
-from ..infra.logging import get_logger
+from ..infra.logging import address_for_the_log, get_logger
 
 log = get_logger("api")
 
@@ -55,7 +55,7 @@ def install(app: FastAPI) -> None:
         log.warning(
             "api.app_error",
             code=exc.code,
-            path=request.url.path,
+            path=address_for_the_log(request.url.path),
             correlation_id=correlation_id,
             detail=exc.message,
         )
@@ -64,7 +64,7 @@ def install(app: FastAPI) -> None:
             code=exc.code,
             title=exc.title,
             detail=exc.message,
-            instance=request.url.path,
+            instance=address_for_the_log(request.url.path),
             errors=[exc.details] if exc.details else None,
             correlation_id=correlation_id,
         )
@@ -97,7 +97,7 @@ def install(app: FastAPI) -> None:
             code="request.invalid",
             title="The request could not be accepted",
             detail="; ".join(named) if named else "One or more fields are invalid.",
-            instance=request.url.path,
+            instance=address_for_the_log(request.url.path),
             errors=errors,
         )
 
@@ -106,7 +106,7 @@ def install(app: FastAPI) -> None:
         correlation_id = uuid.uuid4().hex
         log.error(
             "api.unhandled",
-            path=request.url.path,
+            path=address_for_the_log(request.url.path),
             correlation_id=correlation_id,
             error=type(exc).__name__,
             # The module docstring above promises the trace "goes to the log, keyed by the
@@ -128,6 +128,6 @@ def install(app: FastAPI) -> None:
             code="internal.error",
             title="Something went wrong",
             detail="The operation failed. The details are in the log under this id.",
-            instance=request.url.path,
+            instance=address_for_the_log(request.url.path),
             correlation_id=correlation_id,
         )

@@ -8186,3 +8186,40 @@ own and a client's** ("Team + client").*
   token it had just spent. Left as decided (D252): with the website out of reach, a client the
   hub already holds is still tied -- including any phantom tenant made before D254 from a pasted
   id; a one-off clean-up of hub tenants with no batches would close that.
+
+### D255 — The upload page is the key's own address, and nothing for anybody else
+
+*2026-12-01. The owner: "https://center.sabamobela.com/upload ... also update url, we need add
+more security, so ... Using direct API keys in the urls, without api key if someone hit the urls
+Then nothing to shows".*
+
+- **What it was.** `/upload` drew the delivery page -- the form, the name Saba Center, the API it
+  talks to -- for anybody who opened the address; the key was typed in, or carried after `#`
+  (`/upload#key=…`), which the server never sees and so could not refuse on. The old
+  `/api/v1/imports/upload` (GET) drew the same page.
+- **What it is.** A delivery key's page is `/upload/<key>`. The server draws it only for a key
+  that is live (not revoked, not expired, its secret right) and may deliver (`imports.run`);
+  `upload_portal.opens`, which counts as a use of the key like every keyed request. A key that
+  may deliver but is not ready (no client yet, D252) still opens it: the page says what to ask
+  the team for. **Everything else under `/upload` -- `/upload` itself, `/upload/`, a wrong,
+  revoked, expired or prices-only key, `/upload/<key>/anything`, `/upload?key=` -- and the old
+  `GET /api/v1/imports/upload` answer one bare `404 Not Found`** (`upload_portal.nothing_here`):
+  no page, no name, the same for every reason, so the address says nothing about what is behind
+  it. On a PC nothing reaches it from outside, as before (D219).
+- **The key in the address, kept from what reads addresses.** The page's script reads the key
+  from the path and sends it to the API in a header (`X-API-Key`), as before; the API still
+  takes no key from a query (`deps._presented_key`). uvicorn's access line and the refused-request
+  warning write `/upload/[redacted]` (`infra.logging.address_for_the_log`); the page and the 404
+  are `no-store`, `no-referrer` and `noindex`. The page keeps nothing in the browser: *Remember*
+  is gone, and what it once kept is wiped. Left as the owner chose: a link is a secret now --
+  anybody it is forwarded to can deliver with it, and it sits in the browser's history and in a
+  chat's link preview; *Rotate* the key to end a link that went too far.
+- **Where links come from.** *Key created* gives `…/upload/<key>` (`mintedLink`); the API keys
+  panel no longer offers a *Copy upload link* of the bare address, which would show nothing.
+  `GET /system/network/info` says `upload_endpoint: <site>/upload/<key>`. Links made before
+  (`/upload#key=…`) show nothing now: send the partner the new link from *Rotate*, or make a key.
+- **Opening the page is not a use of the key** (`api_keys.live_scopes`, reads only): the page's
+  first request to the API is, counted and rate-limited as every keyed request. A database that
+  will not answer is a miss like any other (the 404, never the error page), and no log line
+  writes the key: `address_for_the_log` takes it out by its shape anywhere in an address, in
+  uvicorn's line, the refused-request warning and the API's error lines alike.

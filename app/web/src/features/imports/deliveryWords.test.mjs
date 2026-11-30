@@ -78,6 +78,16 @@ test("a client's delivery waits for nobody, unless it is parked", () => {
   assert.equal(waitingCount(list), 2);
 });
 
+test("a number the hub already held keeps the files on center too, and the card says so", () => {
+  const kept = delivery({
+    hub: { state: "done", kept: 1, accounts: { accepted: 3, duplicate: 1, rejected: 0, quarantined: 0 } },
+  });
+  const state = deliveryState(kept);
+  assert.equal(state.label, "at the hub, some already there");
+  assert.equal(state.tone, "warn");
+  assert.match(state.hint, /1 number was already at the hub: this delivery's files are kept here/);
+});
+
 test("what the hub refused is kept on center, and the card says so and still counts", () => {
   const kept = delivery({
     hub: { state: "done", kept: 2, accounts: { accepted: 5, duplicate: 0, rejected: 2, quarantined: 0 } },

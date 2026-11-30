@@ -1844,25 +1844,28 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
 - [x] The review's fixes (D254, last bullet): team keys rotate; a client left in the dialog is
   forgotten; a filled-in name never follows to another client; only a 401 reads as "signed out";
   a garbled answer is not "no such client"; the keepalive job commits person by person.
-- [ ] A one-off clean-up of hub tenants that hold no batches and are no website client (phantoms
-  made from pasted ids before D254), with the owner's yes.
+- [x] Phantom hub tenants from pasted ids before D254: **none to clean up.** On 2026-11-30, before
+  D254 went live, `GET /api/v1/api-keys/clients` on center.sabamobela.com answered `items: []` --
+  the hub held no client at all -- and since D254 every id is confirmed with the website before
+  the hub is told of it.
 - [x] Checked on the server, 2026-11-30: center's gate (`deploy/ci-on-server.sh`) on `75c5af73`
   PASS -- lint and format, web typecheck/gate/build, the clients' app, six Python shards; the
   hub's PostgreSQL suites (18 files, which that gate does not run -- see below) 249 passed on a
   throwaway `postgres:18`; the website's gate on its `efcc670` PASS (api-ci 3216 passed, 34
   skipped, coverage 96.81%, migrations up/down/up; web-ci passed). Both `dev` branches pushed.
-- [ ] **`deploy/ci-on-server.sh` does not run the hub's PostgreSQL suites**: it gives the shards
-  no database, so every `needs_database` test skips there (49 in one shard on 2026-11-30), while
-  `.github/workflows/ci.yml` runs them with its `postgres:18` service. A release gated by the
-  server alone ships hub changes their database tests never saw. Give the script a throwaway
-  PostgreSQL as the website's script does (network, `--tmpfs`, removed at the end) and set
-  `SABA_HUB_TEST_DATABASE_URL` for the shards that hold those files.
-- [ ] **A test that fails under load:** `tests/test_every_call_after_the_connect_has_a_time_limit.py
+- [x] **`deploy/ci-on-server.sh` runs the hub's PostgreSQL suites** (2026-11-30, night). It gave
+  the shards no database, so every `needs_database` test skipped there (49 in one shard) while
+  `.github/workflows/ci.yml` ran them: a release gated by the server alone shipped hub changes
+  their database tests never saw. Every file that imports `tests.hub_database` now runs in a
+  seventh shard of its own, one after another, against a throwaway PostgreSQL of the hub's own
+  image on an `--internal` network (it reaches nothing outside), removed at exit; a run in which
+  they skipped for want of the database fails the check, and a test run again on its own gets the
+  database too.
+- [x] **A test that failed under load:** `tests/test_every_call_after_the_connect_has_a_time_limit.py
   ::test_a_call_that_is_never_answered_ends[authorizations]` failed in the shards of both server
-  runs of 2026-11-30 (`9589f59d`, `75c5af73`) and passed run alone each time; on this PC about one
-  run in ten fails. It gives a 0.05 s deadline and allows 1.5 s for the call to end: the margin
-  is spent by a busy machine, not by a call without a deadline. Widen `STILL_WAITING` or measure
-  from the call's own start.
+  runs of 2026-11-30 (`9589f59d`, `75c5af73`) and passed alone each time; about one run in ten
+  on an office PC. It gave a 0.05 s deadline 1.5 s to end in: `STILL_WAITING` is 10 s now. A call
+  with a deadline still ends in milliseconds; one without never ends, so it is still caught.
 - [x] **Merged and live, the website first** (the owner, 2026-11-30: *"Yes push in dev and marge
   with main"*): website PR #106 (`6e79932`, run `46470556732`; `GET /api/v1/center/clients`
   answers 401 without a token, no longer 404), then center PR #156 (`d7623c08`, run
@@ -1871,3 +1874,75 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
 - [ ] Seen while testing, not this change's: `tests/test_the_installer_is_built_the_same_way_twice.py
   ::test_the_fuses_read_back_are_the_ones_the_hook_flips` fails on this PC on `main` too -- the
   `@electron/fuses` in `desktop/node_modules` here knows `WasmTrapHandlers`; CI installs the pin.
+
+## 34. The hub's intake and leases: the audit of 2026-11-30 (what is fixed, what is left)
+
+The owner, 2026-11-30: *"Deeply explores and analyses everything we completed, all workflows ...
+try to find gaps, bugs, errors then we will fix all one by one"*. The audit of the hub's intake
+and a desk's leases (`D:\Saba Center\audit-2026-11-30\H-INTAKE*.json`, outside the repository)
+found 17 things a second reviewer confirmed. All of the lease ones apply only to a desk with
+*Work from the hub* on, which is off by default (D229).
+
+- [x] **H-INTAKE-2 (high): more than 500 live leases stopped a desk for good.** One renewal
+  carried every live lease and the hub refuses more than 500 at once whole, every turn, until all
+  ran out to review -- and the refusal skipped the uploads, offer reports and outbox too.
+  `hub_client.renew` sends 500 at a time (`RENEW_AT_ONCE`, held equal to the hub's
+  `MOST_AT_ONCE`), and a refusal in the leases' half of a turn stops that half only.
+- [x] **H-INTAKE-3 (high): a delivery the desk could not take into stock was leased for ever.** A
+  failed import, or a session the importer shelved (a bundle with no sidecar, which the hub
+  accepts), left the lease renewed every minute and the account stuck as *leased*, nobody told.
+  Once its import ends with no account in stock, the desk gives the lease back with a reason
+  (`POST /hub/v1/leases/{id}/release` takes `review`) and the account goes to the hub's review
+  with it; a give-back the hub cannot take now is tried next turn. The number is the importer's
+  form now (`+90...`, `.SESSION` from another sender found no account).
+- [x] **H-INTAKE-4 (high): *Back to free* after a lost lease stranded the account at the desk.**
+  The lost lease held it there; the hub leased it to the same desk again; the import was a
+  duplicate and the hold stayed -- renewed for ever, never sold. A hold the hub's lost lease put
+  on an account is lifted when the hub grants it to this computer again and its import ends
+  (`hub.hold_lifted`); a person's hold is not the hub's to lift. The review list's tooltip says
+  the account goes back to the computer it is assigned to.
+- [x] **H-INTAKE-6 (medium): one malformed file failed its whole batch** -- a bundle header that is
+  a list, an entry that is not an object, JSON nested past what the parser follows, a number in
+  non-ASCII digits (sealed as ASCII). Each is that file's refusal now, and anything else
+  unforeseen in reading one file is too; a batch that does fail keeps the counts of what its
+  files came to.
+- [x] **H-INTAKE-1 (medium, the short-term half): center deleted a client's files for a number the
+  hub already held.** The hub keeps its old account for the number -- gone, done or dead as it
+  may be -- and throws the fresh files away; center's copy was then the only one, and it went.
+  It is kept now, as a refused file's is, and the card says how many numbers were already there.
+- [ ] **H-INTAKE-7 -- for the owner:** a number's hub account is never deleted and its blind index
+  is unique for ever, so a number whose account is *gone* or *done* can never be delivered again,
+  by anyone. Should a re-registered number come back as a new account (a partial unique index
+  over the live states), or stay refused? Nothing decided it.
+- [ ] **H-INTAKE-10:** a desk renews its leases from `hub_sync`, in the one-wide maintenance lane:
+  behind a long sweep, or a backup's drain (which waits for the longest running task, up to an
+  import's 20 minutes), every lease can run out (10 min) to review. Proposed: renewal as a task
+  kind of its own (HTTP only, no files), in a lane of its own and not held by a drain.
+- [x] **A second review of these fixes (2026-12-01) found, and these are fixed:** the hold of a
+  lost lease turned any account -- banned, unverified, locked -- into a held one and the lift put
+  it up for sale (now only sellable or offered accounts are held); numbers compared as sent in
+  `_hold` and `_report` (one form now, a sold account cleaned up later still found); a cancelled
+  import given back while its last pair was landing (two minutes' grace); a lease lost while its
+  files were imported left what arrived for sale (held now); leases taken in before with no
+  account here renewed for ever (given back, `NOT_IN_STOCK`); an unreachable hub in the leases'
+  half still skipped the outbox; *Send again* kept a delivery's files for its own accounts.
+- [ ] The rest of H-INTAKE (lows, and the parts of H-INTAKE-1 that need the worker to say which
+  duplicates hit a gone or done account): in the audit files. Holds put on non-sellable accounts
+  by the code before 2026-12-01 are not told apart from the rest: a desk that worked from the hub
+  before then should look at its held accounts once.
+
+## 35. The upload page opens only for its key (D255, 2026-12-01)
+
+The owner: *"https://center.sabamobela.com/upload ... we need add more security ... Using direct
+API keys in the urls, without api key if someone hit the urls Then nothing to shows"*.
+
+- [x] `/upload/<key>` draws the delivery page for a key that is live and may deliver; `/upload`,
+  `/upload/`, any other key (wrong, off, run out, prices only), `/upload/<key>/more`,
+  `/upload?key=` and the old `GET /api/v1/imports/upload` answer one bare `404 Not Found`.
+- [x] The key in the address stays out of the access log (`/upload/[redacted]`), every Referer and
+  every cache; the page keeps nothing in the browser (*Remember* removed, old copies wiped).
+- [x] *Key created* gives `…/upload/<key>`; the bare *Copy upload link* is gone from API keys.
+- [ ] **For the owner:** links sent before (`/upload#key=…`) show nothing now. Partners need the
+  new link: *Rotate* the key (its new link is shown once) or make one.
+- [ ] A link is a secret now: a chat's link preview fetches it, and it stays in browser history.
+  If that is ever too much, a separate one-purpose upload token per link is the next step.

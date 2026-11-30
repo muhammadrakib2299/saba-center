@@ -254,6 +254,9 @@ _UPLOAD_PIECE = re.compile(
 _UPLOAD_PIECE_ROUTES = frozenset(
     {("GET", None), ("DELETE", None), ("PUT", "/zip"), ("POST", "/files"), ("POST", "/finish")}
 )
+#: The delivery page of one key (D255): ``/upload/<key>``, which draws only for a key that opens
+#: it. One segment, of the characters a key is written in.
+_UPLOAD_PAGE = re.compile(r"/upload/[A-Za-z0-9_\-]{1,200}")
 #: Single-country real-time price lookup (D205): exact two-letter ISO country code.
 _REALTIME_COUNTRY = re.compile(r"/api/v1/prices/realtime/[A-Za-z]{2}")
 
@@ -265,6 +268,8 @@ def is_remote_route(method: str, path: str) -> bool:
     if (method, path) in REMOTE_ROUTES:
         return True
     if method in ("GET", "HEAD") and _REALTIME_COUNTRY.fullmatch(path) is not None:
+        return True
+    if method in ("GET", "HEAD") and _UPLOAD_PAGE.fullmatch(path) is not None:
         return True
     match = _UPLOAD_PIECE.fullmatch(path)
     return match is not None and (method, match.group("tail")) in _UPLOAD_PIECE_ROUTES
@@ -544,9 +549,9 @@ def _presented_key(request: Request) -> str:
 
     Headers only. ``?key=`` / ``?api_key=`` were accepted too, and a key in a URL ends up in
     browser history, chat link previews, ngrok's inspector, Cloudflare's edge logs and the
-    access log — none of which the scrubber sees. The upload portal already carries its key
-    in the fragment (``/upload#key=…``) and sends it as a header; nothing else ever used the
-    query form.
+    access log — none of which the scrubber sees. The upload page's address carries its key
+    (``/upload/<key>``, D255) for the page alone: its script sends it to the API as a header,
+    and the access log never writes it (``infra.logging``).
     """
     header = request.headers.get("authorization", "")
     if header[:7].lower() == "bearer ":

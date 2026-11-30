@@ -154,12 +154,35 @@ def lease(token: str, account_id: str) -> dict[str, Any]:
     return call("POST", "/leases", token=token, json={"account_id": account_id})
 
 
+#: The most lease ids the hub renews in one request (`app.hub.leases.MOST_AT_ONCE`).
+RENEW_AT_ONCE = 500
+
+
 def renew(token: str, lease_ids: list[str]) -> dict[str, Any]:
-    return call("POST", "/leases/renew", token=token, json={"lease_ids": lease_ids})
+    """Every lease in ``lease_ids`` renewed, in requests of at most `RENEW_AT_ONCE`.
+
+    One request carried them all, and the hub refuses more than 500 at once whole: a desk that
+    held 501 live leases had every renewal refused, every turn, until all of them ran out (the
+    audit of 2026-11-30, H-INTAKE-2)."""
+    renewed: list[Any] = []
+    lost: list[Any] = []
+    for start in range(0, len(lease_ids), RENEW_AT_ONCE):
+        part = lease_ids[start : start + RENEW_AT_ONCE]
+        answer = call("POST", "/leases/renew", token=token, json={"lease_ids": part})
+        renewed.extend(answer.get("renewed") or [])
+        lost.extend(answer.get("lost") or [])
+    return {"renewed": renewed, "lost": lost}
 
 
-def release(token: str, lease_id: str, fencing: int) -> dict[str, Any]:
-    return call("POST", f"/leases/{lease_id}/release", token=token, json={"fencing": fencing})
+def release(
+    token: str, lease_id: str, fencing: int, *, review: str | None = None
+) -> dict[str, Any]:
+    """The work stopped. With ``review``, the account goes to the hub's staff with that reason
+    instead of back to free -- for a delivery this computer could not take into stock."""
+    body: dict[str, Any] = {"fencing": fencing}
+    if review is not None:
+        body["review"] = review[:200]
+    return call("POST", f"/leases/{lease_id}/release", token=token, json=body)
 
 
 def complete(token: str, lease_id: str, fencing: int, outcome: str) -> dict[str, Any]:

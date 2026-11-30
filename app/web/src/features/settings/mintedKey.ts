@@ -26,7 +26,8 @@ export function mintedLink(
 ) {
   const base = mintedBaseUrl(where);
   if (isImportKey) {
-    return { label: "Upload link", value: `${base}/upload#key=${token}` };
+    // (D255) The key is the address: the page shows nothing to anybody without it.
+    return { label: "Upload link", value: `${base}/upload/${encodeURIComponent(token)}` };
   }
   if (isPricesKey) {
     return { label: "Realtime prices API", value: `${base}/api/v1/prices/realtime` };

@@ -28937,3 +28937,13 @@ GitHub Actions green); center.sabamobela.com runs `d7623c08` with migration `b6d
 does not run the hub's database tests; the timing test above; a clean-up of phantom hub tenants made
 from pasted ids before D254. A 44-flow audit of both repositories and a live check of the website
 were begun and stopped at a usage limit, to be run again.
+
+## 2026-11-30 (night) → 2026-12-01 — the audit's hub fixes, a second review, and the upload page as the key's own address (D255)
+
+- **Hub intake and leases (todo §34):** H-INTAKE-1 (short term), -2, -3, -4, -6 fixed; a second
+  reviewer found seven more problems in those fixes, all fixed the same night (§34). H-INTAKE-7
+  waits for the owner; H-INTAKE-10 is proposed.
+- **The server gate runs the hub's PostgreSQL suites** (`deploy/ci-on-server.sh`, a throwaway hub
+  database per run); the timing test's grace raised.
+- **D255 (todo §35):** `center.sabamobela.com/upload/<key>` is a key's delivery page; `/upload`
+  and every other address under it is a bare 404. Links sent before stop working.

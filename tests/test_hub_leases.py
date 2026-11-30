@@ -279,6 +279,35 @@ def test_the_fencing_number_grows_with_every_lease(
     assert first["fencing"] < second["fencing"] < third["fencing"]
 
 
+def test_a_delivery_the_computer_could_not_take_goes_to_review_with_its_reason(
+    hub: TestClient, website: Website, staff: TestClient, center: Center, engine: Engine
+) -> None:
+    """Released free, it would only be leased to the same computer again (the audit of
+    2026-11-30, H-INTAKE-3): with a reason, it goes to staff instead."""
+    team, (account,) = ready(hub, website, staff, center, engine)
+    lease = team.lease(account).json()
+    why = "The computer it was leased to could not import it: the import did not finish."
+
+    released = team.call(
+        "POST",
+        f"{LEASES}/{lease['lease_id']}/release",
+        json={"fencing": lease["fencing"], "review": why},
+    )
+
+    assert released.status_code == 200, released.text
+    assert (account_row(engine, account).state, account_row(engine, account).review_reason) == (
+        "review",
+        why,
+    )
+    assert lease_row(engine, lease["lease_id"]).state == "released"
+    too_long = team.call(
+        "POST",
+        f"{LEASES}/{lease['lease_id']}/release",
+        json={"fencing": lease["fencing"], "review": "x" * 201},
+    )
+    assert too_long.status_code == 422
+
+
 def test_a_result_with_the_right_fencing_is_applied(
     hub: TestClient, website: Website, staff: TestClient, center: Center, engine: Engine
 ) -> None:

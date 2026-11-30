@@ -151,8 +151,9 @@ those words rather than *could not be opened*.
 
 An operator or partner can deliver the same `.session` + `.json` material without granting access
 to the local filesystem. From **Settings → API keys**, the operator creates a key with the
-`imports.run` scope and shares either the one-click `/upload#key=…` portal or
-`POST /api/v1/imports/upload`. The Imports page also accepts a dropped ZIP or a folder selection
+`imports.run` scope and shares either the key's own page, `/upload/<key>` (D255: the page
+is drawn for a key that opens it and nothing else -- `/upload` alone, or any other key, is a bare
+404), or `POST /api/v1/imports/upload` with the key in a header. The Imports page also accepts a dropped ZIP or a folder selection
 and sends it through the same staged-delivery route.
 
 On center.sabamobela.com, where deliveries go on to the hub (D234), the key is **made with the
@@ -162,8 +163,9 @@ with *Set client*. The `/upload` page asks `GET /api/v1/imports/key` as soon as 
 and says before any file is chosen whether it can deliver and where the delivery goes:
 
 ```
-API keys: New key → Import preset → Whose files? (pick | paste ID) → Create → share /upload#key=…
-/upload:  key typed → GET /imports/key → Key ready | no client | not a delivery key | not accepted
+API keys: New key → Import preset → Whose files? (pick | paste ID) → Create → share /upload/<key>
+/upload/<key>: key live and imports.run? no → 404 Not Found (as /upload, any other key)
+          yes → page → GET /imports/key → Key ready | no client | not accepted
           → choose files → Deliver → open, pieces, finish → to the hub (client's) | Imports (team)
 ```
 

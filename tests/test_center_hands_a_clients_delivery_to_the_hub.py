@@ -483,6 +483,27 @@ def test_what_the_hubs_worker_refuses_is_kept_on_center(site, hub: Hub) -> None:
     assert gone.status_code == 200, gone.text
 
 
+def test_a_number_the_hub_already_holds_keeps_the_files_on_center(site, hub: Hub) -> None:
+    """The hub keeps the account it has for a number -- gone, done or a dead session as it may
+    be -- and throws the fresh files away: center's copy is the only one, so it stays until a
+    person has looked (the audit of 2026-11-30, H-INTAKE-1)."""
+    token = a_key(a_client())
+    first = deliver(site, token, pair("8801700000031"), note="First")
+    hub_handoff.sweep()
+    hub.work()
+    hub_handoff.sweep()
+    assert "files" not in left_on_center(first)
+
+    again = deliver(site, token, pair("8801700000031"), note="Again")
+    hub_handoff.sweep()
+    assert hub.work() == {"accepted": 0, "duplicate": 1, "rejected": 0, "quarantined": 0}
+    hub_handoff.sweep()
+
+    kept = manifest_of(again)
+    assert (kept["status"], kept["hub"]["state"], kept["hub"]["kept"]) == ("pending", "done", 1)
+    assert "files" in left_on_center(again)
+
+
 def test_a_part_the_hubs_worker_gave_up_on_is_sent_again(site, hub: Hub, engine: Engine) -> None:
     """A full disk at the hub, a statement that failed: the worker marks the batch failed and
     never takes it again. That is not *done*. The files are still on center, the delivery is
@@ -517,6 +538,37 @@ def test_a_part_the_hubs_worker_gave_up_on_is_sent_again(site, hub: Hub, engine:
     assert manifest_of(delivery)["hub"]["state"] == "done"
     assert left_on_center(delivery) == ["manifest.json"]
     assert hub.accounts_of(tenant) == 2
+
+
+def test_what_a_part_sent_again_had_already_given_the_hub_is_not_kept_as_already_there(
+    site, hub: Hub, engine: Engine
+) -> None:
+    """The worker kept the accounts, then failed the batch: sent again, they come back as
+    *already there*. They are this delivery's own -- no reason to keep its files (the review
+    of H-INTAKE-1)."""
+    tenant = a_client()
+    delivery = deliver(site, a_key(tenant), pair("8801700000041") + pair("8801700000042"))
+    hub_handoff.sweep()
+    assert hub.work()["accepted"] == 2
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "update intake_batches set state = 'failed', finished_at = now(), "
+                "error = 'The hub could not finish this batch (OSError).'"
+            )
+        )
+    assert hub_handoff.sweep()["asked"] == [delivery]
+    assert manifest_of(delivery)["hub"]["state"] == "parked"
+
+    hub_handoff.send_again(delivery)
+    hub_handoff.sweep()
+    assert hub.work()["duplicate"] == 2
+    hub_handoff.sweep()
+
+    finished = manifest_of(delivery)
+    assert finished["hub"]["state"] == "done"
+    assert "kept" not in finished["hub"]
+    assert left_on_center(delivery) == ["manifest.json"]
 
 
 def test_a_delivery_that_cannot_be_read_is_parked_and_stands_in_nobodys_way(

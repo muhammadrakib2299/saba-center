@@ -275,10 +275,16 @@ def _outcome(delivery_id: str) -> None:
         return
     hub.update(state=DONE, done_at=utcnow().isoformat(), error=None)
     refused = int(hub["accounts"].get("rejected", 0))
-    if refused:
-        hub["kept"] = refused
+    # A number the hub already holds keeps the account it has, which may be gone, done or a dead
+    # session: the hub throws the fresh files away, and center's copy is the only one left
+    # (the audit of 2026-11-30, H-INTAKE-1). Kept, as a refused file's are, until a person looks.
+    # Less what this delivery's own part, sent again, had already given the hub: those come
+    # back as *already there* and are its own (the review of H-INTAKE-1).
+    already = max(0, int(hub["accounts"].get("duplicate", 0)) - int(hub.get("already_ours", 0)))
+    if refused or already:
+        hub["kept"] = refused + already
         _save(directory, manifest)
-        log.warning("hub_handoff.kept", delivery_id=delivery_id, refused=refused)
+        log.warning("hub_handoff.kept", delivery_id=delivery_id, refused=refused, already=already)
         return
     # Said first, removed after: a stop in between leaves files that a later pass removes.
     manifest["status"] = "sent_to_hub"
@@ -327,6 +333,14 @@ def send_again(delivery_id: str) -> dict[str, Any]:
         return manifest
     # A part the hub's worker gave up on is sent afresh, as a new batch: what the worker had
     # already kept of it comes back as *already there*, and the rest is judged.
+    dropped = [entry for entry in hub["batches"] if entry.get("state") == "failed"]
+    # What the hub had kept of the dropped parts comes back as *already there*: it is this
+    # delivery's own, and no reason to keep its files.
+    hub["already_ours"] = int(hub.get("already_ours", 0)) + sum(
+        int((entry.get("accounts") or {}).get(name, 0))
+        for entry in dropped
+        for name in ("accepted", "quarantined")
+    )
     hub["batches"] = [entry for entry in hub["batches"] if entry.get("state") != "failed"]
     hub.update(state=WAITING, attempts=0, next_try_at=None, error=None)
     _save(directory, manifest)

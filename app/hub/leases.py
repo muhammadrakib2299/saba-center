@@ -279,9 +279,20 @@ def _live(lease: Lease | None, fencing: int, now: datetime) -> bool:
 
 
 def release(
-    db: Session, claims: ProgramClaims, lease_id: uuid.UUID, fencing: int
+    db: Session,
+    claims: ProgramClaims,
+    lease_id: uuid.UUID,
+    fencing: int,
+    *,
+    review: str | None = None,
 ) -> dict[str, Any]:
-    """The work stopped: the lease ends and the account is free again, still assigned."""
+    """The work stopped: the lease ends and the account is free again, still assigned.
+
+    With ``review`` it goes to review instead, with the computer's reason: a delivery it could
+    not take into stock (an import that failed, a session the importer set aside). Free, it
+    would only be leased to the same computer again; leased, it was renewed for ever (the audit
+    of 2026-11-30, H-INTAKE-3). Staff settle it, as every account in review.
+    """
     _team(claims)
     as_staff(db)
     lease, account = _held(db, claims, lease_id)
@@ -294,7 +305,11 @@ def release(
         return {"applied": False, "lease": lease_view(lease)}
     _end(lease, "released", "released", now)
     if account is not None and account.state == "leased":
-        account.state, account.state_changed_at = "available", now
+        if review:
+            account.state, account.review_reason = "review", review[:200]
+        else:
+            account.state = "available"
+        account.state_changed_at = now
     db.flush()
     return {"applied": True, "lease": lease_view(lease)}
 

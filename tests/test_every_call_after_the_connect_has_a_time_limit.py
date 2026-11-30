@@ -66,9 +66,14 @@ from app.server.services import task_triage
 PHONE = "1000000001"
 
 #: The deadline these tests give one call, and how long a test waits before it says the call
-#: was still waiting. Far apart, so a slow machine does not turn a pass into a failure.
+#: was still waiting. Far apart, so a slow machine does not turn a pass into a failure. 1.5 s
+#: was not far enough: `[authorizations]` failed in the server gate's shards on both runs of
+#: 2026-11-30, and about one run in ten on an office PC, and passed alone every time
+#: (todo.md §33) -- the margin was spent by a busy machine, not by a call without a deadline.
+#: Waiting longer costs nothing when the deadline works (the thread ends in milliseconds and the
+#: join returns at once); a call that has none never ends, so it is still caught, only later.
 DEADLINE = 0.05
-STILL_WAITING = 1.5
+STILL_WAITING = 10.0
 
 
 # --------------------------------------------------------------------- a dead exit

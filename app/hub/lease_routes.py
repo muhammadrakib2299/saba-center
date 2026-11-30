@@ -45,6 +45,8 @@ class ReleaseIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     fencing: int = Field(ge=1)
+    #: Why the computer could not take the delivery into stock: the account goes to review.
+    review: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class DeliveryKeyIn(BaseModel):
@@ -156,7 +158,7 @@ def router_for(require_scope: Any) -> APIRouter:
         caller: ProgramClaims = Depends(may),
     ) -> dict[str, Any]:
         with database(request).session() as db:
-            answer = release(db, caller, lease_id, body.fencing)
+            answer = release(db, caller, lease_id, body.fencing, review=body.review)
             db.commit()
         response.headers.update(_NO_STORE)
         return _ended(request, answer)

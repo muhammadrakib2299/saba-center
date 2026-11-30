@@ -52,14 +52,22 @@ export function hubState(hub: HubHandoff): DeliveryState {
     const said = counts
       ? `${counts.accepted} accepted · ${counts.duplicate} already there · ${counts.rejected} refused · ${counts.quarantined} held`
       : "Checked by the hub";
-    // What the hub refused is nowhere else, so the files stay until a person has looked.
-    return hub.kept
-      ? {
-          label: "at the hub, some refused",
-          tone: "warn",
-          hint: `${said}. The hub refused ${hub.kept}: this delivery's files are kept here. Dismiss it when you have looked.`,
-        }
-      : { label: "at the hub", tone: "good", hint: said };
+    // What the hub refused, or threw away for a number it already holds, is nowhere else: the
+    // files stay until a person has looked (H-INTAKE-1).
+    if (!hub.kept) return { label: "at the hub", tone: "good", hint: said };
+    const refused = counts ? counts.rejected : hub.kept;
+    const already = counts ? counts.duplicate : 0;
+    const why = [
+      refused ? `The hub refused ${refused}` : null,
+      already ? `${already} ${already === 1 ? "number was" : "numbers were"} already at the hub` : null,
+    ]
+      .filter(Boolean)
+      .join("; ");
+    return {
+      label: refused ? "at the hub, some refused" : "at the hub, some already there",
+      tone: "warn",
+      hint: `${said}. ${why}: this delivery's files are kept here. Dismiss it when you have looked.`,
+    };
   }
   if (hub.state === "sent") {
     return { label: "sent to the hub", tone: "good", hint: "The hub has it and is checking the accounts" };

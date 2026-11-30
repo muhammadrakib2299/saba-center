@@ -2259,9 +2259,10 @@ off a screen is one that leaks through a screenshot, and *"can this be recovered
 this leaked?"* are the same question — and the scope checkboxes default to **none**, which
 means read-only, because every route that changes something names a permission. The **Calls**
 column is what makes revoking possible at all: nobody turns off a credential they cannot tell
-is unused. Import-capable keys are explicitly marked with the `imports.run` scope. The tab shows
-the local/tunnel browser upload portal, the `POST /api/v1/imports/upload` endpoint, the optional
-500-character note field, and the fact that every upload remains `pending_acceptance` until the
+is unused. Import-capable keys are explicitly marked with the `imports.run` scope. A delivery
+key's page is its own link, `/upload/<key>`, given once in *Key created* and in *Rotate* (D255:
+`/upload` alone shows nothing); the tab also names the `POST /api/v1/imports/upload` endpoint,
+the optional 500-character note field, and the fact that every upload remains `pending_acceptance` until the
 operator accepts it in Imports. Below the table, the three curl lines another project actually
 needs.
 
@@ -2273,8 +2274,9 @@ the house never), and *Another client: paste their ID…* for one the hub has no
 stays off with the reason beside it until a client is chosen. A live delivery key tied to nobody
 (made before D252) puts a warning above the list naming it, with **Set client**, and its row
 reads *No client: uploads refused · Set client*: one dialog, the same secret works at once. The
-minted dialog says whom the key delivers for. `/upload` checks a key as it is typed and says
-under it *Key ready* or what is wrong; *Deliver* stays off while the key cannot deliver.
+minted dialog says whom the key delivers for. The key's page (`/upload/<key>`) reads its key
+from its own address, checks it on opening and says under it *Key ready* or what is wrong;
+*Deliver* stays off while the key cannot deliver.
 
 **Scheduled work** shows each job, its age and whether it is due; the daily backup is the only
 one an operator can switch off. (**Exits** stood here until §219 and is on Activity now: it

@@ -103,6 +103,28 @@ _DEVICE_STATUS = "/api/v1/auth/device/status"
 _QUERY_REDACTED = frozenset({_DEVICE_CALLBACK, _DEVICE_STATUS})
 
 
+#: The upload page's address is its key (D255): ``/upload/<key>``.
+_UPLOAD_PAGE = "/upload/"
+#: Addresses whose query may still carry a key, from a link made before D255.
+_KEY_QUERIES = frozenset({"/upload", "/api/v1/imports/upload"})
+
+
+#: A key wherever an address carries it -- `//upload/…`, `/Upload/…`, a query -- by its shape
+#: (``tgs_<prefix>_<secret>``), raw or with its underscores %-encoded.
+_A_KEY = re.compile(r"tgs(?:_|%5[Ff])[0-9A-Za-z]+(?:_|%5[Ff])[A-Za-z0-9_%\-]+")
+
+
+def address_for_the_log(path: str) -> str:
+    """An address as a log may keep it: the browser sign-in's state and code, and every key an
+    address carries, taken out. Every other address as it came."""
+    bare = path.split("?", 1)[0]
+    if bare.startswith(_UPLOAD_PAGE):
+        return f"{_UPLOAD_PAGE}[redacted]"
+    if (bare in _QUERY_REDACTED or bare in _KEY_QUERIES) and "?" in path:
+        return f"{bare}?[redacted]"
+    return _A_KEY.sub("[redacted]", path)
+
+
 class NoCallbackQuery(logging.Filter):
     """Blank the query of the browser sign-in's callback in uvicorn's access line.
 
@@ -116,10 +138,9 @@ class NoCallbackQuery(logging.Filter):
         args = record.args
         # uvicorn's access record: (client address, method, path with query, http version, status)
         if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
-            path = args[2]
-            bare = path.split("?", 1)[0]
-            if bare in _QUERY_REDACTED and "?" in path:
-                record.args = (*args[:2], f"{bare}?[redacted]", *args[3:])
+            shown = address_for_the_log(args[2])
+            if shown != args[2]:
+                record.args = (*args[:2], shown, *args[3:])
         return True
 
 

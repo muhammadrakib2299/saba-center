@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile
-from fastapi.responses import HTMLResponse
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
@@ -64,7 +64,7 @@ from ...services.importing import (
     schedule_scan,
     validate_source,
 )
-from ...services.upload_portal import portal_response
+from ...services.upload_portal import nothing_here
 from ...worker import enqueue
 from ..delivery_guard import MULTIPART_SLACK
 from ..deps import (
@@ -365,18 +365,12 @@ def _refuse_remote_auto_start(request: Request, auto_start: bool) -> None:
         )
 
 
-@router.get("/imports/upload", response_class=HTMLResponse)
-async def upload_import_portal(
-    request: Request,
-    key: str = Query("", description="Optional pre-filled API key"),
-):
-    """Serve the interactive Web Upload Portal for browser visitors.
-
-    When opened in a web browser (Chrome, Edge, Safari, Mobile), this returns a rich
-    drag-and-drop file upload form with a Note field and API key verification,
-    allowing accounts to be delivered directly from the browser.
-    """
-    return portal_response(key)
+@router.get("/imports/upload", include_in_schema=False)
+async def upload_import_portal() -> Response:
+    """Nothing (D255). This address drew the delivery page for anybody; the page is
+    ``/upload/<key>`` now, drawn only for a key that opens it. Delivering here is ``POST``, with
+    the key in a header, as it always was."""
+    return nothing_here()
 
 
 def a_keys_client(request: Request, principal: Principal = Depends(require_principal)) -> None:

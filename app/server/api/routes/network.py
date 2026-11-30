@@ -71,7 +71,8 @@ def get_network_info(_: str = Depends(require_operator)) -> dict[str, Any]:
         "detected_tunnel_url": None,
         "hostname": socket.gethostname(),
         "wifi_connected": lan_ip != "127.0.0.1",
-        "upload_endpoint": f"{center}/upload",
+        # (D255) Each delivery key has its own page: this address followed by the key.
+        "upload_endpoint": f"{center}/upload/<key>",
         "push_endpoint": f"{center}/api/v1/imports/push",
         "deliveries_go_to": center,
     }
@@ -93,7 +94,7 @@ def _on_a_server(public_url: str) -> dict[str, Any]:
         "detected_tunnel_url": None,
         "hostname": None,
         "wifi_connected": False,
-        "upload_endpoint": f"{public_url}/upload",
+        "upload_endpoint": f"{public_url}/upload/<key>",
         "push_endpoint": f"{public_url}/api/v1/imports/push",
         "deliveries_go_to": public_url,
     }

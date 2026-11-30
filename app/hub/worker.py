@@ -38,6 +38,7 @@ import structlog
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from sqlalchemy import func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import Session
 
 from app.hub.account_checks import judge
 from app.hub.config import HubSettings, get_hub_settings
@@ -195,11 +196,19 @@ def process_file(
     try:
         opened = unseal(sealed, keys.intake)
         parts = unbundle(opened)
+        verdict = judge(parts)
     except SealError as error:
         _mark(database, batch, position, "rejected", _sentence(error))
         staged.unlink(missing_ok=True)
         return "rejected"
-    verdict = judge(parts)
+    except Exception:
+        # One file the readers did not foresee is that file's refusal, not the batch's: it
+        # failed the batch whole, the files after it stranded (the audit of 2026-11-30,
+        # H-INTAKE-6).
+        log.exception("hub.worker.file_unreadable", batch=str(batch), position=position)
+        _mark(database, batch, position, "rejected", "The file could not be read as an account.")
+        staged.unlink(missing_ok=True)
+        return "rejected"
     if verdict.kind == "rejected" or verdict.phone is None:
         _mark(database, batch, position, "rejected", verdict.reason)
         staged.unlink(missing_ok=True)
@@ -261,17 +270,7 @@ def finish(
     """The batch's totals written, and the batch *done*."""
     with database.session() as db:
         as_staff(db)
-        counts = dict(
-            db.execute(
-                select(IntakeFile.state, func.count())
-                .where(IntakeFile.batch_id == batch)
-                .group_by(IntakeFile.state)
-            ).all()
-        )
-        totals = {
-            name: int(counts.get(name, 0))
-            for name in ("accepted", "duplicate", "rejected", "quarantined")
-        }
+        totals = _totals(db, batch)
         db.execute(
             update(IntakeBatch)
             .where(IntakeBatch.batch_id == batch)
@@ -312,7 +311,23 @@ def process(
     return totals
 
 
+def _totals(db: Session, batch: uuid.UUID) -> dict[str, int]:
+    counts = dict(
+        db.execute(
+            select(IntakeFile.state, func.count())
+            .where(IntakeFile.batch_id == batch)
+            .group_by(IntakeFile.state)
+        ).all()
+    )
+    return {
+        name: int(counts.get(name, 0))
+        for name in ("accepted", "duplicate", "rejected", "quarantined")
+    }
+
+
 def _failed(database: HubDatabase, batch: uuid.UUID, error: Exception) -> None:
+    """The batch failed: with what its files came to before it did. Without them the
+    accounts it had already kept were left out of every count (H-INTAKE-6)."""
     with database.session() as db:
         as_staff(db)
         db.execute(
@@ -322,6 +337,7 @@ def _failed(database: HubDatabase, batch: uuid.UUID, error: Exception) -> None:
                 state="failed",
                 finished_at=func.now(),
                 error=f"The hub could not finish this batch ({type(error).__name__}).",
+                **_totals(db, batch),
             )
         )
         db.commit()

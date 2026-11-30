@@ -15,15 +15,21 @@ from collections.abc import AsyncIterator
 from datetime import datetime
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.encoders import jsonable_encoder
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__, worker
 from .api import errors, idempotent, openapi, reference
 from .api.delivery_guard import DeliveryGuard
-from .api.deps import SESSION_COOKIE, VIA_PROXY, is_local, request_allowed, require_operator
+from .api.deps import (
+    SESSION_COOKIE,
+    VIA_PROXY,
+    is_local,
+    request_allowed,
+    require_operator,
+)
 from .api.routes import (
     accounts,
     ai,
@@ -52,7 +58,7 @@ from .config import get_settings
 from .domain.errors import LockedError, NotFoundError
 from .infra import center as gateway
 from .infra.db import iso_millis, session_scope, utcnow
-from .infra.logging import configure_logging, get_logger
+from .infra.logging import address_for_the_log, configure_logging, get_logger
 from .schema import ensure_schema
 from .services import app_settings, audit, live, settlement, task_triage
 from .services import auth as auth_service
@@ -344,7 +350,7 @@ def _note_refusal(host: str, path: str, client: str | None) -> None:
     if now - _refusals_noted.get(key, 0.0) < 60:
         return
     _refusals_noted[key] = now
-    log.warning("request.refused", host=key, path=path, client=client or "")
+    log.warning("request.refused", host=key, path=address_for_the_log(path), client=client or "")
 
 
 WEB_DIST = Path(__file__).resolve().parents[1] / "web" / "dist"
@@ -702,14 +708,36 @@ def create_app() -> FastAPI:
     # really looks like (review §7 item 2).
     openapi.install(app)
 
-    from .services.upload_portal import portal_response
+    from .services import upload_portal
 
-    @app.get("/upload", response_class=HTMLResponse, include_in_schema=False)
-    async def upload_shortcut(
-        request: Request,
-        key: str = Query("", description="Optional pre-filled API key"),
-    ):
-        return portal_response(key)
+    # (D255) The delivery page is ``/upload/<key>``: drawn for a key that is live and may
+    # deliver, and nothing -- the same bare 404 -- for ``/upload`` itself or any other key.
+    @app.api_route("/upload", methods=["GET", "HEAD"], include_in_schema=False)
+    async def upload_without_a_key() -> Response:
+        return upload_portal.nothing_here()
+
+    @app.api_route("/upload/{key}", methods=["GET", "HEAD"], include_in_schema=False)
+    def upload_page(request: Request, key: str) -> Response:
+        # Not `async`: the key is read from the database, which must not hold the event loop.
+        try:
+            opens = upload_portal.opens(key)
+        except Exception as error:
+            # A database that would not answer is a miss like any other: never the app's error
+            # page, and never the key in the log (the review of D255).
+            log.warning(
+                "upload_page.unchecked",
+                path=address_for_the_log(request.url.path),
+                error=type(error).__name__,
+            )
+            opens = False
+        if not opens:
+            return upload_portal.nothing_here()
+        return upload_portal.portal_response()
+
+    @app.api_route("/upload/{rest:path}", methods=["GET", "HEAD"], include_in_schema=False)
+    async def upload_anything_else(rest: str) -> Response:
+        # `/upload/`, `/upload/<key>/more`: the same nothing, whatever else is served here.
+        return upload_portal.nothing_here()
 
     if WEB_DIST.is_dir():
         # Mounted only when it is really there. `StaticFiles` raises at *construction* if the
@@ -726,6 +754,11 @@ def create_app() -> FastAPI:
             # This route is last, so it is what an unknown /api/ path falls through to. It
             # must answer as the API does — a bare {"detail": ...} has no `code`, and the
             # client switches on `code`, so the UI would show "undefined" and no reason.
+            # (D255) Under /upload there is the page of a key that opens it, and nothing else:
+            # never the app's shell, which would say what this address belongs to.
+            shape = full_path.strip("/").lower()
+            if shape == "upload" or shape.startswith("upload/"):
+                return upload_portal.nothing_here()
             if full_path.startswith("api/"):
                 return errors.problem(
                     status=404,

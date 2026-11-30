@@ -1844,25 +1844,28 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
 - [x] The review's fixes (D254, last bullet): team keys rotate; a client left in the dialog is
   forgotten; a filled-in name never follows to another client; only a 401 reads as "signed out";
   a garbled answer is not "no such client"; the keepalive job commits person by person.
-- [ ] A one-off clean-up of hub tenants that hold no batches and are no website client (phantoms
-  made from pasted ids before D254), with the owner's yes.
+- [x] Phantom hub tenants from pasted ids before D254: **none to clean up.** On 2026-11-30, before
+  D254 went live, `GET /api/v1/api-keys/clients` on center.sabamobela.com answered `items: []` --
+  the hub held no client at all -- and since D254 every id is confirmed with the website before
+  the hub is told of it.
 - [x] Checked on the server, 2026-11-30: center's gate (`deploy/ci-on-server.sh`) on `75c5af73`
   PASS -- lint and format, web typecheck/gate/build, the clients' app, six Python shards; the
   hub's PostgreSQL suites (18 files, which that gate does not run -- see below) 249 passed on a
   throwaway `postgres:18`; the website's gate on its `efcc670` PASS (api-ci 3216 passed, 34
   skipped, coverage 96.81%, migrations up/down/up; web-ci passed). Both `dev` branches pushed.
-- [ ] **`deploy/ci-on-server.sh` does not run the hub's PostgreSQL suites**: it gives the shards
-  no database, so every `needs_database` test skips there (49 in one shard on 2026-11-30), while
-  `.github/workflows/ci.yml` runs them with its `postgres:18` service. A release gated by the
-  server alone ships hub changes their database tests never saw. Give the script a throwaway
-  PostgreSQL as the website's script does (network, `--tmpfs`, removed at the end) and set
-  `SABA_HUB_TEST_DATABASE_URL` for the shards that hold those files.
-- [ ] **A test that fails under load:** `tests/test_every_call_after_the_connect_has_a_time_limit.py
+- [x] **`deploy/ci-on-server.sh` runs the hub's PostgreSQL suites** (2026-11-30, night). It gave
+  the shards no database, so every `needs_database` test skipped there (49 in one shard) while
+  `.github/workflows/ci.yml` ran them: a release gated by the server alone shipped hub changes
+  their database tests never saw. Every file that imports `tests.hub_database` now runs in a
+  seventh shard of its own, one after another, against a throwaway PostgreSQL of the hub's own
+  image on an `--internal` network (it reaches nothing outside), removed at exit; a run in which
+  they skipped for want of the database fails the check, and a test run again on its own gets the
+  database too.
+- [x] **A test that failed under load:** `tests/test_every_call_after_the_connect_has_a_time_limit.py
   ::test_a_call_that_is_never_answered_ends[authorizations]` failed in the shards of both server
-  runs of 2026-11-30 (`9589f59d`, `75c5af73`) and passed run alone each time; on this PC about one
-  run in ten fails. It gives a 0.05 s deadline and allows 1.5 s for the call to end: the margin
-  is spent by a busy machine, not by a call without a deadline. Widen `STILL_WAITING` or measure
-  from the call's own start.
+  runs of 2026-11-30 (`9589f59d`, `75c5af73`) and passed alone each time; about one run in ten
+  on an office PC. It gave a 0.05 s deadline 1.5 s to end in: `STILL_WAITING` is 10 s now. A call
+  with a deadline still ends in milliseconds; one without never ends, so it is still caught.
 - [x] **Merged and live, the website first** (the owner, 2026-11-30: *"Yes push in dev and marge
   with main"*): website PR #106 (`6e79932`, run `46470556732`; `GET /api/v1/center/clients`
   answers 401 without a token, no longer 404), then center PR #156 (`d7623c08`, run

@@ -12,13 +12,14 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
 
-**Now, 2026-11-30, evening (`D:\Saba Center\wt-center`, `dev`, not pushed yet):** **D254**
-(§33) -- the owner could make no import key on center.sabamobela.com: a delivery key now says
-whose accounts it sends, *Our team* (the hub's house) or *A client* found by name or email on
-sabamobela.com, an Account ID is confirmed there, the server offers only permissions that work
-there, and My account shows the Account ID. With the website's CG-17/CP-16 (its `dev`). **Next:**
-`[ ]` run the hub's PostgreSQL tests and the website's API tests on the server, then push both
-`dev` branches; `[!]` the owner merges -- **the website first**, then center (§33).
+**Now, 2026-11-30, night (`D:\Saba Center\wt-center`, `dev` pushed):** **D254** (§33) -- the
+owner could make no import key on center.sabamobela.com: a delivery key now says whose accounts
+it sends, *Our team* (the hub's house) or *A client* found by name or email on sabamobela.com, an
+Account ID is confirmed there, the server offers only permissions that work there, and My
+account shows the Account ID; an independent review's six findings fixed (`75c5af73`). Checked
+on the server: center's gate on `75c5af73` PASS, the hub's PostgreSQL suites 249 passed, the
+website's gate on its `efcc670` PASS (3216 passed). Nothing deployed. **Next:** `[!]` the owner
+merges -- **the website first** (its PR `dev` -> `main`), then center -- then both deploy.
 
 **Now, 2026-11-30:** `main` = `dev` = `f9ff4686` (PR #154: **D253**, the data folder made safe
 for every PC, §32), deployed by run `46320464375`: center.sabamobela.com runs `f9ff4686`. **Next:**
@@ -1844,8 +1845,23 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
   a garbled answer is not "no such client"; the keepalive job commits person by person.
 - [ ] A one-off clean-up of hub tenants that hold no batches and are no website client (phantoms
   made from pasted ids before D254), with the owner's yes.
-- [ ] Run the hub's PostgreSQL tests (`tests/test_the_hub_takes_a_clients_files_from_center.py`)
-  and the website's new API tests on the server; push both `dev` branches.
+- [x] Checked on the server, 2026-11-30: center's gate (`deploy/ci-on-server.sh`) on `75c5af73`
+  PASS -- lint and format, web typecheck/gate/build, the clients' app, six Python shards; the
+  hub's PostgreSQL suites (18 files, which that gate does not run -- see below) 249 passed on a
+  throwaway `postgres:18`; the website's gate on its `efcc670` PASS (api-ci 3216 passed, 34
+  skipped, coverage 96.81%, migrations up/down/up; web-ci passed). Both `dev` branches pushed.
+- [ ] **`deploy/ci-on-server.sh` does not run the hub's PostgreSQL suites**: it gives the shards
+  no database, so every `needs_database` test skips there (49 in one shard on 2026-11-30), while
+  `.github/workflows/ci.yml` runs them with its `postgres:18` service. A release gated by the
+  server alone ships hub changes their database tests never saw. Give the script a throwaway
+  PostgreSQL as the website's script does (network, `--tmpfs`, removed at the end) and set
+  `SABA_HUB_TEST_DATABASE_URL` for the shards that hold those files.
+- [ ] **A test that fails under load:** `tests/test_every_call_after_the_connect_has_a_time_limit.py
+  ::test_a_call_that_is_never_answered_ends[authorizations]` failed in the shards of both server
+  runs of 2026-11-30 (`9589f59d`, `75c5af73`) and passed run alone each time; on this PC about one
+  run in ten fails. It gives a 0.05 s deadline and allows 1.5 s for the call to end: the margin
+  is spent by a busy machine, not by a call without a deadline. Widen `STILL_WAITING` or measure
+  from the call's own start.
 - [!] **The owner merges the website first, then center.** Center alone still works -- a client
   the hub holds is tied as before, others are refused until the website answers -- but no
   client can be found or confirmed until the website is live.

@@ -28895,3 +28895,43 @@ real templates.
 
 **Leaves open (`todo.md` §32).** The order before `v0.2.4` is tagged; the 617-accounts checks;
 item 4's center half and item 5 wait by the owner's word.
+
+## 2026-11-30 (evening) — D254: an import key for the team or a found client, and the Account ID shown
+
+*Read from `git`, the live site in the owner's Chrome (read-only), and the server's gates.*
+
+**Asked.** First a review of both repositories' history (the 29 Nov gate incident, D250, written up
+there; `main` unprotected in both; the kookeey password still in history, its rotation records
+disagreeing). Then: *"Create API for imports accounts or select all options then can't create API.
+There need provide the Account ID. But in UI of any pages i can't see the ID. In User Profile page
+need show the ID ... At first we need fix the Imports accounts via API, API create workflow."*
+
+**Found, on the live site.** API keys -> New key -> *Import preset*: *Create* stayed off, "Choose
+whose files this key will send." `GET /api-keys/clients` answered `connected, may_tie, items: []` --
+the hub had met no client -- so the dialog offered only a box for "the last part of their page's
+address", an id no page here showed. Under it: a pasted id was checked for its shape only (the hub
+made a tenant of any UUID); the team's own stock could not be delivered to by key at all; the
+server offered permissions a key cannot use there. Asked whose accounts a key should deliver, the
+owner chose **both: the team's own and a client's**.
+
+**Done (D254; `9589f59d`, the review's fixes `75c5af73`; the website's CG-17/CP-16 `efcc670`).**
+A delivery key says *Our team* (the hub's house, by the word `house`; the hub's center door takes
+it) or *A client*, found by name or email on sabamobela.com as the person, or an Account ID
+confirmed there -- unknown, closed and blocked refused; the website not answering falls back to the
+hub's clients, and a plain `NOT_FOUND` is never *no such client*. On a server only permissions that
+work from another machine are offered. My account shows the Account ID on both sites; the key
+dialog shows a chosen client's whole Account ID with Copy and *Open in Admin Portal*; *Key created*
+gives the *Send by API* requests. An independent review found six things -- a team key that could
+not be rotated, a client left in the dialog that could still be sent, a filled-in name that
+followed to the next client, a busy website read as "signed out", a garbled answer read as "no such
+client", and the keepalive job's one transaction for everybody -- all fixed and tested.
+
+**Checked.** Center's gate on `75c5af73`: PASS (one timing test failed under the shards' load and
+passed alone, as on the run before). The hub's PostgreSQL suites, which that gate skips: 249 passed
+on a throwaway `postgres:18`. The website's gate on `efcc670`: PASS, 3216 passed, coverage 96.81%.
+Both `dev` branches pushed; nothing deployed.
+
+**Leaves open (`todo.md` §33).** The owner merges the website first, then center. The server gate
+does not run the hub's database tests; the timing test above; a clean-up of phantom hub tenants made
+from pasted ids before D254. A 44-flow audit of both repositories and a live check of the website
+were begun and stopped at a usage limit, to be run again.

@@ -1839,6 +1839,11 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
 - [x] My account shows the Account ID (`users.website_account_id`, `b6d1e8f3a9c2`); the key dialog
   shows a chosen client's whole Account ID with Copy and *Open in Admin Portal*; *Key created*
   says whose and gives the *Send by API* requests.
+- [x] The review's fixes (D254, last bullet): team keys rotate; a client left in the dialog is
+  forgotten; a filled-in name never follows to another client; only a 401 reads as "signed out";
+  a garbled answer is not "no such client"; the keepalive job commits person by person.
+- [ ] A one-off clean-up of hub tenants that hold no batches and are no website client (phantoms
+  made from pasted ids before D254), with the owner's yes.
 - [ ] Run the hub's PostgreSQL tests (`tests/test_the_hub_takes_a_clients_files_from_center.py`)
   and the website's new API tests on the server; push both `dev` branches.
 - [!] **The owner merges the website first, then center.** Center alone still works -- a client

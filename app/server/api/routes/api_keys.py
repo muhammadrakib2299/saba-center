@@ -177,6 +177,18 @@ _WEBSITE_WORDS = {
 }
 
 
+def _refusal_state(refusal: gateway.CenterRefusal) -> str:
+    """What a refusal from the website's client lookups means for the person (**D254**): a 401
+    is their website session ended, a 403 is no *Clients: View*; anything else -- its rate
+    limit, a request it would not take -- is the website not answering the question now, to
+    try again, never "sign in again"."""
+    if refusal.status == 401:
+        return "signed_out"
+    if refusal.status == 403:
+        return "forbidden"
+    return "unreachable"
+
+
 @dataclass(frozen=True, slots=True)
 class _Confirmed:
     tenant_id: str
@@ -210,7 +222,7 @@ def _confirm_client(principal: Principal, client: str | None) -> _Confirmed | No
         except gateway.CenterUnreachable:
             reason = "unreachable"
         except gateway.CenterRefusal as refusal:
-            reason = "forbidden" if refusal.status == 403 else "signed_out"
+            reason = _refusal_state(refusal)
     if found is not None:
         if found.status == "closed":
             raise ValidationError(
@@ -384,12 +396,15 @@ def list_clients(
 
     website_state = "off"
     items: dict[str, KeyClientOut] = {}
+    query = (q or "").strip()
+    if q is not None and len(query) < 2:
+        raise ValidationError("Search with two characters or more.", code="key.search_short")
     if q is not None:
         website = _website_for(principal)
         website_state = website.state
         if website.token is not None:
             try:
-                for client in gateway.find_clients(website.token, q.strip(), limit=20):
+                for client in gateway.find_clients(website.token, query, limit=20):
                     items[client.account_id] = _client_out(
                         client,
                         client.account_id,
@@ -401,11 +416,11 @@ def list_clients(
             except gateway.CenterUnreachable:
                 website_state = "unreachable"
             except gateway.CenterRefusal as refusal:
-                website_state = "forbidden" if refusal.status == 403 else "signed_out"
+                website_state = _refusal_state(refusal)
         if website_state != "ok":
             error = _WEBSITE_WORDS.get(website_state, _WEBSITE_WORDS["unreachable"])
             # The website could not be asked: what the hub and the keys know, by their labels.
-            needle = q.strip().lower()
+            needle = query.lower()
             for tenant_id, known in in_use.items():
                 if needle in known.label.lower() or needle in tenant_id:
                     items[tenant_id] = _client_out(

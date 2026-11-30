@@ -118,3 +118,9 @@ test("the key list offers to set whose where a key needs it, not a hint to go an
   // The hint that sent people to an address's last characters is gone (D254).
   assert.doesNotMatch(source, /last part of their page's address/);
 });
+
+test("no dialog keeps a client out of sight: leaving A client forgets it (review of D254)", () => {
+  const source = readFileSync(new URL("./ApiKeys.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /onWhose=\{setWhose\}/);
+  assert.equal(source.match(/chooseWhose\(next, setWhose, setClient, setClientLabel\)/g)?.length, 3);
+});

@@ -8170,3 +8170,19 @@ own and a client's** ("Team + client").*
   View*, remote permissions, My account's id), `tests/test_an_upload_key_is_tied_to_a_client.py`
   (team keys in the service), `tests/test_the_hub_takes_a_clients_files_from_center.py` (the
   house by its word, and a suspended house, on PostgreSQL), `keyClients.test.mjs`.
+- **An independent review, the same evening, and what it changed.** (1) *A team key could not be
+  rotated*: `rotate` handed the word `house` to `mint` as a client's id, which refused it, so a
+  leaked team key could never be given a new secret -- it rotates as the team's now, tested.
+  (2) *A client chosen and left could still be sent*: the dialog kept the id while the picker,
+  shown again, started empty; leaving *A client* (or unticking delivery) forgets the client now
+  (`chooseWhose`). (3) *A name filled in for one client followed the key to the next*: a name
+  the dialog filled is replaced by the next choice and cleared by *Change*; one the person typed
+  stays. (4) *Only a 401 is a website session that ended*: the website's rate limit and other
+  refusals are "try again", not "sign in again"; a search is two characters once its blanks are
+  gone (`key.search_short`). (5) *A garbled answer is not "no such client"*: a 200 with no client
+  in it is the website not answering. And (6), the risk behind "the new token pair is always
+  kept": the keepalive job now commits person by person (`center_keepalive.run`), so one slow
+  check never holds the write lock until another person's commit fails and loses the refresh
+  token it had just spent. Left as decided (D252): with the website out of reach, a client the
+  hub already holds is still tied -- including any phantom tenant made before D254 from a pasted
+  id; a one-off clean-up of hub tenants with no batches would close that.

@@ -146,6 +146,16 @@ def test_a_key_made_for_the_team_names_the_house_and_no_client(session) -> None:
     assert api_keys.clients_in_use(session) == {}
 
 
+def test_a_rotated_team_key_is_still_the_teams(session) -> None:
+    """Rotating a team key gave it to nobody -- `mint` read the word ``house`` as a client's id and
+    refused it -- so a leaked team key could never be given a new secret (review of D254)."""
+    minted = api_keys.mint(session, name="Ours", scopes=["imports.run"], team=True)
+
+    successor = api_keys.rotate(session, minted.row.id)
+
+    assert (successor.row.hub_tenant_id, successor.row.hub_tenant_label) == (api_keys.HOUSE, "")
+
+
 def test_a_key_is_for_the_team_or_one_client_never_both(session) -> None:
     with pytest.raises(ValidationError, match="not both"):
         api_keys.mint(session, name="Both", scopes=["imports.run"], team=True, client=CLIENT)

@@ -658,7 +658,12 @@ def get_client(
         if refusal.status == 404:
             raise _no_lookups_yet() from None
         raise
-    return _website_client(body)
+    found = _website_client(body)
+    if found is None:
+        # A 200 without a client in it is a website that did not answer the question -- never
+        # *no such client*, which only its own CLIENT_NOT_FOUND says.
+        raise CenterUnreachable("sabamobela.com answered a client lookup without a client.")
+    return found
 
 
 #: What the website calls an id that is no client of its own (**D254**), as told apart from

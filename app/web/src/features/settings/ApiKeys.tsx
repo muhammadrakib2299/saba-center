@@ -428,6 +428,15 @@ function CreateKeyDialog({
   const delivers = scopes.includes("imports.run");
   const hubConnected = Boolean(clients.data?.connected);
   const asksWhose = onAServer && delivers && hubConnected;
+  // Not asked any more -- delivery unticked -- or asked again: nothing chosen before is kept out
+  // of sight to be sent with Create (review of D254).
+  useEffect(() => {
+    if (!asksWhose) {
+      setWhose(null);
+      setClient("");
+      setClientLabel("");
+    }
+  }, [asksWhose]);
   const missing = whoseMissing({
     delivers,
     hubConnected,
@@ -563,7 +572,7 @@ function CreateKeyDialog({
 
         {asksWhose && (
           <>
-            <WhosePicker whose={whose} onWhose={setWhose} />
+            <WhosePicker whose={whose} onWhose={(next) => chooseWhose(next, setWhose, setClient, setClientLabel)} />
             {whose === "client" && (
               <ClientPicker client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
             )}
@@ -670,6 +679,21 @@ function MintedDialog({
       </div>
     </Modal>
   );
+}
+
+/** A new answer to *whose accounts*: anything but "A client" forgets the client chosen, so a
+ *  choice no longer on screen is never sent (review of D254). */
+function chooseWhose(
+  next: Whose,
+  setWhose: (value: Whose) => void,
+  setClient: (value: string) => void,
+  setClientLabel: (value: string) => void,
+) {
+  setWhose(next);
+  if (next !== "client") {
+    setClient("");
+    setClientLabel("");
+  }
 }
 
 /** A value that settles: what was typed, once nothing more has been typed for a moment. */
@@ -783,6 +807,10 @@ function ClientPicker({
   const settled = useSettled(term);
   const [pasting, setPasting] = useState(false);
   const [chosen, setChosen] = useState<KeyClient | null>(null);
+  // The name filled in from a choice, so that choosing someone else replaces it and Change
+  // clears it -- one client's name never follows the key to another (review of D254). A name the
+  // person typed themselves is theirs and stays.
+  const [filled, setFilled] = useState<string | null>(null);
   const pasted = client.trim();
 
   const known = useQuery({ queryKey: ["api-key-clients"], queryFn: () => api.apiKeyClients() });
@@ -815,11 +843,17 @@ function ClientPicker({
   const pick = (item: KeyClient) => {
     setChosen(item);
     onClient(item.tenant_id);
-    if (!label.trim()) onLabel(item.label || item.name || "");
+    if (!label.trim() || label === filled) {
+      const name = item.label || item.name || "";
+      onLabel(name);
+      setFilled(name);
+    }
   };
   const reset = () => {
     setChosen(null);
     onClient("");
+    if (filled !== null && label === filled) onLabel("");
+    setFilled(null);
   };
 
   const labelField = (
@@ -867,6 +901,8 @@ function ClientPicker({
               onClick={() => {
                 setPasting(false);
                 onClient("");
+                if (filled !== null && label === filled) onLabel("");
+                setFilled(null);
               }}
             >
               Find by name instead
@@ -1028,7 +1064,7 @@ function SetClientDialog({
             : "Once set, the same key works: nothing to hand over again."}{" "}
           It is not changed later; for someone else, make another key.
         </Callout>
-        <WhosePicker whose={whose} onWhose={setWhose} />
+        <WhosePicker whose={whose} onWhose={(next) => chooseWhose(next, setWhose, setClient, setClientLabel)} />
         {whose === "client" && (
           <ClientPicker client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
         )}
@@ -1148,7 +1184,7 @@ function EditKeyDialog({
         )}
         {uploads && saysNobody && onAServer && (
           <>
-            <WhosePicker whose={whose} onWhose={setWhose} />
+            <WhosePicker whose={whose} onWhose={(next) => chooseWhose(next, setWhose, setClient, setClientLabel)} />
             {whose === "client" && (
               <ClientPicker client={client} label={clientLabel} onClient={setClient} onLabel={setClientLabel} />
             )}

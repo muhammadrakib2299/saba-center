@@ -1002,3 +1002,30 @@ def test_my_account_shows_the_persons_website_account_id(monkeypatch, people, hu
 
     assert me.status_code == 200, me.text
     assert me.json()["website_account_id"] == people.members[OWNER].account_id
+
+
+def test_a_website_that_is_busy_is_not_said_as_a_sign_in_that_ended(
+    monkeypatch, people, hub: Hub
+) -> None:
+    """Review of D254: only a 401 means the person's website session ended. The website's own
+    rate limit is the website not answering now -- try again -- never "sign in again"."""
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+    people.client_lookups_refused_with = 429
+    hub.body = {"total": 0, "items": []}
+
+    searched = owner.get("/api/v1/api-keys/clients", params={"q": "asha"}, headers=HEADERS)
+
+    assert searched.status_code == 200, searched.text
+    assert searched.json()["website"] == "unreachable"
+    assert "Sign out" not in (searched.json()["error"] or "")
+
+
+def test_a_search_is_two_characters_once_its_blanks_are_gone(monkeypatch, people, hub: Hub) -> None:
+    _server(monkeypatch, hub=hub)
+    owner = _signed_in(people)
+
+    short = owner.get("/api/v1/api-keys/clients", params={"q": "a "}, headers=HEADERS)
+
+    assert short.status_code == 422, short.text
+    assert short.json()["code"] == "key.search_short"

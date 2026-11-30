@@ -54,6 +54,11 @@ def run(session: Session) -> dict:
         report["checked"] += 1
         with _asking:
             report[_check(session, user)[0]] += 1
+            # Kept now, person by person (review of D254): a refresh token the check just spent
+            # is good nowhere else, and one transaction across everybody held the write lock
+            # through the next person's network wait -- a commit that then failed lost the new
+            # pair and signed this person out for nothing they did.
+            session.commit()
     auth.flush_closures(session)
     return report
 

@@ -589,9 +589,11 @@ def rotate(
         actor=actor,
         replacing=True,
         expires_at=end,
-        # The same client: a new secret is the same key, for the same sender.
-        client=old.hub_tenant_id,
+        # The same owner of its files -- a client, or the team's own stock (D254): a new secret
+        # is the same key, for the same sender.
+        client=None if for_team(old.hub_tenant_id) else old.hub_tenant_id,
         client_label=old.hub_tenant_label,
+        team=for_team(old.hub_tenant_id),
     )
     if grace_minutes:
         stop = now + timedelta(minutes=int(grace_minutes))

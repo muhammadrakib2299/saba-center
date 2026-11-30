@@ -203,6 +203,8 @@ class FakeCenter:
         self.may_find_clients = True
         #: A website from before D254: no lookups at all, so a plain NOT_FOUND for their paths.
         self.without_client_lookups = False
+        #: A status the lookups answer instead (429 for the website's own rate limit, say).
+        self.client_lookups_refused_with: int | None = None
 
     def client(self, email: str, display_name: str | None = None, **changes: object) -> FakeClient:
         """A client of the website's, found by its lookups (D254)."""
@@ -368,6 +370,8 @@ class FakeCenter:
         *Clients: View* searching by address or name; closed clients never listed."""
         if self._authorized(request) is None:
             return _error(401, "INVALID_TOKEN", "The credential is not valid.")
+        if self.client_lookups_refused_with is not None:
+            return _error(self.client_lookups_refused_with, "RATE_LIMITED", "Too many requests.")
         if not self.may_find_clients:
             return _error(403, "FORBIDDEN", "You do not have permission to do this.")
         needle = (request.url.params.get("q") or "").strip().lower()

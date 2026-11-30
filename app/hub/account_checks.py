@@ -50,7 +50,10 @@ def digits(raw: str) -> str:
 
 
 def plausible(phone: str) -> bool:
-    return 6 <= len(phone) <= 15 and phone.isdigit()
+    # ASCII digits only: `isdigit` takes ٣ and ३ too, which no number is written in, and the
+    # hub seals a number as ASCII -- one in other digits failed the whole batch it came in
+    # (the audit of 2026-11-30, H-INTAKE-6).
+    return 6 <= len(phone) <= 15 and phone.isascii() and phone.isdigit()
 
 
 def same_number(one: str, other: str) -> bool:
@@ -104,7 +107,7 @@ def judge(files: list[tuple[str, bytes]]) -> Verdict:
             return _rejected("The .json file is larger than any sidecar.")
         try:
             data: Any = json.loads(sidecar)
-        except ValueError:
+        except (ValueError, RecursionError):  # nested past what the parser follows
             return _rejected("The .json file is not JSON.")
         if not isinstance(data, dict):
             return _rejected("The .json file is not a sidecar.")

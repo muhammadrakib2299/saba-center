@@ -1874,3 +1874,50 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
 - [ ] Seen while testing, not this change's: `tests/test_the_installer_is_built_the_same_way_twice.py
   ::test_the_fuses_read_back_are_the_ones_the_hook_flips` fails on this PC on `main` too -- the
   `@electron/fuses` in `desktop/node_modules` here knows `WasmTrapHandlers`; CI installs the pin.
+
+## 34. The hub's intake and leases: the audit of 2026-11-30 (what is fixed, what is left)
+
+The owner, 2026-11-30: *"Deeply explores and analyses everything we completed, all workflows ...
+try to find gaps, bugs, errors then we will fix all one by one"*. The audit of the hub's intake
+and a desk's leases (`D:\Saba Centerudit-2026-11-30\H-INTAKE*.json`, outside the repository)
+found 17 things a second reviewer confirmed. All of the lease ones apply only to a desk with
+*Work from the hub* on, which is off by default (D229).
+
+- [x] **H-INTAKE-2 (high): more than 500 live leases stopped a desk for good.** One renewal
+  carried every live lease and the hub refuses more than 500 at once whole, every turn, until all
+  ran out to review -- and the refusal skipped the uploads, offer reports and outbox too.
+  `hub_client.renew` sends 500 at a time (`RENEW_AT_ONCE`, held equal to the hub's
+  `MOST_AT_ONCE`), and a refusal in the leases' half of a turn stops that half only.
+- [x] **H-INTAKE-3 (high): a delivery the desk could not take into stock was leased for ever.** A
+  failed import, or a session the importer shelved (a bundle with no sidecar, which the hub
+  accepts), left the lease renewed every minute and the account stuck as *leased*, nobody told.
+  Once its import ends with no account in stock, the desk gives the lease back with a reason
+  (`POST /hub/v1/leases/{id}/release` takes `review`) and the account goes to the hub's review
+  with it; a give-back the hub cannot take now is tried next turn. The number is the importer's
+  form now (`+90...`, `.SESSION` from another sender found no account).
+- [x] **H-INTAKE-4 (high): *Back to free* after a lost lease stranded the account at the desk.**
+  The lost lease held it there; the hub leased it to the same desk again; the import was a
+  duplicate and the hold stayed -- renewed for ever, never sold. A hold the hub's lost lease put
+  on an account is lifted when the hub grants it to this computer again and its import ends
+  (`hub.hold_lifted`); a person's hold is not the hub's to lift. The review list's tooltip says
+  the account goes back to the computer it is assigned to.
+- [x] **H-INTAKE-6 (medium): one malformed file failed its whole batch** -- a bundle header that is
+  a list, an entry that is not an object, JSON nested past what the parser follows, a number in
+  non-ASCII digits (sealed as ASCII). Each is that file's refusal now, and anything else
+  unforeseen in reading one file is too; a batch that does fail keeps the counts of what its
+  files came to.
+- [x] **H-INTAKE-1 (medium, the short-term half): center deleted a client's files for a number the
+  hub already held.** The hub keeps its old account for the number -- gone, done or dead as it
+  may be -- and throws the fresh files away; center's copy was then the only one, and it went.
+  It is kept now, as a refused file's is, and the card says how many numbers were already there.
+- [ ] **H-INTAKE-7 -- for the owner:** a number's hub account is never deleted and its blind index
+  is unique for ever, so a number whose account is *gone* or *done* can never be delivered again,
+  by anyone. Should a re-registered number come back as a new account (a partial unique index
+  over the live states), or stay refused? Nothing decided it.
+- [ ] **H-INTAKE-10:** a desk renews its leases from `hub_sync`, in the one-wide maintenance lane:
+  behind a long sweep, or a backup's drain (which waits for the longest running task, up to an
+  import's 20 minutes), every lease can run out (10 min) to review. Proposed: renewal as a task
+  kind of its own (HTTP only, no files), in a lane of its own and not held by a drain.
+- [ ] The rest of H-INTAKE (lows, and the parts of H-INTAKE-1 that need the worker to say which
+  duplicates hit a gone or done account): in the audit files.
+

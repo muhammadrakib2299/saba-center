@@ -36,6 +36,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.phones import normalise_phone
 from ..domain.states import AccountDisposition, Availability, TaskState
 from ..infra import delivery_key
 from ..infra import hub_client as hub
@@ -206,10 +207,14 @@ def _hold(session: Session, phone: str, why: str) -> None:
     inventory.set_availability(session, account, Availability.HELD, reason=why, actor="hub")
 
 
+#: How a hold this computer put on an account whose lease the hub ended begins.
+HUB_HOLD = "The hub ended this computer's lease: "
+
+
 def _lost(session: Session, lease: HubLease, why: str) -> None:
     lease.state, lease.ended_at, lease.note = "lost", utcnow(), why[:300]
     if lease.phone:
-        _hold(session, lease.phone, f"The hub ended this computer's lease: {why}"[:300])
+        _hold(session, lease.phone, f"{HUB_HOLD}{why}"[:300])
     _clear_folder(lease)
     emit(
         session,
@@ -353,8 +358,15 @@ def _fetch(session: Session, token: str) -> int:
             if "/" in name or "\\" in name or name.startswith(".") or not name:
                 continue
             (folder / name).write_bytes(data)
+        # The importer's form of the number (B1): `+90...` or `.SESSION` from another sender
+        # found no account under the name as sent, and the lease was never completed.
         phone = next(
-            (name[: -len(".session")] for name, _ in files if name.endswith(".session")), None
+            (
+                normalise_phone(name[: -len(".session")])
+                for name, _ in files
+                if name.lower().endswith(".session")
+            ),
+            None,
         )
         task = enqueue(
             session,
@@ -372,29 +384,108 @@ def _fetch(session: Session, token: str) -> int:
     return started
 
 
-def _settle_imports(session: Session) -> int:
-    """Imports that finished: their readable folder removed, the account named."""
+#: Why a delivery goes back to the hub's staff: the reason they read in review.
+NOT_IMPORTED = "The computer it was leased to could not import it: the import did not finish."
+SET_ASIDE = (
+    "The computer it was leased to could not take it into stock: the importer set it aside "
+    "(a session without its sidecar, or one that failed its checks)."
+)
+
+
+def _settle_imports(session: Session, token: str) -> int:
+    """Imports that finished: their readable folder removed, and then one of two ends.
+
+    The account is in this computer's stock: it is named to the hub, and a hold this computer
+    put on it when an earlier lease of it ended is lifted -- the hub has granted it here again
+    (H-INTAKE-4: it stayed held for ever, leased and renewed, never sold). Or it is not -- the
+    import failed, or the importer set the files aside: the lease is given back for the hub's
+    staff to review, where it was renewed for ever with nobody told (H-INTAKE-3).
+    """
     done = 0
-    for lease in session.scalars(
-        select(HubLease).where(HubLease.task_id.is_not(None), HubLease.imported_at.is_(None))
+    for lease in list(
+        session.scalars(
+            select(HubLease).where(
+                HubLease.state == "live",
+                HubLease.task_id.is_not(None),
+                HubLease.imported_at.is_(None),
+            )
+        )
     ):
         task = session.get(Task, lease.task_id)
         if task is None or task.state not in (TaskState.DONE, TaskState.FAILED, TaskState.DEAD):
             continue
         _clear_folder(lease)
-        if task.state is TaskState.DONE:
-            lease.imported_at = utcnow()
-            emit(
-                session,
-                "hub.account_received",
-                subject=lease.account_id,
-                lease_id=lease.lease_id,
-                tail=(lease.phone or "")[-4:],
-            )
-        else:
-            lease.note = "The import did not finish: see Imports."
+        account = _in_stock(session, lease.phone)
+        if account is None:
+            why = SET_ASIDE if task.state is TaskState.DONE else NOT_IMPORTED
+            if _give_back(session, token, lease, why):
+                done += 1
+            continue
+        _lift_the_hubs_hold(session, lease, account)
+        lease.imported_at = utcnow()
+        emit(
+            session,
+            "hub.account_received",
+            subject=lease.account_id,
+            lease_id=lease.lease_id,
+            tail=(lease.phone or "")[-4:],
+        )
         done += 1
     return done
+
+
+def _in_stock(session: Session, phone: str | None) -> Account | None:
+    """The account a hub delivery became here, if it did: found by the number, not deleted."""
+    number = normalise_phone(phone or "")
+    if not number:
+        return None
+    return session.scalar(
+        select(Account).where(Account.phone == number, Account.deleted_at.is_(None))
+    )
+
+
+def _lift_the_hubs_hold(session: Session, lease: HubLease, account: Account) -> None:
+    from . import inventory
+
+    if account.availability is not Availability.HELD:
+        return
+    if not (account.held_reason or "").startswith(HUB_HOLD):
+        return  # a person's hold, or another rule's: not the hub's to lift
+    inventory.set_availability(
+        session,
+        account,
+        Availability.SELLABLE,
+        reason="The hub granted this computer a new lease of it.",
+        actor="hub",
+    )
+    emit(session, "hub.hold_lifted", subject=lease.account_id, lease_id=lease.lease_id)
+
+
+def _give_back(session: Session, token: str, lease: HubLease, why: str) -> bool:
+    """The lease ended here and the account sent to the hub's review with ``why``. False when
+    the hub could not be told now: the lease is left as it is, and asked about next turn."""
+    try:
+        hub.release(token, lease.lease_id, lease.fencing, review=why)
+    except hub.HubRefused as refused:
+        if refused.status not in (403, 404) and refused.code != "LEASE_ENDED":
+            log.warning(
+                "hub_mode.give_back_refused",
+                lease=lease.lease_id,
+                status=refused.status,
+                code=refused.code,
+            )
+            lease.note = "The import did not take: the hub has not taken the lease back yet."
+            return False
+        # Not this computer's any more: there is nothing left to give back.
+    lease.state, lease.ended_at, lease.note = "released", utcnow(), why[:300]
+    emit(
+        session,
+        "hub.lease_released",
+        subject=lease.account_id,
+        lease_id=lease.lease_id,
+        reason=why[:200],
+    )
+    return True
 
 
 def _report(session: Session, token: str) -> int:
@@ -465,7 +556,13 @@ def sync_once(session: Session) -> dict[str, Any]:
     try:
         # (H-36) The two halves share this session: see the commit between them.
         if working:
-            report.update(_work(session, token))
+            # A refusal in the leases' half stops that half, not the uploads, the offers or the
+            # outbox after it: one refused renewal stopped all of them, every turn (H-INTAKE-2).
+            try:
+                report.update(_work(session, token))
+            except hub.HubRefused as refused:
+                log.warning("hub_mode.work_refused", status=refused.status, code=refused.code)
+                report["refused"] = f"{refused.status} {refused.code}"
         # What the leases' work wrote is kept before anything else is tried: the upload
         # below commits and rolls back as it goes, in this same session, and a lease the hub
         # has already granted or completed must not be forgotten here because a file could
@@ -526,7 +623,7 @@ def _work(session: Session, token: str) -> dict[str, Any]:
     report["taken"] = _take(session, token)
     session.flush()
     report["fetched"] = _fetch(session, token)
-    report["imported"] = _settle_imports(session)
+    report["imported"] = _settle_imports(session, token)
     report["completed"] = _report(session, token)
     return report
 

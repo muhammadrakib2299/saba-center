@@ -275,10 +275,14 @@ def _outcome(delivery_id: str) -> None:
         return
     hub.update(state=DONE, done_at=utcnow().isoformat(), error=None)
     refused = int(hub["accounts"].get("rejected", 0))
-    if refused:
-        hub["kept"] = refused
+    # A number the hub already holds keeps the account it has, which may be gone, done or a dead
+    # session: the hub throws the fresh files away, and center's copy is the only one left
+    # (the audit of 2026-11-30, H-INTAKE-1). Kept, as a refused file's are, until a person looks.
+    already = int(hub["accounts"].get("duplicate", 0))
+    if refused or already:
+        hub["kept"] = refused + already
         _save(directory, manifest)
-        log.warning("hub_handoff.kept", delivery_id=delivery_id, refused=refused)
+        log.warning("hub_handoff.kept", delivery_id=delivery_id, refused=refused, already=already)
         return
     # Said first, removed after: a stop in between leaves files that a later pass removes.
     manifest["status"] = "sent_to_hub"

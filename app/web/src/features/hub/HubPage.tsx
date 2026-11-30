@@ -1005,7 +1005,7 @@ function Assignments() {
                   <span className="min-w-0 flex-1 text-muted">{row.review_reason ?? "In review."}</span>
                   {mayAssign && (
                     <span className="flex shrink-0 gap-1">
-                      <Tooltip tip="It is fine: free again">
+                      <Tooltip tip="It is fine: free again, for the computer it is assigned to">
                         <IconButton
                           label="Back to free"
                           disabled={settle.isPending}

@@ -53,6 +53,10 @@ class FakeHub:
         self.lost: set[str] = set()
         self.calls: list[str] = []
         self.fencing = 0
+        #: What was given back: (lease, fencing, the reason for review or None).
+        self.released: list[tuple[str, int, str | None]] = []
+        #: Renewals answered with this status, as the hub refuses a body it cannot take.
+        self.refuse_renewal: int | None = None
 
     def _lease(self, account: str) -> dict[str, Any]:
         self.fencing += 1
@@ -98,6 +102,12 @@ class FakeHub:
         if path == "/leases":
             return httpx.Response(201, json=self._lease(body["account_id"]))
         if path == "/leases/renew":
+            if self.refuse_renewal is not None or len(body["lease_ids"]) > 500:
+                # The hub's own limit (`MOST_AT_ONCE`): a longer list is refused whole.
+                return httpx.Response(
+                    self.refuse_renewal or 422,
+                    json={"error": {"code": "VALIDATION_FAILED", "message": "too many"}},
+                )
             renewed = [
                 {
                     "lease_id": x,
@@ -132,6 +142,11 @@ class FakeHub:
                     "key": b64(sealed),
                 },
             )
+        if path.endswith("/release"):
+            lease_id = path.split("/")[2]
+            self.released.append((lease_id, body["fencing"], body.get("review")))
+            self.leases[lease_id]["state"] = "released"
+            return httpx.Response(200, json={"applied": True, "lease": self.leases[lease_id]})
         if path.endswith("/complete"):
             lease_id = path.split("/")[2]
             self.completed.append((lease_id, body["fencing"], body["outcome"]))
@@ -171,6 +186,18 @@ def leases() -> list[HubLease]:
         return rows
 
 
+def in_stock(availability: Availability = Availability.SELLABLE) -> Account:
+    """The account as the importer leaves it in stock."""
+    return Account(phone=PHONE, country_iso="TR", vault_path="unused", availability=availability)
+
+
+def finished(state: TaskState) -> None:
+    """The import of the one live lease's files ends in ``state``."""
+    (lease,) = [each for each in leases() if each.state == "live"]
+    with session_scope() as session:
+        session.get(Task, lease.task_id).state = state
+
+
 def test_off_takes_nothing_from_the_hub(hub: FakeHub) -> None:
     with session_scope() as session:
         app_settings.set_value(session, hub_mode.SETTING, False, actor="test")
@@ -206,8 +233,9 @@ def test_an_assigned_account_arrives_opened_with_this_computers_key_and_goes_to_
         task = session.get(Task, lease.task_id)
         assert task.kind == "import_path" and task.payload["source_path"] == str(folder)
 
-    # The import finishes: the readable copy goes.
+    # The import finishes, the account in stock: the readable copy goes.
     with session_scope() as session:
+        session.add(in_stock())
         session.get(Task, lease.task_id).state = TaskState.DONE
     assert turn()["imported"] == 1
     assert not folder.exists()
@@ -320,3 +348,166 @@ def test_a_file_this_pc_cannot_open_is_left_and_the_key_sent_again(hub: FakeHub)
     hub.seal_to = None
     assert turn()["fetched"] == 1
     assert hub.calls.count("PUT /installations/me/delivery-key") == 2
+
+
+# ------------------------------------------------------- the audit of 2026-11-30 (H-INTAKE)
+
+
+def test_more_leases_than_the_hub_renews_at_once_are_all_renewed(hub: FakeHub) -> None:
+    """One request carried every live lease, and the hub refuses more than 500 whole: a desk
+    holding 501 had every renewal refused until all of them ran out (H-INTAKE-2)."""
+    hub.assigned = []
+    with session_scope() as session:
+        for _ in range(501):
+            made = hub._lease(str(uuid.uuid4()))
+            session.add(
+                HubLease(
+                    lease_id=made["lease_id"],
+                    account_id=made["account_id"],
+                    fencing=made["fencing"],
+                    state="live",
+                )
+            )
+
+    report = turn()
+
+    assert (report["renewed"], report["lost"]) == (501, 0), report
+    assert hub.calls.count("POST /leases/renew") == 2
+    assert {lease.state for lease in leases()} == {"live"}
+
+
+def test_a_refused_renewal_stops_the_leases_not_the_outbox(hub: FakeHub) -> None:
+    turn()  # a lease taken, and its event written
+    hub.refuse_renewal = 422
+    with session_scope() as session:
+        hub_mode.emit(session, "hub.test_event", subject=None)
+
+    report = turn()
+
+    assert report["refused"] == "422 VALIDATION_FAILED", report
+    assert hub.events[-1]["type"] == "hub.test_event"
+    with session_scope() as session:
+        assert list(session.scalars(select(HubOutboxEvent))) == []
+
+
+def test_a_delivery_the_importer_set_aside_goes_back_to_the_hubs_review(hub: FakeHub) -> None:
+    """A session with no sidecar is shelved by the importer, the task still DONE: the lease was
+    renewed for ever and the account never sold, with nobody told (H-INTAKE-3)."""
+    turn()
+    (lease,) = leases()
+    finished(TaskState.DONE)
+
+    report = turn()
+
+    assert report["imported"] == 1, report
+    assert hub.released == [(lease.lease_id, lease.fencing, hub_mode.SET_ASIDE)]
+    (lease,) = leases()
+    assert (lease.state, lease.imported_at) == ("released", None)
+    assert "hub.account_received" not in [event["type"] for event in hub.events]
+    assert "hub.lease_released" in [event["type"] for event in hub.events]
+    # Given back, it is renewed no more.
+    hub.assigned = []
+    renewals = hub.calls.count("POST /leases/renew")
+    turn()
+    assert hub.calls.count("POST /leases/renew") == renewals
+
+
+def test_an_import_that_failed_goes_back_to_the_hubs_review(hub: FakeHub) -> None:
+    turn()
+    finished(TaskState.FAILED)
+
+    turn()
+
+    assert [why for _, _, why in hub.released] == [hub_mode.NOT_IMPORTED]
+
+
+def test_a_give_back_the_hub_refuses_now_is_tried_again(hub: FakeHub) -> None:
+    turn()
+    finished(TaskState.DONE)
+    real = hub.handle
+
+    def refusing(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/release"):
+            return httpx.Response(503, json={"error": {"code": "BUSY", "message": "later"}})
+        return real(request)
+
+    hub_client.use_transport_for_tests(httpx.MockTransport(refusing))
+    turn()
+    (lease,) = leases()
+    assert lease.state == "live" and hub.released == []
+
+    hub_client.use_transport_for_tests(httpx.MockTransport(hub.handle))
+    turn()
+    assert [why for _, _, why in hub.released] == [hub_mode.SET_ASIDE]
+
+
+def test_an_account_held_when_its_lease_ended_is_sold_here_again_when_the_hub_grants_it(
+    hub: FakeHub,
+) -> None:
+    """Expired, reviewed, *Back to free*: the hub leases it to the same computer again, the
+    import is a duplicate of what is here, and the hold the lost lease put on it stayed -- the
+    new lease renewed every minute and the account never sold (H-INTAKE-4)."""
+    turn()
+    with session_scope() as session:
+        session.add(in_stock())
+    (first,) = leases()
+    hub.lost.add(first.lease_id)
+    hub.leases[first.lease_id]["state"] = "expired"
+    # Back to free at the hub: assigned here still, so the same turn leases it here again.
+    report = turn()
+    assert (report["lost"], report["taken"], report["fetched"]) == (1, 1, 1), report
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.HELD
+
+    finished(TaskState.DONE)
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert account.availability is Availability.SELLABLE
+        account.availability = Availability.SOLD
+    second = next(lease for lease in leases() if lease.lease_id != first.lease_id)
+    assert second.imported_at is not None
+    assert "hub.hold_lifted" in [event["type"] for event in hub.events]
+    turn()
+    assert hub.completed == [(second.lease_id, second.fencing, "done")]
+
+
+def test_a_hold_a_person_put_on_it_is_not_the_hubs_to_lift(hub: FakeHub) -> None:
+    turn()
+    with session_scope() as session:
+        account = in_stock(Availability.HELD)
+        account.held_reason = "Waiting for the buyer to answer."
+        session.add(account)
+    finished(TaskState.DONE)
+
+    turn()
+
+    with session_scope() as session:
+        account = session.scalar(select(Account).where(Account.phone == PHONE))
+        assert (account.availability, account.held_reason) == (
+            Availability.HELD,
+            "Waiting for the buyer to answer.",
+        )
+
+
+def test_a_number_sent_in_another_form_is_the_importers_form_here(hub: FakeHub) -> None:
+    """`+905...` or `.SESSION` from another sender: the account was looked for under the name
+    as sent, never found, and the lease never completed (H-INTAKE-3)."""
+    hub.stored, data_key = encrypt_file(
+        bundle([(f"+{PHONE}.SESSION", FILES[0][1]), (f"{PHONE}.json", b"{}")]),
+        account=hub.account,
+    )
+    hub.wrapped = MASTER.wrap(data_key, account=hub.account)
+
+    turn()
+
+    (lease,) = leases()
+    assert lease.phone == PHONE
+
+
+def test_the_desks_renewal_size_is_the_hubs() -> None:
+    from app.hub.leases import MOST_AT_ONCE
+
+    assert hub_client.RENEW_AT_ONCE == MOST_AT_ONCE

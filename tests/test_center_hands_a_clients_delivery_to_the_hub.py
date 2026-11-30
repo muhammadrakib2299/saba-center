@@ -483,6 +483,27 @@ def test_what_the_hubs_worker_refuses_is_kept_on_center(site, hub: Hub) -> None:
     assert gone.status_code == 200, gone.text
 
 
+def test_a_number_the_hub_already_holds_keeps_the_files_on_center(site, hub: Hub) -> None:
+    """The hub keeps the account it has for a number -- gone, done or a dead session as it may
+    be -- and throws the fresh files away: center's copy is the only one, so it stays until a
+    person has looked (the audit of 2026-11-30, H-INTAKE-1)."""
+    token = a_key(a_client())
+    first = deliver(site, token, pair("8801700000031"), note="First")
+    hub_handoff.sweep()
+    hub.work()
+    hub_handoff.sweep()
+    assert "files" not in left_on_center(first)
+
+    again = deliver(site, token, pair("8801700000031"), note="Again")
+    hub_handoff.sweep()
+    assert hub.work() == {"accepted": 0, "duplicate": 1, "rejected": 0, "quarantined": 0}
+    hub_handoff.sweep()
+
+    kept = manifest_of(again)
+    assert (kept["status"], kept["hub"]["state"], kept["hub"]["kept"]) == ("pending", "done", 1)
+    assert "files" in left_on_center(again)
+
+
 def test_a_part_the_hubs_worker_gave_up_on_is_sent_again(site, hub: Hub, engine: Engine) -> None:
     """A full disk at the hub, a statement that failed: the worker marks the batch failed and
     never takes it again. That is not *done*. The files are still on center, the delivery is

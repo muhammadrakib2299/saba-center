@@ -1879,7 +1879,7 @@ create workflow"*; chose *Team + client*. **D254**, with the website's CG-17 and
 
 The owner, 2026-11-30: *"Deeply explores and analyses everything we completed, all workflows ...
 try to find gaps, bugs, errors then we will fix all one by one"*. The audit of the hub's intake
-and a desk's leases (`D:\Saba Centerudit-2026-11-30\H-INTAKE*.json`, outside the repository)
+and a desk's leases (`D:\Saba Center\audit-2026-11-30\H-INTAKE*.json`, outside the repository)
 found 17 things a second reviewer confirmed. All of the lease ones apply only to a desk with
 *Work from the hub* on, which is off by default (D229).
 

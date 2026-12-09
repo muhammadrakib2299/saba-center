@@ -1772,13 +1772,13 @@ Done and live (PR #154, `f9ff4686`, deploy run `46320464375`), **D253** — 0.2.
 
 Waiting, by the owner's word (2026-11-30: *"keep todo the item 4, 5 we will do later"*):
 
-- [ ] **Item 4, center's half.** `app/web/vite.config.ts` builds with `sourcemap: true`:
+- [x] **Item 4, center's half.** `app/web/vite.config.ts` builds with `sourcemap: true`:
   `https://center.sabamobela.com/assets/index-*.js.map` answered 200 with the whole frontend source
   (1.82 MB, 97 files) on 2026-11-29 — build without maps. Serve a real `/robots.txt`
   (`Disallow: /`). The SPA catch-all (`app/server/main.py`, `spa()`) answers 200 with the app's
   page for `/.env`, `/.git/config`, `/favicon.ico`, `/sitemap.xml`: 404 for dot-segments and for
   file-like paths that are no file (read `App.tsx`'s routes first). A test for each.
-- [ ] **Item 5, the records.** `SESSION.md`'s *Where this stands* still says `main` is `0029a7fb`
+- [x] **Item 5, the records.** `SESSION.md`'s *Where this stands* still says `main` is `0029a7fb`
   and D252 waits for a merge; `README.md`:22 the same, and `README.md`:613 the count of test files;
   `bugs.md`:5409 still says *OPEN - CI test skip* (closed by `a648b248`); `docs/DECISIONS.md`'s
   header says D1-D102; `docs/kookeey/README.md`:3 names Kookeey as the only exit provider;
@@ -1914,10 +1914,13 @@ found 17 things a second reviewer confirmed. All of the lease ones apply only to
   is unique for ever, so a number whose account is *gone* or *done* can never be delivered again,
   by anyone. Should a re-registered number come back as a new account (a partial unique index
   over the live states), or stay refused? Nothing decided it.
-- [ ] **H-INTAKE-10:** a desk renews its leases from `hub_sync`, in the one-wide maintenance lane:
+- [x] **H-INTAKE-10:** a desk renews its leases from `hub_sync`, in the one-wide maintenance lane:
   behind a long sweep, or a backup's drain (which waits for the longest running task, up to an
   import's 20 minutes), every lease can run out (10 min) to review. Proposed: renewal as a task
   kind of its own (HTTP only, no files), in a lane of its own and not held by a drain.
+  *Done 2026-12-09:* `hub_lease_renew` every two minutes, in the `hub_leases` lane, let through
+  a drain; it and `hub_sync` never renew at once, and a lease is called lost only when it is
+  still live after the hub's answer.
 - [x] **A second review of these fixes (2026-12-01) found, and these are fixed:** the hold of a
   lost lease turned any account -- banned, unverified, locked -- into a held one and the lift put
   it up for sale (now only sellable or offered accounts are held); numbers compared as sent in

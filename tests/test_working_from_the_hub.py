@@ -689,3 +689,89 @@ def test_an_old_imported_lease_whose_account_the_hub_still_holds_is_lifted(hub: 
     with session_scope() as session:
         account = session.scalar(select(Account).where(Account.phone == PHONE))
         assert account.availability is Availability.UNVERIFIED
+
+
+# ------------------------------------------------- H-INTAKE-10: the leases' own renewal
+
+
+def renew() -> dict[str, Any]:
+    with session_scope() as session:
+        return hub_mode.renew_once(session)
+
+
+def _a_task_running(kind: str) -> None:
+    with session_scope() as session:
+        session.add(Task(kind=kind, payload={}, state=TaskState.LEASED))
+
+
+def test_the_leases_are_renewed_by_a_task_of_their_own(hub: FakeHub) -> None:
+    """`hub_sync` waits in the one-wide housekeeping lane, behind a sweep or a backup's drain,
+    and a lease lasts ten minutes. Its own task renews them, in a lane no drain holds."""
+    from app.server import lanes, worker
+
+    turn()
+    (_lease,) = leases()
+    hub.calls.clear()
+
+    report = renew()
+
+    assert (report["renewed"], report["lost"]) == (1, 0), report
+    assert hub.calls == ["POST /leases/renew"]
+    assert lanes.BY_NAME["hub_leases"].kinds == {"hub_lease_renew"}
+    assert "hub_lease_renew" in worker.NOT_HELD_BY_A_DRAIN
+
+
+def test_the_renewal_task_marks_lost_what_the_hub_ended(hub: FakeHub) -> None:
+    turn()
+    (lease,) = leases()
+    hub.lost.add(lease.lease_id)
+
+    assert renew()["lost"] == 1
+    (lease,) = leases()
+    assert lease.state == "lost"
+
+
+def test_a_lease_ended_here_meanwhile_is_not_marked_lost(hub: FakeHub, monkeypatch) -> None:
+    """The hub stops renewing a lease the moment this desk completes it; a renewal that read it
+    as live a moment before must not call it lost and hold the account."""
+    turn()
+    (lease,) = leases()
+    hub.lost.add(lease.lease_id)
+    real = hub_client.renew
+
+    def completed_meanwhile(token, ids):
+        answer = real(token, ids)
+        with session_scope() as other:
+            row = other.scalar(select(HubLease).where(HubLease.lease_id == lease.lease_id))
+            row.state = "done"
+        return answer
+
+    monkeypatch.setattr(hub_client, "renew", completed_meanwhile)
+
+    assert renew()["lost"] == 0
+    (lease,) = leases()
+    assert lease.state == "done"
+
+
+def test_the_two_renewals_never_run_at_once(hub: FakeHub) -> None:
+    turn()
+    _a_task_running("hub_sync")
+    hub.calls.clear()
+    assert renew() == {"skipped": "the hub's turn is renewing them now"}
+    assert hub.calls == []
+    with session_scope() as session:
+        for task in session.scalars(select(Task).where(Task.kind == "hub_sync")):
+            task.state = TaskState.DONE
+    _a_task_running("hub_lease_renew")
+
+    report = turn()
+
+    assert "renewed" not in report
+    assert "POST /leases/renew" not in hub.calls
+
+
+def test_nothing_to_renew_when_the_desk_does_not_work_from_the_hub(hub: FakeHub) -> None:
+    with session_scope() as session:
+        app_settings.set_value(session, hub_mode.SETTING, False, actor="test")
+    app_settings.reset_cache()
+    assert renew() == {"skipped": "off"}

@@ -182,7 +182,7 @@ def test_on_a_server_no_door_queues_a_run(server) -> None:
     from app.server.infra.db import session_scope
     from app.server.services import run_queue
 
-    with session_scope() as session, pytest.raises(PcOnlyError, match="^Selling"):
+    with session_scope() as session, pytest.raises(PcOnlyError, match=r"^Selling"):
         run_queue.put_on_the_queue(
             session,
             buyer_key="any",

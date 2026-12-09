@@ -228,6 +228,18 @@ LANES: tuple[Lane, ...] = (
         ),
     ),
     Lane(
+        name="hub_leases",
+        kinds=frozenset({"hub_lease_renew"}),
+        width=1,
+        setting="lane_hub_leases_width",
+        label="Hub leases",
+        description=(
+            "Keeps the accounts this desk holds from the hub its own: one call to the hub, no "
+            "files. In a lane of its own, and let through a backup's drain, so that a long sweep "
+            "or a backup never lets a ten-minute lease run out (H-INTAKE-10)."
+        ),
+    ),
+    Lane(
         name="exclusive",
         kinds=frozenset({"backup"}),
         width=1,

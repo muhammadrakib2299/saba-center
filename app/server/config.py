@@ -252,6 +252,10 @@ class Settings(BaseSettings):
     lane_maintenance_width: int = 1
     """Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger."""
 
+    lane_hub_leases_width: int = 1
+    """The renewal of a desk's leases on the hub (H-INTAKE-10). One HTTP call, no files; one at
+    a time is all it needs, and not on screen for the same reason as the exclusive lane's."""
+
     lane_exclusive_width: int = 1
     """The backup and the shredder. Above one this is meaningless — an exclusive lane waits
     for the machine to be quiet — and it exists only so every lane's width is readable in

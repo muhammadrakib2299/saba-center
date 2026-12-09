@@ -996,6 +996,16 @@ def _hub_sync(_payload: dict[str, Any]) -> dict[str, Any]:
         return sync_once(session)
 
 
+@handler("hub_lease_renew")
+def _hub_lease_renew(_payload: dict[str, Any]) -> dict[str, Any]:
+    """Every two minutes, while Work from the hub is on: the leases this desk holds renewed, in a
+    lane of its own (H-INTAKE-10). `hub_sync` still renews them at its turn too."""
+    from .services.hub_mode import renew_once
+
+    with session_scope() as session:
+        return renew_once(session)
+
+
 @handler("ai_brief")
 def _ai_brief(_payload: dict[str, Any]) -> dict[str, Any]:
     """Every ten minutes: is the day's brief due on center.sabamobela.com (D221)? Written once a
@@ -2356,7 +2366,15 @@ def _a_run_is_going(in_flight: _InFlight) -> bool:
 #: Named, not "the interactive lane": the rest of that lane is scrubs, sign-outs of other
 #: devices and password resets, which lose nothing by waiting and can be queued a hundred
 #: at a time. Those would keep the backup out for an hour.
-NOT_HELD_BY_A_DRAIN = frozenset({"read_login_code", "settle_offer"})
+NOT_HELD_BY_A_DRAIN = frozenset(
+    {
+        "read_login_code",
+        "settle_offer",
+        # H-INTAKE-10: one HTTP call that touches no file. A drain waits for the longest task
+        # running, up to an import's twenty minutes, and a lease lasts ten.
+        "hub_lease_renew",
+    }
+)
 
 
 def _exclusive_is_running(in_flight: _InFlight) -> bool:

@@ -216,7 +216,7 @@ Var sabaCenterServerRan
 ; cleared by a script. Without this the flag deleted only the %APPDATA% folders above, which the
 ; app does not use. An installer run with the flag passes it, in place of --updated, to the
 ; uninstaller of the copy it replaces, so that install starts on no data, as electron-builder
-; means it to.
+; means it to -- when that copy is from 0.2.2 on: an older uninstaller does not read the flag.
 ;
 ; Never while another copy stays installed (install review, second pass). A copy for all users
 ; and one for this Windows user can both be there (customInstallMode leaves the question to the

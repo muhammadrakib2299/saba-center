@@ -80,8 +80,8 @@ folder Saba Center is installed in, deletes the folder without asking, silent or
 installer run with `--delete-app-data` passes the flag to the uninstaller of the copy it
 replaces (for copies from `0.2.2+` on), so it starts on no data.
 While another copy stays installed, one for all users beside one for this Windows user, nothing
-is offered and the flag deletes nothing: both open this same folder, so the uninstaller says the data was kept because the
-other copy uses it, and the question comes when the last copy goes.
+is offered and the flag deletes nothing: both open this same folder, so the uninstaller says the
+data was kept because the other copy uses it, and the question comes when the last copy goes.
 electron-builder's `deleteAppDataOnUninstall` stays off: it deletes `%APPDATA%\Saba Center` and
 `%APPDATA%\tg-sell-automations-desktop`, which the app does not use, and cannot reach this
 folder. The vault's pepper in Windows' Credential Manager (`tg-sell-automations`) is left either

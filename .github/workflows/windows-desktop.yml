@@ -132,6 +132,16 @@ jobs:
         working-directory: desktop
         run: node --check main.cjs
 
+      # The uninstaller's tests compile against a stub of electron-builder's NSIS includes. Only
+      # here, where npm ci has just installed electron-builder, can the stub's names be held to
+      # its own, so that an upgrade that renames one is caught before the build trips on it
+      # (rev:installer-pages-4).
+      - name: The installer's stand-ins are electron-builder's own
+        env:
+          # A skip here would hide the very thing the step is for: fail instead.
+          TGSELL_NEEDS_ELECTRON_BUILDER: "1"
+        run: python -m pytest -p no:cacheprovider "tests/test_the_installer_and_uninstaller_ask_what_they_should.py::test_the_stand_ins_are_electron_builder_s_own"
+
       # The window's own tests, the list scripts/build_installer.py runs (DESKTOP_TESTS): the port
       # it keeps, how closing it stops its server, what it says when that does not start and how
       # it waits and asks, what a page may open, where it may go and what it may use, the zoom

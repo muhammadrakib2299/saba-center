@@ -47,6 +47,7 @@ wrong way round, reads well and deletes the wrong folder.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1106,7 +1107,8 @@ _ELECTRON_BUILDER_S_OWN = {
 
 
 @pytest.mark.skipif(
-    not ELECTRON_BUILDER.is_dir(), reason="electron-builder is not installed here (desktop: npm ci)"
+    not ELECTRON_BUILDER.is_dir() and not os.environ.get("TGSELL_NEEDS_ELECTRON_BUILDER"),
+    reason="electron-builder is not installed here (desktop: npm ci)",
 )
 def test_the_stand_ins_are_electron_builder_s_own() -> None:
     """Where electron-builder is installed, the stub's names are its own, so that an upgrade that

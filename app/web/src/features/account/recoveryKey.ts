@@ -193,6 +193,13 @@ export function isAnUpdateCopy(where: string): boolean {
   return /app\.pre-[^\\/]*\.db$/.test(where) || where === "the copy kept before the last update";
 }
 
+/** A backup's own key file (`backup.kind_of`: `key-<stamp>.json`) that the server could not read
+ *  or write, or could not tell is this installation's. It is here, not a folder that comes back
+ *  (rev:copy-rewrap-2): it needs its own advice. */
+export function isAKeyFile(where: string): boolean {
+  return /(^|[\\/])key-[^\\/]*\.json$/.test(where);
+}
+
 /**
  * What the key before a new one still opens, said under the new one (the vault review's A3, D245).
  *
@@ -220,10 +227,16 @@ export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string)
   // file here that could not be read or written, and is named again at every new key. It is only
   // there to go back to if that update failed, so it is said apart, with what to do about it.
   const copies = left.filter(isAnUpdateCopy);
-  const folders = left.filter((where) => !isAnUpdateCopy(where));
+  const keyFiles = left.filter((where) => !isAnUpdateCopy(where) && isAKeyFile(where));
+  const folders = left.filter((where) => !isAnUpdateCopy(where) && !isAKeyFile(where));
   if (folders.length > 0) {
     lines.push(
       `Not reached, so still opening with the old key: ${folders.join(", ")}. Make a new key again once ${folders.length === 1 ? "it is" : "they are"} back.`,
+    );
+  }
+  if (keyFiles.length > 0) {
+    lines.push(
+      `Could not be read or written, so still opening with the old key: ${keyFiles.join(", ")}. Check that ${keyFiles.length === 1 ? "it is" : "they are"} not read-only or open in another program and make a new key again, or delete ${keyFiles.length === 1 ? "it" : "them"} with the backup ${keyFiles.length === 1 ? "it belongs" : "they belong"} to.`,
     );
   }
   if (copies.length > 0) {

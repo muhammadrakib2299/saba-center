@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-11-30
+## Where this stands · 2026-12-09
 
 *Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `dev` = `main` = `f9ff4686` (PR #154, **D253**, the data folder made safe for every PC; `deploy.yml` run `46320464375` green, center.sabamobela.com runs `f9ff4686` since 2026-11-29 23:06 UTC). Website repo (`Saba-MoBela-Website-Platform`): `dev` = `main` = `7ac9b2f` (PR #103, `deploy-production` run `46321478659` green, 23:14 UTC); its PR #102 (`5cf737c`) put the build watcher back on `muhammadrakib2299/saba-center` after `cdf1e8a` had pointed it at `sabacenter/saba-center`. |
+| **Branch** | `main` = `aff8907f` (PR #158). `dev` is ahead of it with local commits of 2026-12-09, not yet pushed: D256 (BOT - STAR), D257 (every import to the hub), D258 (update screen, what changed), D259 (connections from center), D260 (selling only in the exe), the review gaps of `todo.md` and item 4 (no source maps, `/robots.txt`, 404 for file-like paths). center.sabamobela.com runs `main` until they are merged. |
 | **Version** | **0.2.4** on `main` (the server runs it) in `app/server/__init__.py` and `desktop/package.json` (`electron` `45.5.0`, `electron-builder` `26.5.0`), not yet tagged; **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141), auto-published on `sabamobela.com` and installed with self-update (D247). 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0` (`electron` `45.4.1`). |
 | **Live hosts** | Every push to `main` touching app/deploy files triggers `deploy.yml` -> `ci.yml` (`release: true`) -> `deploy/release.sh` (`center.sabamobela.com` + `hub.sabamobela.com`: `hub`, `hub-staff`, `hub-worker`, `hub-postgres`, `hub-migrate`). Installers rebuild on `v*` tag or manual `windows-desktop.yml` dispatch (D242). |
 | **Schema** | Server SQLite: **90 revisions** (head `a8c4e9f1b2d3_hub_offer_marks.py`, **48 tables**; newest on 2026-11-29: `e6a3b9c2d4f1` client API key tenant, `f7b4c0d3e5a2` `hub_uploads`/`hub_uploaded_accounts`, `a8c4e9f1b2d3` `hub_offer_marks` & `offers.hub_reported_at`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
 | **Tests** | `pytest -n logical` 2964 passed, 6 skipped (Linux, PostgreSQL 16, 2026-11-30); **463** passing `app/web` `node --test` tests; **276** `tests/test_*.py` files; **11** `desktop/*.test.cjs` files (159 tests, all passing on Linux with `desktop: npm ci`); **6** `client-desktop/test/**/*.test.cjs` files (36 tests). **CI:** `a648b248` reverted `380aad73` whole — `ci.yml` and `deploy/ci-on-server.sh` run `pytest` (with `postgres:18` + `nsis`), `ruff` on `tests/`, and the `client-desktop` tests again. |
-| **Next up** | **Engineering:** `todo.md` §32 — the order before `v0.2.4` is tagged (the website's watcher reads the right repository; a dry-run *Windows desktop installer* on `main`; one real PC both ways; then tag `f9ff4686`, whose deploy run is green); waiting by the owner's word (2026-11-30): item 4's center half (no production source maps, a real `/robots.txt`, 404 for file-like and dot paths) and item 5 (the records). **Owner:** the 617-accounts checks in §32 (`E:\active-2` should still hold all 618 pairs); *Set client* on `tgs_9c8615fe796f_…` and send the 618 accounts again (D252); NodeMaven (§28: nothing on center is sellable); a new recovery key; code signing (H-60). |
+| **Next up** | **Engineering:** push `dev`, merge to `main` (deploys center: D259 and D260 need it), then `todo.md` §32's order before tagging `v0.2.4`. **Owner:** the 617-accounts checks in §32; *Set client* and send the 618 accounts again (D252); NodeMaven (§28); a new recovery key; code signing (H-60); after deploy, a fresh PC that brings its connections from center (§39). |
 
 ---
 
@@ -28947,3 +28947,107 @@ were begun and stopped at a usage limit, to be run again.
   database per run); the timing test's grace raised.
 - **D255 (todo §35):** `center.sabamobela.com/upload/<key>` is a key's delivery page; `/upload`
   and every other address under it is a bare 404. Links sent before stop working.
+
+## 2026-12-09 — BOT - STAR sells automatically (D256, todo §36)
+
+**Asked.** On the office PC, with 0.2.3 installed: *"our system can't sell automatically to
+botstart"* — explore `profile/8801351643115/buyer-history`, find the gaps, fix them, commit on
+`dev` locally.
+
+**Found.** 3,273 BOT - STAR messages of that account read through
+`GET /api/v1/sellers/{phone}/history/messages?buyer=botstar` and reduced to one token string per
+number sent. The bot always asks for the login code and edits that request into the result once
+the code is in; the stored record keeps the last words only, which is why the first reading
+(2026-09-01) left `read_otp` out. With it out, a run sent the number and waited for a receipt
+only the code could bring. Also: an unanswered request outlives `/start` (the next number read
+as a wrong code), and 14% of confirmations came after the 12h window.
+
+**Done.** Dialogue `/start` → prompt → number → code request → `read_otp` → receipt
+(`buyers.py`); `DialogueInterpreter.close_open_code_prompt` sends the buyer's
+`commands.close_code_prompt` (`/cancel`) after an offer that leaves a request unanswered
+(`selling.py`); window 25h; migration `c9e4a7b2d5f1` for installations already seeded;
+`docs/BUYERS.md` §4b, D256.
+
+**Checked.** `tests/test_bot_star_is_sent_the_code_it_asks_for.py` (a full sale against the
+fake: `/start`, `+number`, the code, sign-out, the button pressed; a code that never comes
+closes the prompt before the next number; a refusal before the code sends no `/cancel`; the
+migration, and a changed dialogue left alone); ruff clean.
+
+**Leaves open.** Live runs for BOT - STAR are off in this PC's own database — the owner turns
+them on, then one watched live run of one or two numbers.
+
+## 2026-12-09 — Update before the sign-in, one sign-in screen, every import to the hub (D257, D258)
+
+**Asked.** The exe's close question (two link-style buttons); the sign-in workflow (*"need to show
+login with and also email and password"*); an update offered before the sign-in and *"after update
+complete then show the login with update things update changes"*; and *"the all accounts files
+must be save in server database, don't keep them locally only"*.
+
+**Done.**
+- `desktop/quit.cjs`: `noLink: true`, so *Exit* and *Cancel* are plain buttons.
+- Update (D258): `/system/update/install` without a sign-in; `update.version_seen` /
+  `update.just_installed` and `installed` on `GET /system/update`, `/installed/seen`; the window
+  polls every 5 s with a remembering hash check. Gate: *Update Saba Center* and *Saba Center is up
+  to date* faces before the sign-in faces; `whatsNew.ts` holds the notes.
+- Sign-in (D258): `useBrowserSignIn` hook; the browser's button above the form on one screen; the
+  first sign-in on a PC says the browser's way comes after it.
+- Imports (D257): no switch; `hub_upload.catch_up` from the scheduler's minute.
+
+**Checked.** pytest: `test_saba_center_updates_itself.py` (21), `test_every_import_reaches_the_hub.py`
+(8, new), and 46 settings/jobs/hub/import files (rc 0; the hub's PostgreSQL tests skip on this PC,
+`SABA_HUB_TEST_DATABASE_URL` unset). Web: `tsc` clean, 476 node tests pass, build OK. Desktop node
+tests pass (4 Windows skips, as before). In the browser against a scratch server: the What's new
+face, the update face, *Not now* to the sign-in, and the combined screen.
+
+**Leaves open.** The hub tests of D257 need PostgreSQL (run them where it is set up). A PC nobody
+has signed in on cannot learn of an update before its first sign-in without a website change.
+
+## 2026-12-09 — Telegram and proxy connections come from center (D259)
+
+**Asked.** On a fresh install the Telegram data *"don't sync properly"*, and accounts connected on
+`center.sabamobela.com/profile` have to be connected again in the exe.
+
+**Found.** The installed 0.2.3's first sync on this PC read one buyer of four: the history pass
+ended at a 25 s flood wait (fixed in `11f5e43e` after 0.2.3 was tagged). Center never offered a
+desktop anything: the server copy accepted only its own keys and cookies.
+
+**Done.** `api/desktop_member.py` (center checks the exe's bound token with `app/hub/auth`),
+`api/routes/desktop.py`, `services/shared_connections.py` (ownership from `audit_events`,
+sealing, approval, the PC's pass), `approve_login` on the Telegram gateway (Telethon and fake),
+`infra/center.my_connections` / `approve_seller_login`, the `bring_connections` job, Connects /
+setup `FromCenter.tsx`, release notes.
+
+**Checked.** `tests/test_a_members_connections_come_from_center.py` (13: whose, the door with real
+Ed25519/DPoP, refusals, sealing, approval of the member's own account only, cloud password, the
+PC's pass and its backoff); deadline and route-contract tests; web tsc, 476 node tests, build.
+
+**Leaves open.** Deploying center; a watched run on a fresh PC.
+
+## 2026-12-09 — Selling only in the exe; the exe's pager at the top (D260)
+
+Center's Inventory reads only: the Sell button, Sell by hand, the run console, the queued-run
+strip and Live run are gone from the site, and the server refuses the eight selling routes and
+`run_queue` there (tests in `test_the_windows_parts_on_a_server.py`). The exe's Inventory has the
+updated look from 2026-11-29 with Rows and the page stepper on the table's toolbar, top right.
+
+## 2026-12-09 — Review gaps, center's file answers (item 4), the records (item 5), H-INTAKE-10
+
+- **Five review gaps of `todo.md` closed** (`723bc81e`): a hand-started installer build stops on
+  a version that breaks the rule; the tag message says *on the PC it was pushed from*; the
+  desktop workflow checks the NSIS stub against electron-builder after `npm ci` (and fails, not
+  skips, there); `--delete-app-data` reaches only an uninstaller from 0.2.2 on, said so; a new
+  recovery key's dialog says an unreadable key file apart from an unplugged folder.
+- **Item 4, center's half:** the web build makes no source maps; `/robots.txt` asks every crawler
+  to stay out; a dot-segment or a file-like path the app does not have is a 404, not the app's
+  page (`tests/test_a_file_the_app_does_not_have_is_not_its_page.py`).
+- **Item 5, the records:** the DECISIONS header (D1–D260, 92 migrations, head `c9e4a7b2d5f1`),
+  `docs/API.md`'s two places, kookeey as one of two providers, README's status and test-file
+  count, a lesson on the website's build repository, and *Where this stands* above.
+- **H-INTAKE-10:** a desk's leases are renewed by `hub_lease_renew` every two minutes, in a lane
+  of its own (`hub_leases`) that a backup's drain lets through. It and `hub_sync` never renew at
+  once, and a lease is called lost only if it is still live after the hub's answer (five tests in
+  `test_working_from_the_hub.py`).
+- **Verified:** full `pytest -n logical` (only `test_stored_paths_follow_the_renamed_data_folder`,
+  failing on this PC before today), ruff, `tsc`, 478 web tests, the style and contrast gates.
+- **Pushed to `dev`** for the owner to merge to `main`; merging deploys center, which D259 and
+  D260 need.

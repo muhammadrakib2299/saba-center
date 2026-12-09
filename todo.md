@@ -1652,13 +1652,13 @@ by the numbers they had then: its D238 to D241 are D243 to D246 now.
 - [ ] `docs/DECISIONS.md` -- In D240, the edited Cost bullet ("- **Cost.** Run from its source, the developer tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an") was not re-wrapped. It is about 140 characters, while the rest of the file wraps at 100. *Fix:* Re-wrap the Cost bullet to the file's 100-column width.
 - [ ] `app/server/schema.py` -- Since ae3cb5b5/54f91df1, an existing copy at the same revision is removed with _remove_a_copy(target) before os.replace(part, target), and _remove_a_copy swallows OSError. On Windows, another process can hold the old copy open: someone checking it in a DB browser, or an antivirus scan. *Fix:* If the target could not be removed, say so in the error, or fall back to keeping the existing copy and log it, rather than reporting a disk problem.
 - [ ] `docs/SECURITY.md` -- rev:installer-pages-2 (54f91df1). SECURITY.md §3 says the copy is 'kept two weeks at the most', and D241 says 'two weeks at the most'. In the code, _let_an_old_copy_go removes it only at the first start where there is nothing to migrate after 14 days have passed. If the app is not opened, or if starts keep failing an update (current != head), the copy stays longer. *Fix:* Word it as 'removed at the first start of the app once two weeks have passed'. Sweep app.pre-*.db.part in _let_an_old_copy_go too. Restore the time in a finally block in rewrap_the_copies.
-- [ ] `docs/DESKTOP_BUILD.md` -- rev:installer-pages-3 (5ddc7030). DESKTOP_BUILD.md, D241 and the include's comment all say, without condition, that 'an installer run with --delete-app-data passes the flag to the uninstaller of the copy it replaces, so it starts on no data'. electron-builder's uninstallOldVersion always runs the old uninstaller with /S. *Fix:* Say that this holds only when the copy being replaced is from this release on, and rewrap the line.
-- [ ] `docs/DECISIONS.md` -- rev:copy-rewrap-2 (0435e766). D245 now says of backups_left that 'the dialog says to make a new key again once the folder is back'. But backups_left also carries a key file that could not be read or written: backup.rewrap_key_files appends str(path) on OSError. whatTheOldKeyStillOpens still gives that file 'Not reached ... Make a new key again once it is back'. *Fix:* Name unreadable key files apart from folders that could not be reached (or recognise them in the dialog), give them their own advice, and fix the D245 sentence.
-- [ ] `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` -- rev:installer-pages-4 (217fd128). test_the_stand_ins_are_electron_builder_s_own skips unless desktop/node_modules exists. CI's server job installs NSIS but never runs npm ci in desktop/, and neither the desktop job nor windows-desktop.yml runs this pytest file. So nothing in CI ever checks that the stub matches electron-builder after an upgrade. The compile itself does run in CI. *Fix:* Run that test where desktop/node_modules is installed, for example in windows-desktop.yml after npm ci, or vendor the checked lines and pin the version.
-- [ ] `.github/workflows/windows-desktop.yml` -- rev:release-workflow-2/3 regression on a run started by hand (workflow_dispatch). The old first step checked the version against the rule (`$version -notmatch ...`) for every run, so a package.json version that broke the rule was caught there. *Fix:* In main() (or in the_version()), stop when the version both files say does not match VERSION, with a message such as "<v> is not a version: write it as 1.2.3 in both files." Add a by-hand case to the git-repo tests (both files say "0.2": exit 1 and nothing on …
+- [x] `docs/DESKTOP_BUILD.md` -- rev:installer-pages-3 (5ddc7030). DESKTOP_BUILD.md, D241 and the include's comment all say, without condition, that 'an installer run with --delete-app-data passes the flag to the uninstaller of the copy it replaces, so it starts on no data'. electron-builder's uninstallOldVersion always runs the old uninstaller with /S. *Fix:* Say that this holds only when the copy being replaced is from this release on, and rewrap the line.
+- [x] `docs/DECISIONS.md` -- rev:copy-rewrap-2 (0435e766). D245 now says of backups_left that 'the dialog says to make a new key again once the folder is back'. But backups_left also carries a key file that could not be read or written: backup.rewrap_key_files appends str(path) on OSError. whatTheOldKeyStillOpens still gives that file 'Not reached ... Make a new key again once it is back'. *Fix:* Name unreadable key files apart from folders that could not be reached (or recognise them in the dialog), give them their own advice, and fix the D245 sentence.
+- [x] `tests/test_the_installer_and_uninstaller_ask_what_they_should.py` -- rev:installer-pages-4 (217fd128). test_the_stand_ins_are_electron_builder_s_own skips unless desktop/node_modules exists. CI's server job installs NSIS but never runs npm ci in desktop/, and neither the desktop job nor windows-desktop.yml runs this pytest file. So nothing in CI ever checks that the stub matches electron-builder after an upgrade. The compile itself does run in CI. *Fix:* Run that test where desktop/node_modules is installed, for example in windows-desktop.yml after npm ci, or vendor the checked lines and pin the version.
+- [x] `.github/workflows/windows-desktop.yml` -- rev:release-workflow-2/3 regression on a run started by hand (workflow_dispatch). The old first step checked the version against the rule (`$version -notmatch ...`) for every run, so a package.json version that broke the rule was caught there. *Fix:* In main() (or in the_version()), stop when the version both files say does not match VERSION, with a message such as "<v> is not a version: write it as 1.2.3 in both files." Add a by-hand case to the git-repo tests (both files say "0.2": exit 1 and nothing on …
 - [ ] `app/server/services/softwares.py` -- rev:release-workflow-4 is only partly done. The verdict's fix, removing the hard-coded `D:\Saba Center\SB Projects\Saba Master TG-Sell\Softwares` candidates (softwares.py:187 and :222) and their mention in config.py:107, was declined. The reason given is that docs/env.md says the office machine uses that folder. *Fix:* Either remove the two D:\ candidates and config.py's mention, and reword env.md to say the office folder is reached through the tools/softwares junction; or have the lead accept the decline explicitly and record it as the verdict's, not as a fix.
-- [ ] `scripts/build_installer.py` -- Wording in rev:release-workflow-3's new message. _tag_again() says "Delete it here and on GitHub (git tag -d vX, then git push --delete origin vX)". The message is read in the GitHub Actions log of the tag build, and there "here" means the runner, not the PC the tag was pushed from. DESKTOP_BUILD.md repeats "deleted here and on GitHub". The test's own docstring says what is meant: "on the PC it is pushed from". *Fix:* Say "on the PC it was pushed from and on GitHub (git tag -d vX, then git push --delete origin vX)", and use the same words in DESKTOP_BUILD.md, D242 and the _deleted() test helper.
-- [ ] `docs/DECISIONS.md` -- Style, rev:release-workflow-1. Commit d1b40754 joined its new sentence and the existing sentence into one 166-character line (line 7220: "...where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, ..."). The rest of the bullet is wrapped at about 100 characters. *Fix:* Rewrap the bullet.
+- [x] `scripts/build_installer.py` -- Wording in rev:release-workflow-3's new message. _tag_again() says "Delete it here and on GitHub (git tag -d vX, then git push --delete origin vX)". The message is read in the GitHub Actions log of the tag build, and there "here" means the runner, not the PC the tag was pushed from. DESKTOP_BUILD.md repeats "deleted here and on GitHub". The test's own docstring says what is meant: "on the PC it is pushed from". *Fix:* Say "on the PC it was pushed from and on GitHub (git tag -d vX, then git push --delete origin vX)", and use the same words in DESKTOP_BUILD.md, D242 and the _deleted() test helper.
+- [x] `docs/DECISIONS.md` -- Style, rev:release-workflow-1. Commit d1b40754 joined its new sentence and the existing sentence into one 166-character line (line 7220: "...where `ServerLinesOnly` once raised (c5d22d3d). The window's tests are one list, `DESKTOP_TESTS`, ..."). The rest of the bullet is wrapped at about 100 characters. *Fix:* Rewrap the bullet.
 
 **Shipped in D247 (`v0.2.3`), remaining:** The app learning that a newer Saba Center is out
 (installer A13) shipped in **D247** (`ea630331`, `v0.2.3`) with website auto-publish (`9e7fde2`),
@@ -1772,13 +1772,13 @@ Done and live (PR #154, `f9ff4686`, deploy run `46320464375`), **D253** — 0.2.
 
 Waiting, by the owner's word (2026-11-30: *"keep todo the item 4, 5 we will do later"*):
 
-- [ ] **Item 4, center's half.** `app/web/vite.config.ts` builds with `sourcemap: true`:
+- [x] **Item 4, center's half.** `app/web/vite.config.ts` builds with `sourcemap: true`:
   `https://center.sabamobela.com/assets/index-*.js.map` answered 200 with the whole frontend source
   (1.82 MB, 97 files) on 2026-11-29 — build without maps. Serve a real `/robots.txt`
   (`Disallow: /`). The SPA catch-all (`app/server/main.py`, `spa()`) answers 200 with the app's
   page for `/.env`, `/.git/config`, `/favicon.ico`, `/sitemap.xml`: 404 for dot-segments and for
   file-like paths that are no file (read `App.tsx`'s routes first). A test for each.
-- [ ] **Item 5, the records.** `SESSION.md`'s *Where this stands* still says `main` is `0029a7fb`
+- [x] **Item 5, the records.** `SESSION.md`'s *Where this stands* still says `main` is `0029a7fb`
   and D252 waits for a merge; `README.md`:22 the same, and `README.md`:613 the count of test files;
   `bugs.md`:5409 still says *OPEN - CI test skip* (closed by `a648b248`); `docs/DECISIONS.md`'s
   header says D1-D102; `docs/kookeey/README.md`:3 names Kookeey as the only exit provider;
@@ -1914,10 +1914,13 @@ found 17 things a second reviewer confirmed. All of the lease ones apply only to
   is unique for ever, so a number whose account is *gone* or *done* can never be delivered again,
   by anyone. Should a re-registered number come back as a new account (a partial unique index
   over the live states), or stay refused? Nothing decided it.
-- [ ] **H-INTAKE-10:** a desk renews its leases from `hub_sync`, in the one-wide maintenance lane:
+- [x] **H-INTAKE-10:** a desk renews its leases from `hub_sync`, in the one-wide maintenance lane:
   behind a long sweep, or a backup's drain (which waits for the longest running task, up to an
   import's 20 minutes), every lease can run out (10 min) to review. Proposed: renewal as a task
   kind of its own (HTTP only, no files), in a lane of its own and not held by a drain.
+  *Done 2026-12-09:* `hub_lease_renew` every two minutes, in the `hub_leases` lane, let through
+  a drain; it and `hub_sync` never renew at once, and a lease is called lost only when it is
+  still live after the hub's answer.
 - [x] **A second review of these fixes (2026-12-01) found, and these are fixed:** the hold of a
   lost lease turned any account -- banned, unverified, locked -- into a held one and the lift put
   it up for sale (now only sellable or offered accounts are held); numbers compared as sent in
@@ -1946,3 +1949,60 @@ API keys in the urls, without api key if someone hit the urls Then nothing to sh
   new link: *Rotate* the key (its new link is shown once) or make one.
 - [ ] A link is a secret now: a chat's link preview fetches it, and it stays in browser history.
   If that is ever too much, a separate one-purpose upload token per link is the next step.
+
+## 36. BOT - STAR sells automatically (D256, 2026-12-09)
+
+The owner: *"our system can't sell automatically to botstart"*. Read from the record of
+`8801351643115` (3,273 messages, `docs/BUYERS.md` §4b).
+
+- [x] The dialogue reads and sends the login code the bot always asks for: `/start` → number →
+  code request → code → receipt (an edit of the request). Seed and migration `c9e4a7b2d5f1`.
+- [x] An unanswered code request is closed with `/cancel` (`commands.close_code_prompt`), so the
+  next number is not read as a wrong code.
+- [x] Verification window 12h → 25h (14% of real confirmations came at 24h+).
+- [ ] **For the owner:** on each PC that sells to BOT - STAR, *Live runs* on the Buyers page (this
+  office PC's copy has it off). Then one live run of one or two numbers, watched on Live run:
+  the transcript should read `/start`, the number, *Enter the code*, «login code», the receipt,
+  the sign-out and *pressed 'You will get …$'*.
+- [ ] Not seen yet in a run: a receipt that comes with no code request at all. The script then
+  looks for a code that is not coming (bounded by the "nothing reached this account" check).
+
+## 37. Update before the sign-in; one sign-in screen (D258, 2026-12-09)
+
+- [x] A ready update is offered before the sign-in: *Update now* / *Not now, sign in*; installs
+  without a sign-in (this machine only).
+- [x] The first start after an update says what changed (`whatsNew.ts`), once.
+- [x] *Sign in with Saba MoBeLa* and the email/password form on one screen.
+- [x] The window picks up *Update now* within 5 s and hashes the installer once, not every look.
+- [x] The close question: *Exit* and *Cancel* as two plain buttons (`noLink`).
+- [ ] **Release:** add the next version's lines to `RELEASE_NOTES` before tagging it.
+- [ ] **Needs the website (owner's call):** a public *newest version* answer, so a PC nobody has
+  signed in on can find an update before its first sign-in.
+
+## 38. Every import reaches the hub (D257, 2026-12-09)
+
+- [x] *Send imports to the hub* is no longer a switch: always on a desk.
+- [x] Imports from before (switch off, before D235, a failed queue) are caught up, their
+  accounts still here only.
+- [ ] **For the owner:** after the next release, on each PC, Imports should show *going to the
+  hub* and then *sent to the hub* on old imports too, once somebody signs in.
+
+## 39. Connections from center (D259, 2026-12-09)
+
+- [x] Center answers a member's desktop with their own Telegram and proxy accounts (bound
+  token + DPoP, as the hub checks it); proxy credentials sealed to the PC.
+- [x] Telegram accounts signed in on the PC by center's approval of a QR sign-in (no code, no
+  shared session); a cloud password asked once on Connects / the setup step.
+- [x] `bring_connections` at the sign-in and every 10 minutes; first sync queued.
+- [ ] **Deploy:** center.sabamobela.com must run this version before PCs can bring anything.
+- [ ] **For the owner:** after deploy, sign in on a fresh PC with an account that connected a
+  Telegram account and a proxy on center: Connects should say *connected from center* within a
+  minute, and Telegram shows a new login.
+- [ ] Release 0.2.4 also carries the history fix of 2026-11-29 (`11f5e43e`), which 0.2.3 lacks.
+
+## 40. Selling only in the exe (D260, 2026-12-09)
+
+- [x] Center's Inventory reads only: Sell, Sell by hand, the run console and Live run are off
+  the site's screens; the server refuses the selling routes and the run queue.
+- [x] The exe's Inventory keeps Rows and the page stepper at the top right of the table.
+- [ ] **Deploy:** center must run this version for the site to stop offering selling.

@@ -269,6 +269,15 @@ JOBS: tuple[Job, ...] = (
         "itself; the imports it starts verify as any does.",
     ),
     Job(
+        kind="hub_lease_renew",
+        every=timedelta(minutes=2),
+        payload={},
+        needs_vault=True,
+        description="When Site Settings say Work from the hub (H-32): renew the leases this "
+        "computer holds, in a lane of its own that no sweep or backup holds up, so that none "
+        "runs out behind them (H-INTAKE-10). One call to the hub; no files.",
+    ),
+    Job(
         kind="center_keep_alive",
         every=timedelta(minutes=5),
         payload={},
@@ -285,6 +294,17 @@ JOBS: tuple[Job, ...] = (
         description="Ask the website whether a newer Saba Center is offered, and fetch its installer "
         "once it has been out an hour, checked against its SHA-256 (the owner, 2026-11-29). The "
         "installed app only; the window installs it. Never dials Telegram.",
+    ),
+    Job(
+        kind="bring_connections",
+        every=timedelta(minutes=10),
+        payload={},
+        needs_vault=True,
+        description="Ask center.sabamobela.com, for the member signed in here, which Telegram "
+        "accounts and proxy accounts they connected there, and connect the missing ones on this "
+        "PC (D259): a proxy account with its own credentials, sealed to this PC; a Telegram "
+        "account through center's approval of a sign-in of this PC's own, no code. At the first "
+        "sign-in, then every ten minutes. The installed app only.",
     ),
     Job(
         kind="possession_sweep",
@@ -393,6 +413,19 @@ def _this_desk_uses_the_hub() -> bool:
     return hub_mode.enabled() or hub_upload.enabled()
 
 
+def _this_desk_works_from_the_hub() -> bool:
+    """Only a desk that holds leases has any to renew (H-32)."""
+    from .services import hub_mode
+
+    return hub_mode.enabled()
+
+
+def _on_a_pc() -> bool:
+    from .config import get_settings
+
+    return not get_settings().server_mode
+
+
 #: Jobs that are one kind of copy's alone, and what says this copy is that kind. Each of
 #: their descriptions ends *Nothing on a PC* (or *Never on the server copy*), and each was
 #: queued everywhere all the same: on the owner's PC `hub_handoff` ran once a minute to answer
@@ -403,6 +436,9 @@ ONLY_WHERE: dict[str, Callable[[], bool]] = {
     "hub_alerts_check": _the_hub_is_connected,
     "hub_anchor_copy": _the_hub_is_connected,
     "hub_sync": _this_desk_uses_the_hub,
+    "hub_lease_renew": _this_desk_works_from_the_hub,
+    # D259: a PC asks center for its member's connections; center has them already.
+    "bring_connections": _on_a_pc,
 }
 
 
@@ -433,6 +469,13 @@ def _has_a_turn(session: Session, kind: str) -> bool:
         return True
     from .services import hub_mode, hub_offers, hub_upload
 
+    # D257: an import from before sending was always on is written down to go, every few
+    # minutes at most. Its own savepoint: it is never the reason this minute's tick fails.
+    try:
+        with session.begin_nested():
+            hub_upload.catch_up(session)
+    except Exception:
+        log.exception("hub_upload.catch_up_failed")
     return (
         hub_mode.enabled()
         or hub_upload.has_work(session)

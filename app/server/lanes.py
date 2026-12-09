@@ -143,6 +143,8 @@ LANES: tuple[Lane, ...] = (
                 "seller_conversation_scan",
                 "seller_conversation_rescan",
                 "seller_history_sync",
+                # D259: a member's Telegram accounts from center, signed in here one by one.
+                "bring_connections",
             }
         ),
         width=1,
@@ -223,6 +225,18 @@ LANES: tuple[Lane, ...] = (
         description=(
             "Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger, "
             "so they stay one at a time whatever else is running."
+        ),
+    ),
+    Lane(
+        name="hub_leases",
+        kinds=frozenset({"hub_lease_renew"}),
+        width=1,
+        setting="lane_hub_leases_width",
+        label="Hub leases",
+        description=(
+            "Keeps the accounts this desk holds from the hub its own: one call to the hub, no "
+            "files. In a lane of its own, and let through a backup's drain, so that a long sweep "
+            "or a backup never lets a ten-minute lease run out (H-INTAKE-10)."
         ),
     ),
     Lane(

@@ -145,8 +145,9 @@ class Settings(BaseSettings):
     #: on the server copy (D219). Initial value only; Site Settings changes it at runtime.
     work_from_the_hub: bool = False
     #: H-36 (D235): a desktop sends the accounts it imports to the hub, sealed, for the team's
-    #: own tenant. **On**: the owner asked that an import is in the database as well as on the
-    #: desk. Never on the server copy. Initial value only; Site Settings changes it at runtime.
+    #: own tenant. **Always on** (D257): the owner asked that an import is in the database, never
+    #: on the desk alone, so Site Settings has no switch for it. Off here is for a developer's PC
+    #: or a test only. Never on the server copy.
     send_imports_to_the_hub: bool = True
     #: The recovery point objective, in seconds. Hourly: a daily backup of a money ledger
     #: means a disk failure can cost a day of sales, and the WAL is on the same disk (§226).
@@ -250,6 +251,10 @@ class Settings(BaseSettings):
 
     lane_maintenance_width: int = 1
     """Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger."""
+
+    lane_hub_leases_width: int = 1
+    """The renewal of a desk's leases on the hub (H-INTAKE-10). One HTTP call, no files; one at
+    a time is all it needs, and not on screen for the same reason as the exclusive lane's."""
 
     lane_exclusive_width: int = 1
     """The backup and the shredder. Above one this is meaningless — an exclusive lane waits

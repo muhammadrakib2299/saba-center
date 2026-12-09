@@ -1631,6 +1631,60 @@ class ShutdownOut(BaseModel):
     action: Literal["stopping"]
 
 
+class FromCenterWaitingOut(BaseModel):
+    """A Telegram account center approved, waiting for its cloud password on this PC (D259)."""
+
+    phone: str
+    login_id: str
+    hint: str = ""
+
+
+class FromCenterPassOut(BaseModel):
+    """What the last pass did: by phone and by provider, ``connected``, ``password_needed``,
+    ``not_yet``, ``later`` or ``failed: <why>``. Empty until the first pass."""
+
+    at: float | None = None
+    sellers: dict[str, str] = Field(default_factory=dict)
+    proxies: dict[str, str] = Field(default_factory=dict)
+
+
+class FromCenterOut(BaseModel):
+    awaiting_password: list[FromCenterWaitingOut]
+    last_pass: FromCenterPassOut
+
+
+class QueuedTaskOut(BaseModel):
+    task_id: int
+
+
+class CenterSellerOut(BaseModel):
+    phone: str
+    label: str = ""
+    username: str = ""
+    telegram_user_id: int | None = None
+
+
+class CenterProxyOut(BaseModel):
+    """A proxy account's credentials, sealed to the asking PC's delivery key (base64)."""
+
+    provider: str
+    sealed: str
+
+
+class CenterConnectionsOut(BaseModel):
+    """A member's connections on center, for their own desktop (D259)."""
+
+    sellers: list[CenterSellerOut]
+    proxies: list[CenterProxyOut]
+
+
+class UpdateInstalledOut(BaseModel):
+    """The update this run is the first start of, until the sign-in screen has said so."""
+
+    version: str
+    previous: str | None = None
+
+
 class UpdateStateOut(BaseModel):
     """A newer Saba Center this PC's server downloaded and checked against the website's SHA-256
     (**D247**), as ``GET /system/update`` and ``POST /system/update/install`` answer it: the window
@@ -1643,6 +1697,10 @@ class UpdateStateOut(BaseModel):
     sha256: str | None = None
     size: int | None = None
     install: bool = False
+    current: str | None = None
+    """The version running now."""
+    installed: UpdateInstalledOut | None = None
+    """Set on the first start of an update, until the sign-in screen has said what it brought."""
 
 
 class LogFolderOut(BaseModel):

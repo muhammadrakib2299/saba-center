@@ -52,9 +52,12 @@ from ..schemas import (
     DialogOut,
     FirstSyncOut,
     FirstSyncRequest,
+    FromCenterOut,
+    FromCenterPassOut,
     HistorySyncRequest,
     Page,
     PassProgressOut,
+    QueuedTaskOut,
     SellerBuyerBalance,
     SellerCodeRequest,
     SellerDeleteOut,
@@ -230,6 +233,45 @@ async def submit_password(
     return SellerLoginOut(
         **await sellers_service.submit_password(payload.login_id, payload.password)
     )
+
+
+@router.get(
+    "/from-center",
+    response_model=FromCenterOut,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
+def from_center(_: str = Depends(require_operator)) -> FromCenterOut:
+    """What the member's connections on center came to on this PC (D259): the accounts that
+    wait for their cloud password, and what the last pass did."""
+    from ...services import shared_connections
+
+    waiting = [
+        {"phone": w.phone, "login_id": w.login_id, "hint": w.hint}
+        for w in shared_connections.awaiting_password.values()
+        if w.login_id in sellers_service._pending
+    ]
+    return FromCenterOut(
+        awaiting_password=waiting,
+        last_pass=FromCenterPassOut(**shared_connections.last_pass),
+    )
+
+
+@router.post(
+    "/from-center/now",
+    response_model=QueuedTaskOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("sellers.manage"))],
+)
+def from_center_now(
+    session: Session = Depends(db_session), _: str = Depends(require_operator)
+) -> QueuedTaskOut:
+    """Ask center now, rather than at the next ten minutes (D259)."""
+    from ...config import get_settings
+
+    if get_settings().server_mode:
+        raise ConflictError("center has them already: this is for a PC.")
+    task = enqueue(session, "bring_connections", {})
+    return QueuedTaskOut(task_id=task.id)
 
 
 @router.post(

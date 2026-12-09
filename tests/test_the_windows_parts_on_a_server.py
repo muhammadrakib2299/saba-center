@@ -45,6 +45,16 @@ THE_WINDOWS_PARTS = [
     ("PUT", "/api/v1/auth/screen/pin", "The screen lock"),
     # A PC's since 2026-11-23 (D208): the copy on a server keeps no sign-in.
     ("POST", "/api/v1/auth/resume", "A kept sign-in"),
+    # The exe's since 2026-12-09, at the owner's word: center's Inventory reads the stock and
+    # sells nothing -- no run, no sale by hand.
+    ("POST", "/api/v1/sell/runs", "Selling"),
+    ("POST", "/api/v1/sell/runs/preview", "Selling"),
+    ("POST", "/api/v1/sell/recovery", "Selling"),
+    ("POST", "/api/v1/offers/1/settle", "Selling"),
+    ("POST", "/api/v1/accounts/+10000000000/manual-sale/preview", "Selling"),
+    ("POST", "/api/v1/accounts/+10000000000/manual-sale/start", "Selling"),
+    ("POST", "/api/v1/accounts/+10000000000/manual-sale/handed-over", "Selling"),
+    ("POST", "/api/v1/accounts/+10000000000/manual-sale", "Selling"),
 ]
 
 #: Asked from this machine only (`require_local`), so they are tried from 127.0.0.1 on the
@@ -164,6 +174,26 @@ def test_on_a_server_the_local_parts_say_why_too(server, method, path, what) -> 
     no Windows to ask and no window to drive."""
     for client in (_through_the_proxy(), _on_this_machine()):
         _refused_in_one_sentence(client.request(method, path, headers=HEADERS), what)
+
+
+def test_on_a_server_no_door_queues_a_run(server) -> None:
+    """A key or an approval reaches `run_queue` without a screen's route: it refuses there too."""
+    from app.server.api.deps import PcOnlyError
+    from app.server.infra.db import session_scope
+    from app.server.services import run_queue
+
+    with session_scope() as session, pytest.raises(PcOnlyError, match=r"^Selling"):
+        run_queue.put_on_the_queue(
+            session,
+            buyer_key="any",
+            phones=["+10000000000"],
+            dry_run=False,
+            limit=None,
+            confirm_set_hash=None,
+            seller_phone=None,
+            retry_tried=False,
+            sign_out_at_end=False,
+        )
 
 
 def test_on_a_server_stopping_and_the_code_check_still_answer_this_machine(server) -> None:

@@ -135,7 +135,11 @@ def state(session: Session) -> dict[str, Any] | None:
 
 def ask_to_install(session: Session) -> dict[str, Any]:
     """*Restart to update*: the window, which reads `state`, installs it and closes. Refused while
-    a selling run is live -- a restart ends it, and a buyer may be waiting on its code."""
+    a selling run is live -- a restart ends it, and a buyer may be waiting on its code.
+
+    Asked from the sign-in screen too, before anybody has signed in (2026-12-09): it installs only
+    the version the website named, checked by its SHA-256 here and again by the window, and
+    closing the app installs that same file without asking anybody (D247)."""
     from . import code_freshness
 
     kept = state(session)
@@ -148,6 +152,74 @@ def ask_to_install(session: Session) -> dict[str, Any]:
     kept["install"] = True
     _write(session, kept)
     return kept
+
+
+#: The version this installation ran the last time it started, kept to tell an update from a
+#: first start (2026-12-09).
+SEEN_KEY = "update.version_seen"
+#: The update this start is the first run of, as JSON ``{"version", "from"}``, until the sign-in
+#: screen has said so: *Updated to 0.2.5* and what changed (2026-12-09, the owner: "after update
+#: complete then show the login with update things update changes").
+JUST_KEY = "update.just_installed"
+
+
+def note_this_version(session: Session) -> dict[str, Any] | None:
+    """At every start of the installed app: whether this start is the first one of an update.
+
+    Two ways to know it, either enough. The version seen at the last start is older than this
+    one; or the update noted as ready (`KEY`) is this very version -- which still holds on the
+    first start after the update that brings this function, when no version had been seen yet.
+    The note stands until the sign-in screen has shown it (`forget_just_installed`)."""
+    if not applies():
+        return None
+    seen = session.get(SettingRow, SEEN_KEY)
+    previous = str(seen.value) if seen is not None and seen.value else None
+    ready = session.get(SettingRow, KEY)
+    try:
+        noted = json.loads(str(ready.value)) if ready is not None and ready.value else None
+    except ValueError:
+        noted = None
+    was_ready = isinstance(noted, dict) and noted.get("version") == __version__
+    updated = (previous is not None and newer(__version__, previous)) or (
+        was_ready and previous != __version__
+    )
+    if seen is None:
+        session.add(SettingRow(key=SEEN_KEY, value=__version__, updated_by="updates"))
+    elif previous != __version__:
+        seen.value = __version__
+    just = None
+    if updated:
+        just = {"version": __version__, "from": previous}
+        row = session.get(SettingRow, JUST_KEY)
+        if row is None:
+            session.add(SettingRow(key=JUST_KEY, value=json.dumps(just), updated_by="updates"))
+        else:
+            row.value = json.dumps(just)
+    session.flush()
+    return just
+
+
+def just_installed(session: Session) -> dict[str, Any] | None:
+    """The update this run is the first of, while nobody has been told: ``{"version", "from"}``,
+    or None. Only for this very version -- a note left from an earlier one is not this run's."""
+    row = session.get(SettingRow, JUST_KEY)
+    if row is None or not row.value:
+        return None
+    try:
+        just = json.loads(str(row.value))
+    except ValueError:
+        return None
+    if not isinstance(just, dict) or just.get("version") != __version__:
+        return None
+    return just
+
+
+def forget_just_installed(session: Session) -> None:
+    """The sign-in screen has said what the update brought."""
+    row = session.get(SettingRow, JUST_KEY)
+    if row is not None:
+        session.delete(row)
+        session.flush()
 
 
 def _token(session: Session) -> str | None:

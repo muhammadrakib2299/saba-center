@@ -28,6 +28,7 @@ unless it is this PC itself, where a website run for development answers on plai
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import ipaddress
 import os
@@ -763,3 +764,59 @@ def download_installer(
         )
     os.replace(partial, target)
     return target
+
+
+# ------------------------------------------------------------------ center's own copy (D259)
+
+
+def _center_address(path: str) -> str:
+    """An address on center.sabamobela.com's own API (the server copy), not the sign-in
+    gateway's. The same checks as the gateway's: HTTPS, or this PC."""
+    base_url()
+    return f"{(get_settings().center_url or '').strip().rstrip('/')}{path}"
+
+
+def _to_center(method: str, path: str, access_token: str, **kwargs: object) -> dict:
+    """One request from this desktop to center, as its signed-in member: the bound token and a
+    proof of this installation's key for the full address. Center answers in its own problem
+    shape (``detail``, ``code``)."""
+    address = _center_address(path)
+    headers = {
+        "Authorization": f"DPoP {access_token}",
+        "DPoP": dpop_proof(htm=method, htu=address, access_token=access_token),
+    }
+    response = _send(method, address, TIMEOUT_SECONDS, None, {"headers": headers, **kwargs})
+    try:
+        body = response.json() if response.content else {}
+    except ValueError:
+        body = None
+    if 200 <= response.status_code < 300 and isinstance(body, dict):
+        return body
+    if response.status_code >= 500 or not isinstance(body, dict):
+        raise CenterUnreachable(f"center did not answer properly (HTTP {response.status_code}).")
+    raise CenterRefusal(
+        response.status_code,
+        str(body.get("code") or ""),
+        str(body.get("detail") or body.get("title") or "center refused the request."),
+    )
+
+
+def my_connections(access_token: str, public_key: str, key_id: str) -> dict:
+    """The member's Telegram accounts on center, and their proxy accounts sealed to this PC's
+    delivery key (D259)."""
+    return _to_center(
+        "POST",
+        "/api/v1/desktop/connections",
+        access_token,
+        json={"public_key": public_key, "kid": key_id},
+    )
+
+
+def approve_seller_login(access_token: str, phone: str, login_token: bytes) -> None:
+    """Center's session of the member's account approves this PC's QR sign-in (D259)."""
+    _to_center(
+        "POST",
+        f"/api/v1/desktop/sellers/{phone}/approve-login",
+        access_token,
+        json={"token": base64.urlsafe_b64encode(login_token).decode().rstrip("=")},
+    )

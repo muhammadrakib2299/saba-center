@@ -154,6 +154,25 @@ test("it names what it could not reach, which still opens with the old key", () 
   );
 });
 
+test("a key file it could not read or write is said apart from a folder (rev:copy-rewrap-2)", () => {
+  const lines = whatTheOldKeyStillOpens(
+    {
+      backups_rewrapped: 2,
+      backups_left: ["E:\\tgsell-backups", "C:\\data\\backups\\key-20261201-0400.json"],
+    },
+    "this PC",
+  );
+  assert.equal(
+    lines[1],
+    "Not reached, so still opening with the old key: E:\\tgsell-backups. Make a new key again once it is back.",
+  );
+  assert.equal(
+    lines[2],
+    "Could not be read or written, so still opening with the old key: C:\\data\\backups\\key-20261201-0400.json. Check that it is not read-only or open in another program and make a new key again, or delete it with the backup it belongs to.",
+  );
+  assert.equal(lines.filter((line) => line.includes("once it is back")).length, 1);
+});
+
 test("and it says plainly what nothing here can reach: a copy taken off before", () => {
   // The fact the person replacing a key that was seen needs: such a copy opens with the old key,
   // and the data key it gives opens today's data as well (D127's limit).

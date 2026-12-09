@@ -1121,6 +1121,13 @@ class DialogueInterpreter:
         #: is per offer, so a code read for one account can never be sent for another — and a
         #: retried step cannot send the same one twice.
         self.otp_submitted = False
+        #: The buyer asked for **this** number's login code (its own words, read by
+        #: `_note_event`). With `otp_submitted` and the receipt it says whether the bot is left
+        #: holding a code prompt nobody answered — see `close_open_code_prompt`.
+        self.code_asked = False
+        #: The buyer's receipt for this number was heard after its code went: the prompt it
+        #: asked was answered, and closing it would only cost a message.
+        self.receipt_heard = False
         self.sign_out_required = False
         self.last_message_id = 0
         # Counted so `reporting.otp_success` has something to report. Both columns have
@@ -1315,6 +1322,7 @@ class DialogueInterpreter:
             return
         if event.kind is EventKind.CODE_REQUESTED:
             self._acknowledge()
+            self.code_asked = True
             # Once the code has gone, *the buyer asked for the code* is behind the offer, not
             # ahead of it. A buyer that asks again (a code it could not use) is on the
             # transcript in its own words; the live position does not walk backwards for it.
@@ -1322,6 +1330,7 @@ class DialogueInterpreter:
                 self._stage(OfferStage.OTP_REQUESTED)
         elif event.kind is EventKind.RECEIVED:
             self._acknowledge()
+            self.receipt_heard = True
             self._stage(OfferStage.ACCOUNT_RECEIVED)
         elif event.kind in NO_CODE_IS_COMING and not self.no_code_is_coming:
             # Said once, in the transcript, so the operator reading the timeline afterwards
@@ -1387,6 +1396,36 @@ class DialogueInterpreter:
             if event.kind in _A_REFUSAL:
                 return True
         return classify(text, self.markers, expect_phone=phone).verdict is not Verdict.UNKNOWN
+
+    async def close_open_code_prompt(self) -> None:
+        """Close a code prompt this offer leaves open in the buyer's chat (2026-12-09).
+
+        BOT - STAR answers a number with *"Enter the code sent to the number +… . /cancel"* and
+        then waits for the code, through ``/start`` and through the next number: on the
+        operator's own chat a number sent after an unanswered prompt came back *"Error, the
+        sent code is incorrect"* — the next account read as a wrong code, and spent. The
+        operator always closed an unanswered prompt with ``/cancel`` (45 times, each answered
+        *"The process has been canceled!"*).
+
+        So when the buyer asked for this number's code and no receipt for it followed — the
+        code never came, a stop kept it back, or the code was refused — the buyer's own
+        ``commands.close_code_prompt`` is sent. Buyer data (**D17**): a buyer without it is
+        untouched. Never in a rehearsal, and best-effort: the offer's outcome is already
+        decided, and a failure here is a line on the transcript, not a failed offer.
+        """
+        command = str((self.buyer.commands or {}).get("close_code_prompt") or "")
+        if not command or self.dry_run or not self.code_asked or self.receipt_heard:
+            return
+        try:
+            sent = await self.seller.send(self.peer, command)
+            self._log("out", command)
+            for reply in await self.seller.await_reply(self.peer, sent.id, 10):
+                if (reply.id, reply.text) in self._heard:
+                    continue
+                self._heard.add((reply.id, reply.text))
+                self._log("in", reply.text, buttons=reply.buttons)
+        except Exception as exc:
+            self._log("system", f"could not close the buyer's code prompt: {str(exc)[:160]}")
 
     async def run(self, script: list[dict], phone: str) -> str:
         """Returns the final reply text, or '' when nothing came back."""
@@ -4217,6 +4256,9 @@ async def _offer_one(
     interpreter.transcript.extend(possession_notes)
     try:
         reply = await interpreter.run(dialogue, phone)
+        # After the script, whatever it ended on: a code prompt left open would read the next
+        # number as a wrong code. Before the classification, which reads `reply` alone.
+        await interpreter.close_open_code_prompt()
     except Exception as exc:
         from .possession import session_revoked
 

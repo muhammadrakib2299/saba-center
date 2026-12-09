@@ -21,8 +21,10 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
 
-/** How often the window asks its server. */
-const POLL_MS = 30_000;
+/** How often the window asks its server: often enough that *Update now* on the sign-in screen
+ *  closes the app within seconds (2026-12-09), cheap because a file already read is not hashed
+ *  again (`rememberingVerifier`). */
+const POLL_MS = 5_000;
 
 /** What the server says of an update: `{ ready, version, path, sha256, install }`, or
  *  `{ ready: false }` for no answer, a refusal or anything that is not one. */
@@ -89,6 +91,31 @@ async function verified(state, { hash = sha256Of } = {}) {
   }
 }
 
+/**
+ * `verified`, remembering what it has already read (2026-12-09). The window asks every few
+ * seconds, and an installer is about 144 MB: reading it whole each time, for as long as an update
+ * waits, was the window's own load on the disk. A file is read again only when its path, size,
+ * modification time or the SHA-256 it should have changes -- anything that could make it other
+ * bytes.
+ */
+function rememberingVerifier({ hash = sha256Of, stat = (file) => fs.promises.stat(file) } = {}) {
+  let known = null;
+  return async (state) => {
+    if (!state || state.ready !== true || typeof state.path !== "string") return false;
+    let info;
+    try {
+      info = await stat(state.path);
+    } catch {
+      return false;
+    }
+    const key = `${state.path}|${info.size}|${info.mtimeMs}|${String(state.sha256).toLowerCase()}`;
+    if (known && known.key === key) return known.ok;
+    const ok = await verified(state, { hash });
+    known = { key, ok };
+    return ok;
+  };
+}
+
 /** Start the installer as a silent update, apart from this process so that it outlives it.
  *  Answers the arguments it was given. */
 function runInstaller(file, { relaunch = false, spawn = require("node:child_process").spawn } = {}) {
@@ -99,4 +126,4 @@ function runInstaller(file, { relaunch = false, spawn = require("node:child_proc
   return args;
 }
 
-module.exports = { POLL_MS, askServer, sha256Of, verified, runInstaller };
+module.exports = { POLL_MS, askServer, sha256Of, verified, rememberingVerifier, runInstaller };

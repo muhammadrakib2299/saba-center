@@ -251,3 +251,77 @@ def test_versions_are_ranked_as_semver() -> None:
     assert not updates.newer("1.0.0-rc.1", "1.0.0")
     assert not updates.newer("0.2.2", "0.2.2")
     assert not updates.newer("not a version", "0.2.2")
+
+
+# ------------------------------------------------------------------ before the sign-in (2026-12-09)
+
+
+def test_update_now_needs_no_sign_in(installed, fake) -> None:
+    """The sign-in screen offers a ready update before anybody has signed in: the same file the
+    window installs when the app is closed."""
+    _signed_in(fake)
+    fake.offer(NEWER, INSTALLER, released_at=_out_since(2))
+    _check()
+    nobody = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+
+    asked = nobody.post("/api/v1/system/update/install", headers=HEADERS)
+
+    assert asked.status_code == 200, asked.text
+    assert nobody.get("/api/v1/system/update").json()["install"] is True
+
+
+def _seen(version: str | None) -> None:
+    with session_scope() as session:
+        if version is not None:
+            session.add(SettingRow(key=updates.SEEN_KEY, value=version, updated_by="test"))
+
+
+def _note() -> dict | None:
+    with session_scope() as session:
+        return updates.note_this_version(session)
+
+
+def test_the_first_start_of_an_update_is_said_once(installed) -> None:
+    ensure_schema()
+    _seen("0.0.1")
+
+    assert _note() == {"version": __version__, "from": "0.0.1"}
+    client = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+    said = client.get("/api/v1/system/update").json()
+    assert said["installed"] == {"version": __version__, "previous": "0.0.1"}
+    assert said["current"] == __version__
+
+    client.post("/api/v1/system/update/installed/seen", headers=HEADERS)
+
+    assert client.get("/api/v1/system/update").json()["installed"] is None
+    assert _note() is None, "the next start of the same version is not an update"
+
+
+def test_a_first_start_with_nothing_seen_is_not_an_update(installed) -> None:
+    ensure_schema()
+
+    assert _note() is None
+    assert _note() is None
+
+
+def test_the_update_noted_as_ready_is_this_version_so_this_is_its_first_start(installed) -> None:
+    """The update that brings the version note finds none seen: the installer it was noted as
+    ready is this version, which says the same."""
+    ensure_schema()
+    with session_scope() as session:
+        session.add(
+            SettingRow(
+                key=updates.KEY,
+                value=json.dumps({"version": __version__, "path": "x.exe", "sha256": "x"}),
+                updated_by="test",
+            )
+        )
+
+    assert _note() == {"version": __version__, "from": None}
+
+
+def test_the_copy_on_a_server_notes_nothing() -> None:
+    ensure_schema()
+    _seen("0.0.1")
+
+    assert _note() is None

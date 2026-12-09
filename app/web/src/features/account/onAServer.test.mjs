@@ -40,7 +40,23 @@ test("on a PC everything but the site's pages is there", () => {
 test("the parts left out are the ones the server refuses", () => {
   // `deps.pc_only` on the server: Account Lab's launchers, device access, the window, showing a
   // folder, and since 2026-11-19 the screen lock and a tunnel.
-  assert.deepEqual([...PC_ONLY].sort(), ["accountLab", "deviceAccess", "screenLock", "showFolder", "window"]);
+  assert.deepEqual([...PC_ONLY].sort(), [
+    "accountLab",
+    "deviceAccess",
+    "screenLock",
+    "selling",
+    "showFolder",
+    "window",
+  ]);
+});
+
+test("selling is the exe's: nothing on the site sells, and Live run is a PC's page (2026-12-09)", () => {
+  assert.equal(offeredHere("selling", true), false);
+  assert.equal(offeredHere("selling", false), true);
+  assert.equal(offeredHere("selling", false, true), true);
+  assert.equal(shownHere("/runs", true), false);
+  assert.equal(shownHere("/runs", false), true);
+  assert.equal(shownHere("/inventory", true), true);
 });
 
 test("the parts a PC leaves out are the ones its server refuses (deps.site_only, 2026-11-25)", () => {

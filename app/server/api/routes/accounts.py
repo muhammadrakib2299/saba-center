@@ -42,6 +42,7 @@ from ..deps import (
     ApprovalRequired,
     ForbiddenError,
     db_session,
+    pc_only,
     require_a_person,
     require_operator,
     require_permission,
@@ -1342,7 +1343,7 @@ def manual_sale_state(
 @router.post(
     "/{phone}/manual-sale/start",
     response_model=ManualSaleReservationOut,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def start_manual_sale(
     phone: str,
@@ -1365,7 +1366,7 @@ def start_manual_sale(
 @router.post(
     "/{phone}/manual-sale/handed-over",
     response_model=ManualSaleReservationOut,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def manual_sale_handed_over(
     phone: str,
@@ -1440,7 +1441,7 @@ def reveal_login_code(
 @router.post(
     "/{phone}/manual-sale/preview",
     response_model=ManualSalePreviewOut,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def manual_sale_preview(
     phone: str,
@@ -1464,7 +1465,7 @@ def manual_sale_preview(
     "/{phone}/manual-sale",
     response_model=ManualSaleOut,
     status_code=201,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def manual_sale(
     phone: str,

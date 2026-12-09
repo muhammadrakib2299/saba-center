@@ -1,8 +1,9 @@
 # kookeey
 
-The proxy provider every account in this stock dials through. One provider for the whole
-inventory means a provider outage is a *total* outage (**R5**), so this folder exists to make
-that dependency legible rather than folklore.
+One of the two proxy providers accounts dial through; NodeMaven is the other
+(`docs/nodemaven/`), and an exit is composed from either. When this was written kookeey was the
+only one, so a kookeey outage was a *total* outage (**R5**); this folder exists to make that
+dependency legible rather than folklore.
 
 Written 2026-08-28, from the live account — not from generic kookeey marketing pages. Every
 claim is tagged with where it came from:

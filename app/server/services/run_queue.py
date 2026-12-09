@@ -79,8 +79,17 @@ def put_on_the_queue(
     when it starts: a verification goes stale, Telegram's wait runs out. Carried, the run
     offers exactly those, holds them to the stable tier and skips the rest of the pre-flight at
     each number's turn (`selling.held_to_what_was_confirmed`)."""
+    from ..api.deps import PcOnlyError
+    from ..config import get_settings
     from ..worker import enqueue
 
+    # Selling is the installed app's (the owner, 2026-12-09: "all the things we keep in the
+    # exe"): center reads the stock and starts no run, whichever door asks -- a screen, a key, an
+    # approval.
+    if get_settings().server_mode:
+        raise PcOnlyError(
+            "Selling works on the Windows PC Saba Center is installed on, not on the server."
+        )
     payload = {
         "buyer": buyer_key,
         "phones": phones,

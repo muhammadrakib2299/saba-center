@@ -436,11 +436,25 @@ def test_a_run_started_by_hand_with_files_that_differ_is_told_to_set_them(tmp_pa
     assert "tag" not in done.stderr
 
 
+def test_a_run_started_by_hand_on_files_that_say_no_version_stops(tmp_path: Path) -> None:
+    """Both files agreeing is not enough: a run started by hand asks for no version, and the
+    first step once refused a version that broke the rule for every run (rev:release-workflow-2/3)."""
+    folder, _ = _a_checkout(tmp_path, app="0.2", window="0.2")
+
+    done = _checked(folder)
+
+    assert done.returncode == 1 and done.stdout == ""
+    assert "0.2 is not a version: write it as 1.2.3 in both files." in done.stderr
+
+
 def _deleted(tag: str) -> str:
     """What every tag that may not publish is told: a run started again builds the same commit,
     and a tag cannot be pushed under a name that is there, on GitHub or on the PC it is pushed
     from."""
-    return f"Delete it here and on GitHub (git tag -d {tag}, then git push --delete origin {tag})"
+    return (
+        "Delete it on the PC it was pushed from and on GitHub "
+        f"(git tag -d {tag}, then git push --delete origin {tag})"
+    )
 
 
 @pytest.mark.parametrize(

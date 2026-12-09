@@ -23,11 +23,15 @@ The kinds of caller:
   is here with no reason left should be deleted, not listed.
 * ``alias``    — an old address for a route that has a caller under its new one.
 * ``website``  — the sign-in server, sending a browser back to this app (**D128**).
+* ``desktop``  — a member's installed app, asking center's server copy as that member, with
+  its bound sign-in (**D259**).
 """
 
 from __future__ import annotations
 
-OWNERS: frozenset[str] = frozenset({"launcher", "portal", "program", "kept", "alias", "website"})
+OWNERS: frozenset[str] = frozenset(
+    {"launcher", "portal", "program", "kept", "alias", "website", "desktop"}
+)
 
 #: Routes declared with ``include_in_schema=False``. OpenAPI is the list the gate reads, and
 #: these are not on it, so they are written here by hand — and counted against the source.
@@ -60,6 +64,17 @@ _WINDOW = (
 
 #: (verb, path under /api/v1) → (whose it is, why no screen calls it).
 NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
+    # -- a member's own desktop, asking center (D259) ---------------------------------------
+    ("POST", "/desktop/connections"): (
+        "desktop",
+        "the installed app's `bring_connections` asks center for the Telegram and proxy "
+        "accounts its member connected there; the PC's Connects screen shows what came of it",
+    ),
+    ("POST", "/desktop/sellers/{phone}/approve-login"): (
+        "desktop",
+        "the installed app asks center's session of its member's Telegram account to approve "
+        "a QR sign-in of the PC's own, so the account is connected there with no code",
+    ),
     # -- an agent with a key (H-50, D233) ----------------------------------------------------
     ("POST", "/mcp"): (
         "program",

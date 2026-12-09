@@ -36,6 +36,7 @@ from .api.routes import (
     approvals,
     buyers,
     cleanup,
+    desktop,
     device_permissions,
     health,
     hub,
@@ -534,6 +535,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         seeded = seed_buyers(session)
         if seeded:
             log.info("startup.buyers_seeded", keys=",".join(seeded))
+        # The first start of an update is noted, for the sign-in screen to say what it brought.
+        from .services import updates
+
+        just = updates.note_this_version(session)
+        if just:
+            log.info("startup.updated", version=just["version"], previous=just.get("from"))
         # A pinned channel with no public @name can only be read by an account that already
         # follows it. The seeds have always known the names; rows auto-attached from a chat
         # scan took an empty one from the dialog and kept it. Idempotent, and it only ever
@@ -701,6 +708,8 @@ def create_app() -> FastAPI:
     app.include_router(network.router, prefix=api_prefix)
     app.include_router(approvals.router, prefix=api_prefix)
     app.include_router(hub.router, prefix=api_prefix)
+    # D259: a member's own desktop, signed in, asks for its connections (the server copy only).
+    app.include_router(desktop.router, prefix=api_prefix)
     app.include_router(ai.router, prefix=api_prefix)
     # The remote MCP server (H-50, D233): center.sabamobela.com's, for an agent with a key.
     app.include_router(mcp.router, prefix=api_prefix)
@@ -786,6 +795,13 @@ def create_app() -> FastAPI:
                 and resolved.is_file()
             ):
                 return FileResponse(resolved)
+            # A file the app does not have is not the app's page (todo item 4, 2026-12-09):
+            # `/.env`, `/.git/config` and `/sitemap.xml` answered 200 with the shell, which
+            # reads to a scanner as a file found. A dot-segment, or a last segment with a dot in
+            # it, is never one of the screens' routes (`App.tsx`): those are 404.
+            segments = [part for part in full_path.split("/") if part]
+            if any(part.startswith(".") for part in segments) or (segments and "." in segments[-1]):
+                return Response(status_code=404)
             # The shell must always be revalidated.
             #
             # It names the bundle by content hash, so a *stale* shell points at an asset a

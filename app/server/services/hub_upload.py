@@ -31,6 +31,13 @@ is reported: this computer takes a lease on its own account and completes it at 
 send, is waited for, longer each time. What the hub *refuses* parks the upload with the hub's
 own sentence, for a person to read on Imports and send again.
 
+**Always, on a desk** (D257, 2026-12-09, the owner: "the all accounts files must be save in
+server database, don't keep them locally only"). It was a Site Settings switch; that switch is
+gone, and only the environment can still stop it, for development
+(``TGSELL_SEND_IMPORTS_TO_THE_HUB=false``). And what was imported **before** -- while the switch
+was off, before D235, or when writing an upload down failed -- is caught up: every few minutes
+an import with no upload is looked at, and its accounts still here are sent (:func:`catch_up`).
+
 A session file is copied through SQLite's own backup, so one that Telethon has open is copied
 whole. Never on the server copy: center manages, the desktop works (D219).
 """
@@ -64,12 +71,11 @@ from ..infra.models import (
     ImportRun,
 )
 from ..infra.vault import Vault
-from . import app_settings, hub_sending
+from . import hub_sending
 from .hub_sending import DONE, PARKED, SENT, WAITING, Ask, Item, Parked, TryLater
 
 log = get_logger("hub_upload")
 
-SETTING = "send_imports_to_the_hub"
 #: Accounts in one part. Fixed by count alone: a session file grows while it is used, and the
 #: parts of an upload must be the same parts every time it is tried. Small, so that a part is
 #: about a minute of sending and a pass can stop between two of them.
@@ -95,13 +101,16 @@ GONE = (
 NOT_KEPT, REFUSED = "not_kept", "refused"
 
 
+#: How often the imports never sent are looked for (:func:`catch_up`), at most.
+CATCH_UP_SECONDS = 600.0
+_caught_up_at: float | None = None
+
+
 def enabled() -> bool:
-    if get_settings().server_mode:
-        return False
-    try:
-        return bool(app_settings.value(SETTING))
-    except Exception:  # an unreadable switch is off
-        return False
+    """On every desk (D257): no switch a person can leave off. The environment's
+    ``TGSELL_SEND_IMPORTS_TO_THE_HUB`` alone can stop it -- a developer's PC, a test."""
+    settings = get_settings()
+    return not settings.server_mode and bool(settings.send_imports_to_the_hub)
 
 
 def _work_dir() -> Path:
@@ -123,9 +132,12 @@ def _from_the_hub(source_path: str) -> bool:
 # ------------------------------------------------------------------ after an import
 
 
-def queue(session: Session, import_id: int) -> HubUpload | None:
+def queue(session: Session, import_id: int, *, still_here: bool = False) -> HubUpload | None:
     """The import's new accounts, written down to go to the hub. None when there is nothing to
-    send: the switch is off, the files came from the hub, or the import added no account."""
+    send: sending is off here, the files came from the hub, or the import added no account.
+
+    ``still_here`` is the catch-up's (:func:`catch_up`): an import from before, of which only
+    the accounts still in this inventory go -- never one sold since, or set aside, or deleted."""
     if not enabled():
         return None
     run = session.get(ImportRun, import_id)
@@ -150,6 +162,17 @@ def queue(session: Session, import_id: int) -> HubUpload | None:
         for phone in row.phones or []
     }
     phones = sorted(added - held - sent - waiting)
+    if still_here and phones:
+        kept = set(
+            session.scalars(
+                select(Account.phone).where(
+                    Account.phone.in_(phones),
+                    Account.availability != Availability.SOLD,
+                    Account.disposition.is_(None),
+                )
+            )
+        )
+        phones = [phone for phone in phones if phone in kept]
     if not phones:
         return None
     row = HubUpload(import_id=import_id, state=WAITING, phones=phones, batches=[])
@@ -157,6 +180,36 @@ def queue(session: Session, import_id: int) -> HubUpload | None:
     session.flush()
     log.info("hub_upload.queued", import_id=import_id, accounts=len(phones))
     return row
+
+
+def catch_up(session: Session, *, force: bool = False) -> list[int]:
+    """Every import here with no upload, written down to go now: its accounts still in this
+    inventory, never sent (D257). The ids of the imports queued.
+
+    An import from before sending was always on -- while the switch was off, before D235 -- or
+    one whose upload could not be written down when it finished, was on this desk alone. At most
+    every :data:`CATCH_UP_SECONDS` (``force`` says now): an import with nothing left to send is
+    looked at again then, which is a few small queries."""
+    global _caught_up_at
+    if not enabled():
+        return []
+    now = time.monotonic()
+    if not force and _caught_up_at is not None and now - _caught_up_at < CATCH_UP_SECONDS:
+        return []
+    _caught_up_at = now
+    queued = select(HubUpload.import_id)
+    runs = session.scalars(
+        select(ImportRun.id)
+        .where(
+            ImportRun.id.not_in(queued),
+            or_(ImportRun.imported > 0, ImportRun.orphans_resolved > 0),
+        )
+        .order_by(ImportRun.id)
+    ).all()
+    made = [int(run) for run in runs if queue(session, int(run), still_here=True) is not None]
+    if made:
+        log.info("hub_upload.caught_up", imports=len(made))
+    return made
 
 
 # ------------------------------------------------------------------ an account's files, whole

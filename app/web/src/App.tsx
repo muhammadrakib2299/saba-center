@@ -449,17 +449,22 @@ function Shell() {
           run: () => navigate(item.to),
         })),
       ),
-      {
-        // The button on Inventory only appears while something is running. This is how you
-        // reach the board the rest of the time — to read what a run did after it finished,
-        // which is exactly what §121 took away when the run list came off Inventory.
-        id: "runs",
-        label: "Live runs",
-        icon: <Icon.Sell size={14} {...ICON} />,
-        group: "Go to",
-        keywords: "selling workflows monitor console board live",
-        run: () => navigate("/runs"),
-      },
+      // The button on Inventory only appears while something is running. This is how you
+      // reach the board the rest of the time — to read what a run did after it finished,
+      // which is exactly what §121 took away when the run list came off Inventory. A PC's
+      // alone: selling is the exe's (2026-12-09).
+      ...(shownHere("/runs", onAServer)
+        ? [
+            {
+              id: "runs",
+              label: "Live runs",
+              icon: <Icon.Sell size={14} {...ICON} />,
+              group: "Go to" as const,
+              keywords: "selling workflows monitor console board live",
+              run: () => navigate("/runs"),
+            },
+          ]
+        : []),
       {
         // Not in the rail (the foot icon opens it); still one keystroke away from anywhere.
         id: "account",
@@ -551,7 +556,7 @@ function Shell() {
           ]
         : []),
     ],
-    [navigate, tour, theme, setTheme, nav, user, can, signOut, lockNow, screenLockHere],
+    [navigate, tour, theme, setTheme, nav, user, can, signOut, lockNow, screenLockHere, onAServer],
   );
 
   // The search is an icon on every page (Ctrl K opens it from anywhere); the trail is the
@@ -650,7 +655,10 @@ function Shell() {
               {/* The board behind Inventory's *Live runs* button. Not in the rail: it is empty
                   most of the time, and an eleventh permanent item costs every other page a
                   little. Reachable from the button, from the palette, and by URL. */}
-              <Route path="/runs" element={<RunsPage />} />
+              <Route
+                path="/runs"
+                element={shownHere("/runs", onAServer) ? <RunsPage /> : <Navigate to="/inventory" replace />}
+              />
               <Route path="/sell" element={<Navigate to="/inventory" replace />} />
               <Route path="/prices" element={<PricesPage />} />
               <Route path="/sales" element={<SalesPage />} />

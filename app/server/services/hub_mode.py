@@ -262,17 +262,39 @@ def _clear_folder(lease: HubLease) -> None:
         lease.folder = None
 
 
+def _running(session: Session, kind: str) -> bool:
+    """Is a task of ``kind`` running now? (H-INTAKE-10: two renewals at once, from two tasks,
+    would each mark lost what the other's turn had just completed.)"""
+    return (
+        session.scalar(
+            select(func.count())
+            .select_from(Task)
+            .where(Task.kind == kind, Task.state == TaskState.LEASED)
+        )
+        or 0
+    ) > 0
+
+
 def _renew(session: Session, token: str) -> dict[str, int]:
     live = list(session.scalars(select(HubLease).where(HubLease.state == "live")))
     if not live:
         return {"renewed": 0, "lost": 0}
     answer = hub.renew(token, [lease.lease_id for lease in live])
     renewed = {each["lease_id"]: each for each in answer.get("renewed") or []}
-    lost = 0
+    gone: list[str] = []
     for lease in live:
         if lease.lease_id in renewed:
             lease.expires_at = _when(renewed[lease.lease_id].get("expires_at"))
         else:
+            gone.append(lease.lease_id)
+    lost = 0
+    if gone:
+        # Read again, past what this turn began with: a lease the hub no longer renews because
+        # it was completed or given back a moment ago is not lost (H-INTAKE-10).
+        session.commit()
+        for lease in session.scalars(
+            select(HubLease).where(HubLease.lease_id.in_(gone), HubLease.state == "live")
+        ):
             _lost(session, lease, "it ran out or was revoked")
             lost += 1
     return {"renewed": len(renewed), "lost": lost}
@@ -634,6 +656,29 @@ def _report(session: Session, token: str) -> int:
     return reported
 
 
+def renew_once(session: Session) -> dict[str, Any]:
+    """The leases renewed and nothing else (H-INTAKE-10): `hub_sync` waits in the housekeeping
+    lane, one at a time, behind sweeps and a backup's drain, and a lease lasts ten minutes."""
+    if not enabled():
+        return {"skipped": "off"}
+    if _running(session, "hub_sync"):
+        return {"skipped": "the hub's turn is renewing them now"}
+    token = _token(session)
+    if token is None:
+        return {"skipped": "nobody here is signed in with this computer's key"}
+    # A refreshed sign-in is kept first, as in `sync_once`.
+    session.commit()
+    try:
+        report = _renew(session, token)
+    except hub.HubUnreachable as exc:
+        return {"unreachable": str(exc)[:200]}
+    except hub.HubRefused as refused:
+        log.warning("hub_mode.renew_refused", status=refused.status, code=refused.code)
+        return {"refused": f"{refused.status} {refused.code}"}
+    session.commit()
+    return report
+
+
 def sync_once(session: Session) -> dict[str, Any]:
     """One turn. What came of it, for the task's result; ``{"skipped": why}`` when nothing ran."""
     from . import hub_offers, hub_upload
@@ -734,7 +779,9 @@ def _work(session: Session, token: str) -> dict[str, Any]:
             entity_id="this",
             after={"key_id": delivery_key.key_id()},
         )
-    report.update(_renew(session, token))
+    # Its own task renews them too, every two minutes (H-INTAKE-10); not both at once.
+    if not _running(session, "hub_lease_renew"):
+        report.update(_renew(session, token))
     report["taken"] = _take(session, token)
     session.flush()
     report["fetched"] = _fetch(session, token)

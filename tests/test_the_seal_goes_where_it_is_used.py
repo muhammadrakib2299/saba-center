@@ -45,7 +45,11 @@ def test_the_server_image_carries_the_seal_and_nothing_else_of_the_hub() -> None
         if line.startswith("COPY ") and "app/hub" in line
     ]
 
-    assert copied == [["app/hub/__init__.py", "app/hub/sealing.py", "./app/hub/"]]
+    assert copied == [
+        ["app/hub/__init__.py", "app/hub/sealing.py", "./app/hub/"],
+        # D259: the hub's token check, for center's door to a member's desktop.
+        ["app/hub/auth", "./app/hub/auth"],
+    ]
 
 
 def test_the_desktop_bundle_names_the_seal_in_both_builds() -> None:
@@ -54,6 +58,9 @@ def test_the_desktop_bundle_names_the_seal_in_both_builds() -> None:
 
     assert re.search(r'"--hidden-import",\s+"app\.hub\.sealing"', script)
     assert "--hidden-import app.hub.sealing" in workflow
+    # D259: and the token check `app.server.main` imports.
+    assert re.search(r'"--collect-submodules",\s+"app\.hub\.auth"', script)
+    assert "--collect-submodules app.hub.auth" in workflow
 
 
 def test_the_seal_needs_only_what_both_programs_have() -> None:
@@ -78,4 +85,30 @@ def test_nothing_else_of_the_hub_is_used_by_the_app() -> None:
         if from_the_hub:
             reached[path.relative_to(ROOT).as_posix()] = from_the_hub
 
-    assert reached == {"app/server/services/hub_sending.py": {SEAL}}, reached
+    auth = {
+        "app.hub.auth.dpop",
+        "app.hub.auth.errors",
+        "app.hub.auth.keys",
+        "app.hub.auth.tokens",
+    }
+    assert reached == {
+        "app/server/services/hub_sending.py": {SEAL},
+        # D259: center's door to a member's desktop checks its token as the hub does, and seals
+        # the member's proxy credentials with the hub's seal.
+        "app/server/api/desktop_member.py": auth,
+        "app/server/services/shared_connections.py": {SEAL},
+    }, reached
+
+
+def test_the_token_check_needs_only_what_both_programs_have() -> None:
+    """`app/hub/auth` is copied whole (D259): it may reach nothing else of the hub."""
+    outside: set[str] = set()
+    for path in (ROOT / "app" / "hub" / "auth").glob("*.py"):
+        for name in _imports(path):
+            top = name.split(".")[0]
+            if name.startswith("app.hub.auth") or top in sys.stdlib_module_names:
+                continue
+            if name == "__future__":
+                continue
+            outside.add(top)
+    assert outside <= {"cryptography", "jwt", "httpx", "structlog"}, outside

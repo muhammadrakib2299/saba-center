@@ -107,6 +107,12 @@ def test_create_user_specified_buyers(db_session):
     assert b_elite.key == "elitetg"
     assert b_elite.requires_sign_out is True
     assert b_elite.live_runs_enabled is False
+    # The BOT - STAR protocol as the seed has it: the code it asks for is read and sent, and
+    # the button its payment waits for is pressed (2026-12-09).
+    assert any(step["step"] == "read_otp" for step in b_elite.dialogue)
+    assert b_elite.expects_otp is True
+    assert b_elite.commands["confirm_button"] == "You will get"
+    assert b_elite.commands["close_code_prompt"] == "/cancel"
 
     # Test adding @SuperReceiverBot with botstar template
     b_super = buyers_service.create_buyer(

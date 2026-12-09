@@ -1,8 +1,11 @@
 # API
 
-REST over `http://127.0.0.1:8765/api/v1`, with a server-sent event stream (`GET /events`, §7)
-the screens refetch on; they poll only as the fallback. Local-first, shaped as if it
-were remote, so exposing it later is a deployment change rather than a rewrite.
+REST over `/api/v1`, with a server-sent event stream (`GET /events`, §7) the screens refetch
+on; they poll only as the fallback. It is served in two places from the same code: on each
+team member's PC at `http://127.0.0.1:8765/api/v1` (the desktop app), and on the server at
+`https://center.sabamobela.com/api/v1` (D219), where the Windows-only parts and, since D260,
+selling are refused (`server.pc_only`) and the site's own parts (API keys, the hub's pages) live.
+The reference for either is its own `/api/docs`.
 
 ---
 

@@ -3,11 +3,11 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D102. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D260 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
-operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
-`e1f6a9c3b7d2` (2026-11-09); the test count is in `README.md`.
+operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 92 migrations, schema head
+`c9e4a7b2d5f1` (2026-12-09); the test count is in `README.md`.
 
 ---
 
@@ -6484,7 +6484,8 @@ hub (the one after).*
   night sends nothing to review. A desk that works from the hub passes its own imports by: it
   never fetches them back.
 - **The switch:** *Send imports to the hub* (Site Settings, a desktop only), **on** -- the
-  owner said *must*. Off, an import stays on the desk alone.
+  owner said *must*. Off, an import stays on the desk alone. *(Gone since **D257**: no switch,
+  and what was imported before is caught up.)*
 - **Limits, said plainly.** The intake key is taken from the hub over TLS and not checked
   against a key built into the desktop, as the clients' program checks it. Stock imported
   before this is not sent. What the desk changes later -- a cloud password, an exit -- is not
@@ -7099,7 +7100,8 @@ hub (the one after).*
     while another copy stays installed (below), where it is kept as when nothing is asked. An
     installer run with the flag passes it in place of `--updated` to the uninstaller of the copy
     it replaces (electron-builder's `installUtil.nsh`), so that install starts on no data, as
-    electron-builder means it to. Stating that only an uninstall with somebody at it can delete
+    electron-builder means it to, when that copy is from 0.2.2 on (an older uninstaller, which
+    electron-builder runs with `/S`, does not read the flag). Stating that only an uninstall with somebody at it can delete
     the data was the other way, and was not taken: the flag's meaning is electron-builder's, and
     a script has no other.
   - **Not while another copy stays installed** (install review, second pass). A copy for all
@@ -7235,7 +7237,6 @@ hub (the one after).*
     no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's
     tests are one list, `DESKTOP_TESTS`, which the script and the workflow run after `npm ci`; a
     `desktop/*.test.cjs` not on it fails the suite.
-    run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
   - **And the packed app is started once it is wrapped, on both paths** (install review, second
     pass; startup A4's third part). The bundle's start does not reach what electron-builder
     adds: the program with its fuses flipped (D240, `OnlyLoadAppFromAsar` and
@@ -7648,8 +7649,9 @@ hub (the one after).*
     is, a set opens with the new recovery key, or with the password of its day, as before.
   - *What it cannot reach is named, and nothing else is claimed.* A folder that is not there (a
     second disk, unplugged) or a file it could not read or write is listed in the answer
-    (`backups_left`) and left as it was; the dialog says to make a new key again once the folder
-    is back. A file is never rewritten that is not a key file.
+    (`backups_left`) and left as it was; the dialog says to make a new key again once a folder
+    is back, and of a key file (`key-*.json`) that it could not be read or written, with what to
+    check (rev:copy-rewrap-2). A file is never rewritten that is not a key file.
   - *The database file is rebuilt* (`VACUUM`, then a checkpoint that empties the write-ahead
     log). `secure_delete` during the write was the suggestion and was measured against this:
     it clears what the new key's own write frees, not the older versions of the row that every
@@ -8223,3 +8225,144 @@ Then nothing to shows".*
   will not answer is a miss like any other (the 404, never the error page), and no log line
   writes the key: `address_for_the_log` takes it out by its shape anywhere in an address, in
   uvicorn's line, the refused-request warning and the API's error lines alike.
+
+### D256 — BOT - STAR is sent the login code it asks for
+
+*2026-12-09. The owner: "in exe we need work on selling automatically for botstart buyer, our
+system can't sell automatically to botstart … deeply explores and analysis about the botstart".*
+
+- **What it was.** BOT - STAR's dialogue (`a7f3c81e40d2`, 2026-09-01) sent the number and waited
+  for the receipt, with no `read_otp`: the first reading of the record took *"Account +… received!"*
+  as the usual answer to a number and *"Enter the code sent to the number"* as a rare other path.
+  So a run sent the number, the bot asked for the code, the code never went, the receipt never
+  came, and no run ever sold to this buyer. The operator sold to it by hand, `/start` → number →
+  code, about 400 times.
+- **What the record really says.** The bot edits its code request into the result once the code
+  is in, and a stored message keeps only its last words, so every receipt sits before the code
+  that produced it. From 3,273 messages of the operator's account (2026-08-27 → 12-09): 143 ×
+  *number, receipt, code*, 51 × *number, rejected, code*, never once *number, code request,
+  code*; the 45 requests still standing were abandoned with `/cancel` (`BUYERS.md` §4b).
+- **What it is.** `/start` → the prompt → the number → wait for the code request → `read_otp` →
+  wait for the receipt (heard as an edit) → `sign_out_required`. Settlement signs out and presses
+  *You will get …$* as before. An offer whose code request got no receipt — the code never came,
+  a stop kept it back, the code was refused — sends the buyer's `commands.close_code_prompt`
+  (`/cancel`), because an open prompt outlives `/start` and reads the next number as a wrong code
+  (*"Error, the sent code is incorrect"*). The key is buyer data (**D17**): no other buyer has it.
+- **The window.** `verification_seconds` 12h → 25h: confirmations come at about 1h, 6–8h or 24h,
+  and 14% were past 12h — a day of false *overdue* notices each.
+- **Existing installations** get all of it from migration `c9e4a7b2d5f1`, only where the row still
+  holds what the seed wrote (dialogue and window checked apart). `live_runs_enabled` is left as it
+  is: on a PC where it is off, the operator turns it on on the Buyers page.
+
+### D257 — Every import reaches the hub; earlier imports are caught up
+
+*2026-12-09.* The owner: *"when user import the accounts files, the all accounts files must be
+save in server database, don't keep them locally only"*.
+
+- **What was there (D235).** After an import, its new accounts were written down as an upload
+  and the hub turn sent them, sealed, as this computer's. It was a Site Settings switch, on by
+  default. A desk that turned it off, and every import from before D235, kept its accounts on
+  the desk for good; an import whose upload could not be written down when it ended was lost
+  the same way (the failure was logged, nothing tried again).
+- **No switch.** `hub_upload.enabled()` is *not on a server* and the environment's
+  `TGSELL_SEND_IMPORTS_TO_THE_HUB` (a developer's PC, a test) -- nothing a person sets. The
+  definition left `app_settings`; a row kept from it is never read. Site Settings shows only
+  *Work from the hub*.
+- **Caught up.** `hub_upload.catch_up`: every import with no upload (and something imported or
+  resolved) is queued through the same `queue`, with `still_here`: only accounts still in the
+  inventory -- never sold, never set aside -- and, as always, never one sent, waiting, or held
+  under a lease, never an import of the hub's own files. Asked from the scheduler's minute
+  (`jobs._has_a_turn`, in a savepoint of its own), at most every 10 minutes, so the hub turn is
+  queued as soon as there is something to send.
+- **Unchanged:** the sending itself -- sealed on the desk, sent while the vault is open and
+  somebody is signed in (a password sign-in is bound as the browser's is), tried again while
+  the hub is out of reach, parked with the hub's sentence when it refuses.
+- **Limits.** An account whose import row was deleted (`accounts.import_id` set null) has no
+  import to catch up by and is not sent. A desk nobody signs in on sends nothing until somebody
+  does.
+
+### D258 — Update before the sign-in; one sign-in screen with both ways in
+
+*2026-12-09.* The owner: *"if our exe update with new versions then when user open the exe there
+before login page show the app update UI page"*, and *"after install user need login, there need
+to show login with and also email and password"*.
+
+- **Update before the sign-in.** A downloaded, checked update (D247) is offered on the gate,
+  before the sign-in faces: *Update Saba Center* -- *Update now* or *Not now, sign in*.
+  `POST /system/update/install` no longer needs a sign-in (this machine only, as the rest of
+  `/system/update`): it installs only the version the website named, by its SHA-256, which
+  closing the app installs anyway. The window reads `/system/update` every 5 s (was 30 s) and
+  hashes the installer again only when its path, size, time or expected hash changes
+  (`desktop/update.cjs` `rememberingVerifier`).
+- **Checking still needs a sign-in.** The website's `/center/update` answers a signed session
+  only, so a PC nobody has signed in on learns of a new version after the next sign-in (and
+  the 6-hourly check). A public *newest version* answer would need a website change.
+- **What changed, said once.** Each start notes its version (`update.version_seen`); the first
+  start of a newer one keeps `update.just_installed` `{version, from}`, returned by
+  `GET /system/update` as `installed`, until `POST /system/update/installed/seen`. The gate
+  shows *Saba Center is up to date* with the notes the app carries for its own version
+  (`app/web/src/features/account/whatsNew.ts`; a test holds that the version being built has
+  notes).
+- **One sign-in screen.** Where the browser sign-in can work (a vault exists, D210), *Sign in
+  with Saba MoBeLa* is the screen's first button and the email and password form is under it,
+  no longer behind a link. The first sign-in on a PC is the password's, and says the browser's
+  button comes after it.
+
+### D259 — A member's Telegram and proxy accounts on center come to their PC
+
+*2026-12-09.* The owner: on `center.sabamobela.com/profile` a member has connected their
+Telegram accounts and proxy account, and after installing the exe *"currently user need again
+telegram and proxy account connectaions, why ??"* -- *"Each member they connected their own
+telegram and accounts and proxy, some times proxy accounts can be same"*. Asked how a Telegram
+account should come over, the owner chose **center approves the PC's own sign-in** over copying
+center's session.
+
+- **Whose.** Read from center's own record (`audit_events`, never pruned): a member's usernames
+  (`users.website_account_id`), every `seller.connected` / `proxy_provider.connected` by one of
+  them since that account or provider was last disconnected or deleted. A proxy account two
+  members connected is both members'. No new table: every connection made before this is
+  covered as it stands.
+- **Center's door** (`api/desktop_member.py`, the server copy only): the exe's access token is
+  bound to its installation key (D210) and issued for `saba-center/tg_sell` as well as the hub,
+  so center checks it as the hub does -- the website's Ed25519 keys (its JWKS), issuer,
+  audience, expiry, `knd` *team*, and a fresh DPoP proof of the bound key for this method and
+  address, used once. The member is the active user with that `website_account_id`; one center
+  has never seen is told to sign in there once. No website change.
+- **`POST /desktop/connections`**: the member's Telegram accounts, and each proxy account's
+  credentials sealed to the PC's delivery key (X25519, the hub's seal, D228): readable on that
+  PC alone. **`POST /desktop/sellers/{phone}/approve-login`**: center's session of the member's
+  own account approves the PC's QR sign-in (`auth.acceptLoginToken`, as a phone's *Link
+  Desktop Device*). Never another member's account (404). Both are written in center's log.
+- **Never a copied session.** Two places on one Telegram session is what Telegram ends for both
+  (`AUTH_KEY_DUPLICATED`). The PC gets a session of its own; Telegram shows a new login. A
+  cloud password is asked once, on the PC (Connects and the setup's Telegram step).
+- **The PC** (`bring_connections`, every 10 minutes and at the first tick after the sign-in,
+  the seller lane): connects each missing proxy account with the existing connect (which tests
+  the gateway), signs each missing Telegram account in through the approval and queues its
+  first sync. An account that could not be brought is tried again after an hour: each try is
+  a sign-in Telegram sees.
+- **Needs center deployed** with this version; until then the PC's call is refused and the
+  setup asks to connect by hand, as before.
+- **Also found (the owner's "data don't sync properly").** The installed 0.2.3 ended a new
+  account's history read at Telegram's first short wait (25 s on this PC: one buyer of four
+  read). Fixed on 2026-11-29 after 0.2.3 was tagged (`11f5e43e`, the read waits it out and
+  carries on); it ships with the next release.
+
+### D260 — Selling is the exe's; center's Inventory reads (2026-12-09)
+
+The owner: a member "can't selling account or start automatically selling in web ... all the
+things we keep in the exe", and the exe takes the updated Inventory "but keep the paginations
+in top right of the table".
+
+- **On center.sabamobela.com** Inventory reads the stock, its states and its filters; nothing
+  on it sells. No *Sell* on the selection bar, no *Sell by hand* on a row or in the drawer, no
+  run console, no queued-run strip, no *Selling #n* button. *Live run* (`/runs`) is a PC's page
+  (`PC_ONLY_PAGES`): out of the palette, its address goes to Inventory, the dashboard tile no
+  longer opens it. `offeredHere("selling", …)` is the one switch the screens ask.
+- **The server refuses it too** (`deps.pc_only("Selling")`, 409 `server.pc_only`): starting,
+  previewing and recovering runs, settling an offer, and the four hand-sale routes that preview,
+  start, hand over and record. `run_queue.put_on_the_queue` refuses on a server as well, so a
+  key or an approval cannot queue a run there either. Stopping a run, cancelling a hand-sale and
+  the Sales book (verify, refuse, adjust) still answer: they end or record, they do not sell.
+- **In the exe nothing changes** except the page controls: *Rows* and the page stepper sit on
+  the table's toolbar, at the top right; center keeps them in the footer.

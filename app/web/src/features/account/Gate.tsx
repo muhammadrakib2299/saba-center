@@ -97,6 +97,7 @@ import {
   type SigninNotice,
 } from "./gateFace";
 import { thisPlace } from "./onAServer";
+import { whatsNew } from "./whatsNew";
 import { RecoveryKeyBox } from "./RecoveryKeyBox";
 import {
   ASKED_KEY_REPLACED,
@@ -199,6 +200,18 @@ export function Gate({ children }: { children: ReactNode }) {
   const [vaultStep, setVaultStep] = useState<"on" | "left" | "ended" | null>(null);
   const queryClient = useQueryClient();
   const state = session.data;
+  // A newer Saba Center ready to install, and the first start of one (2026-12-09). Asked of this
+  // PC's own server only: the copy on a server never updates itself.
+  const update = useQuery({
+    queryKey: ["update"],
+    queryFn: api.updateState,
+    enabled: state !== undefined && state.on_a_server !== true,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+  // *Not now* on the update, and *Continue* on what it brought: for this window's life.
+  const [updateLater, setUpdateLater] = useState(false);
+  const [whatsNewDone, setWhatsNewDone] = useState(false);
 
   // Nobody is signed in, so nothing on screen belongs to the page in the address bar. A
   // sign-out from `/inventory?availability=sellable` left that address standing over a
@@ -315,14 +328,28 @@ export function Gate({ children }: { children: ReactNode }) {
   }
 
   const face = gateFace(state, keyAsked);
-  if (face === "browser" && !formChosen) {
+  // Before anybody signs in on this PC: a ready update is offered first, and the first start of
+  // one says what it brought (2026-12-09). Never over a step already begun -- the vault, a code.
+  const signedOutFace = face === "browser" || face === "signin" || face === "welcome-back";
+  const installedNote = update.data?.installed ?? null;
+  if (signedOutFace && installedNote && !whatsNewDone) {
     return (
-      <BrowserSignInScreen
-        onSignedIn={(result) => finishSignIn(queryClient, result, setRecoveryKey)}
-        onUseForm={(notice) => {
-          setBrowserNotice(notice);
-          setFormChosen(true);
+      <WhatsNewScreen
+        version={installedNote.version}
+        previous={installedNote.previous ?? null}
+        onDone={() => {
+          setWhatsNewDone(true);
+          void update.refetch();
         }}
+      />
+    );
+  }
+  if (signedOutFace && update.data?.ready && update.data.version && (!updateLater || update.data.install)) {
+    return (
+      <UpdateScreen
+        version={update.data.version}
+        current={update.data.current ?? null}
+        onLater={() => setUpdateLater(true)}
       />
     );
   }
@@ -347,6 +374,17 @@ export function Gate({ children }: { children: ReactNode }) {
           onIdentity={setIdentity}
           onCreated={setRecoveryKey}
           handoffOffered={state.handoff_offered === true}
+          browser={
+            face === "browser" && !formChosen
+              ? {
+                  onSignedIn: (result) => finishSignIn(queryClient, result, setRecoveryKey),
+                  onUnavailable: (notice) => {
+                    setBrowserNotice(notice);
+                    setFormChosen(true);
+                  },
+                }
+              : null
+          }
           initialised={state.initialised}
           place={thisPlace(state.on_a_server)}
           keepOffered={state.on_a_server !== true}
@@ -478,6 +516,7 @@ function SignInScreen({
   onIdentity,
   onCreated,
   handoffOffered = false,
+  browser = null,
   initialised,
   place,
   keepOffered,
@@ -488,6 +527,12 @@ function SignInScreen({
   onIdentity: (value: string) => void;
   onCreated: (made: ShownKey) => void;
   handoffOffered?: boolean;
+  /** *Sign in with Saba MoBeLa* through the browser (D210), drawn above the form on a PC that
+   *  can do it; null where it cannot (a first sign-in, which makes the vault, is the password's). */
+  browser?: {
+    onSignedIn: (session: Session) => void;
+    onUnavailable: (notice: SigninNotice | null) => void;
+  } | null;
   /** This installation has a vault: the first sign-in here has happened. */
   initialised: boolean;
   /** *This PC*, or *this site* on the copy on a server. */
@@ -517,6 +562,10 @@ function SignInScreen({
   // code in red cells, and anything another code cannot change above neutral ones.
   const [codeProblem, setCodeProblem] = useState<(CodeRefusal & { text: string }) | null>(null);
   const remember = keepOffered && keep;
+  const viaBrowser = useBrowserSignIn({
+    onSignedIn: (result) => browser?.onSignedIn(result),
+    onUseForm: (notice) => browser?.onUnavailable(notice),
+  });
 
   /** A sign-in that got somewhere: in, or to the vault's step. */
   const finish = (result: Session) => {
@@ -596,6 +645,10 @@ function SignInScreen({
   const above = codeProblem?.kind === "final" || codeProblem?.kind === "new-code" ? codeProblem : null;
   const under = codeProblem && !above ? codeProblem.text : null;
 
+  if (browser && (viaBrowser.phase === "waiting" || viaBrowser.phase === "claiming")) {
+    return <BrowserWaitingScreen phase={viaBrowser.phase} onCancel={viaBrowser.cancel} />;
+  }
+
   if (stage === "code") {
     return (
       <JourneyFrame
@@ -670,7 +723,7 @@ function SignInScreen({
       view="account"
       title="Sign in"
       lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip={signinHelp(initialised)} />}
+      actions={<JourneyHelp tip={browser ? BROWSER_HELP : signinHelp(initialised)} />}
       footer={<AccessFooter />}
     >
       {notice ? (
@@ -703,6 +756,31 @@ function SignInScreen({
           </div>
         </div>
       ) : null}
+      {browser ? (
+        // Both ways in on one screen (2026-12-09): the browser first, where a password manager
+        // and passkeys are; the form under it, for the offline day and a browser that will not.
+        <div className="mb-5 space-y-4">
+          <GateError error={viaBrowser.error} />
+          <Button
+            variant="primary"
+            size="xl"
+            bar
+            loading={viaBrowser.phase === "starting"}
+            onClick={() => {
+              setError(null);
+              void viaBrowser.begin(keep);
+            }}
+          >
+            Sign in with Saba MoBeLa
+            <Icon.ArrowRight size={16} {...ICON} />
+          </Button>
+          <div className="flex items-center gap-3 text-sm text-muted">
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+            or use your email and password
+            <span className="h-px flex-1 bg-line" aria-hidden="true" />
+          </div>
+        </div>
+      ) : null}
       <form
         // The app's own sentences are the only ones (SI10): the browser's bubble for an email
         // field came first, in the system's language, and the app's never showed.
@@ -728,10 +806,10 @@ function SignInScreen({
         <Field label="Email address">
           <input
             ref={emailField}
-            // Where the first button is the hand-off, the form does not take the keyboard
-            // from it; where the form is all there is — every PC — it does. A form a kept
+            // Where the first button is the hand-off or the browser, the form does not take the
+            // keyboard from it; where the form is all there is, it does. A form a kept
             // sign-in fell back to has the address already, so the password takes it.
-            autoFocus={!handoffOffered && !initialEmail}
+            autoFocus={!handoffOffered && !browser && !initialEmail}
             type="email"
             autoComplete="username"
             placeholder="you@example.com"
@@ -746,7 +824,7 @@ function SignInScreen({
         </Field>
         <Field label="Password">
           <SecretInput
-            autoFocus={!handoffOffered && !!initialEmail}
+            autoFocus={!handoffOffered && !browser && !!initialEmail}
             capsHint
             autoComplete="current-password"
             className={FIELD}
@@ -805,8 +883,9 @@ function SignInScreen({
         ) : null}
         <GateError error={error ?? (missingNow?.tone === "bad" ? missingNow.text : null)} />
         <Button
-          // One primary button to a screen: where the hand-off is offered it is that one.
-          variant={handoffOffered ? "secondary" : "primary"}
+          // One primary button to a screen: where the hand-off or the browser is offered it is
+          // that one.
+          variant={handoffOffered || browser ? "secondary" : "primary"}
           size="xl"
           bar
           className="mt-2"
@@ -816,6 +895,14 @@ function SignInScreen({
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
+        {keepOffered && !initialised ? (
+          // A first sign-in on a PC is the password's: it makes the vault (D210). Said, so the
+          // browser's button, missing here, is not a mystery the next time.
+          <p className="text-center text-sm leading-relaxed text-muted">
+            The first sign-in on this PC uses your password. After it, you can also sign in with
+            Saba MoBeLa in your browser.
+          </p>
+        ) : null}
       </form>
     </JourneyFrame>
   );
@@ -829,22 +916,29 @@ function SignInScreen({
  * waiting panel asks this app's server until the browser is done, then takes the sign-in.
  * The form is one click away at every point (`onUseForm`).
  */
-function BrowserSignInScreen({
+type BrowserPhase = "idle" | "starting" | "waiting" | "claiming";
+
+/**
+ * The browser's way in, as a hook (2026-12-09): the sign-in screen draws its button above the
+ * form, so both ways are on one screen (the owner: "after install user need login, there need to
+ * show login with and also email and password"). `onUseForm` is a browser that cannot do it here
+ * -- revoked, or the server says it is unavailable -- and hides the button with the reason.
+ */
+function useBrowserSignIn({
   onSignedIn,
   onUseForm,
 }: {
   onSignedIn: (session: Session) => void;
   onUseForm: (notice: SigninNotice | null) => void;
 }) {
-  const [keep, setKeep] = useState(keptChoice);
-  const [phase, setPhase] = useState<"idle" | "starting" | "waiting" | "claiming">("idle");
+  const [phase, setPhase] = useState<BrowserPhase>("idle");
   const [error, setError] = useState<string | null>(null);
   const stop = useRef<AbortController | null>(null);
 
   // Leaving the screen stops everything, and signs out what a late claim made.
   useEffect(() => () => stop.current?.abort(), []);
 
-  const begin = async () => {
+  const begin = async (keep: boolean) => {
     if (phase !== "idle") return;
     setPhase("starting");
     setError(null);
@@ -886,7 +980,7 @@ function BrowserSignInScreen({
     }
     const problem = problemOf(run.error);
     if (run.stage === "start" && problem?.code === "auth.browser_sign_in_unavailable") {
-      // The server cannot do it here: say why, in words, and show the form.
+      // The server cannot do it here: say why, in words, and leave the form.
       onUseForm({
         text: deviceSignInMessage((run.error as ApiError).problem.errors?.[0]?.reason ?? null),
         tone: "info",
@@ -904,6 +998,17 @@ function BrowserSignInScreen({
     setError(null);
   };
 
+  return { phase, error, begin, cancel, clearError: () => setError(null) };
+}
+
+/** While the browser is out: waiting for it, then the one request that takes the sign-in. */
+function BrowserWaitingScreen({
+  phase,
+  onCancel,
+}: {
+  phase: "waiting" | "claiming";
+  onCancel: () => void;
+}) {
   if (phase === "claiming") {
     // One request is left, and it is not cancelled half-way: Cancel would leave a session.
     return (
@@ -912,64 +1017,135 @@ function BrowserSignInScreen({
       </JourneyFrame>
     );
   }
-
-  if (phase === "waiting") {
-    return (
-      <JourneyFrame
-        step="signin"
-        view="account"
-        title="Waiting for your browser…"
-        lead="Finish signing in on sabamobela.com, then come back here."
-        footer={<AccessFooter />}
-      >
-        <div role="status" className="space-y-4">
-          <Button variant="secondary" size="xl" bar onClick={cancel}>
-            Cancel
-          </Button>
-          <div className="text-center">
-            <Button
-              variant="link"
-              size="sm"
-              onClick={() => {
-                cancel();
-                onUseForm(null);
-              }}
-            >
-              Use a password instead
-            </Button>
-          </div>
-        </div>
-      </JourneyFrame>
-    );
-  }
-
   return (
     <JourneyFrame
       step="signin"
       view="account"
-      title="Sign in"
-      lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip={BROWSER_HELP} />}
+      title="Waiting for your browser…"
+      lead="Finish signing in on sabamobela.com, then come back here."
+      footer={<AccessFooter />}
+    >
+      <div role="status" className="space-y-4">
+        <Button variant="secondary" size="xl" bar onClick={onCancel}>
+          Cancel
+        </Button>
+        <div className="text-center">
+          <Button variant="link" size="sm" onClick={onCancel}>
+            Use a password instead
+          </Button>
+        </div>
+      </div>
+    </JourneyFrame>
+  );
+}
+
+/* ================================================= an update, before the sign-in */
+
+/**
+ * A newer Saba Center is downloaded and checked, and nobody has signed in yet (2026-12-09, the
+ * owner: "before login page show the app update UI page and workflows"). *Update now* asks the
+ * window to install it: the app closes, installs and opens again on the new version, whose first
+ * start says what changed (`WhatsNewScreen`). *Not now* goes on to the sign-in; the update stays
+ * ready, and is installed the next time the app is closed anyway (D247).
+ */
+function UpdateScreen({
+  version,
+  current,
+  onLater,
+}: {
+  version: string;
+  current: string | null;
+  onLater: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const install = useMutation({
+    mutationFn: api.installUpdate,
+    onSuccess: (next) => queryClient.setQueryData(["update"], next),
+  });
+  const installing = install.isSuccess;
+
+  if (installing) {
+    return (
+      <JourneyFrame
+        step="signin"
+        view="update"
+        title={`Updating to ${version}…`}
+        lead="Saba Center closes, installs the new version and opens again by itself. This takes about a minute."
+        footer={<AccessFooter />}
+      >
+        <div role="status" className="space-y-3 text-sm text-muted">
+          <p>Your accounts, settings and sign-in are kept.</p>
+        </div>
+      </JourneyFrame>
+    );
+  }
+  return (
+    <JourneyFrame
+      step="signin"
+      view="update"
+      title="Update Saba Center"
+      lead={
+        current
+          ? `Version ${version} is ready to install. You have ${current}.`
+          : `Version ${version} is ready to install.`
+      }
       footer={<AccessFooter />}
     >
       <div className="space-y-4">
-        <GateError error={error} />
-        <Button variant="primary" size="xl" bar onClick={() => void begin()} loading={phase === "starting"}>
-          Sign in with Saba MoBeLa
+        <Callout tone="neutral" compact icon={<Icon.Shield size={13} {...ICON} />}>
+          Downloaded from sabamobela.com and checked. Installing takes about a minute; your data is
+          kept, and the app opens again by itself.
+        </Callout>
+        <GateError error={install.isError ? (problemOf(install.error)?.detail ?? "That did not work.") : null} />
+        <Button variant="primary" size="xl" bar loading={install.isPending} onClick={() => install.mutate()}>
+          Update now
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
-        <Checkbox
-          checked={keep}
-          onChange={setKeep}
-          label="Keep me signed in"
-          // The browser face appears only on a PC that has a vault (D210).
-          description={keepNote(true)}
-        />
         <div className="text-center">
-          <Button variant="link" size="sm" onClick={() => onUseForm(null)}>
-            Sign in with a password instead
+          <Button variant="link" size="sm" onClick={onLater}>
+            Not now, sign in
           </Button>
         </div>
+      </div>
+    </JourneyFrame>
+  );
+}
+
+/** The first start of an update, before the sign-in: what it brought, said once. */
+function WhatsNewScreen({
+  version,
+  previous,
+  onDone,
+}: {
+  version: string;
+  previous: string | null;
+  onDone: () => void;
+}) {
+  const said = whatsNew(version, previous);
+  const seen = useMutation({ mutationFn: api.updateInstalledSeen, onSettled: onDone });
+  return (
+    <JourneyFrame
+      step="signin"
+      view="whats-new"
+      title="Saba Center is up to date"
+      lead={said.title}
+      footer={<AccessFooter />}
+    >
+      <div className="space-y-5">
+        {said.items.length ? (
+          <ul className="space-y-2.5 text-sm leading-relaxed text-ink">
+            {said.items.map((item) => (
+              <li key={item} className="flex gap-2.5">
+                <Icon.Check size={14} {...ICON} className="mt-[3px] shrink-0 text-good" />
+                <span>{item}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <Button variant="primary" size="xl" bar loading={seen.isPending} onClick={() => seen.mutate()}>
+          Continue to sign in
+          <Icon.ArrowRight size={16} {...ICON} />
+        </Button>
       </div>
     </JourneyFrame>
   );

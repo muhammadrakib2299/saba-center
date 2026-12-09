@@ -110,6 +110,10 @@ PYINSTALLER = (
     # not depend on that.
     "--hidden-import",
     "app.hub.sealing",
+    # And the hub's token check (D259): center's door for a member's desktop. The desktop never
+    # opens that door, but `app.server.main` imports it.
+    "--collect-submodules",
+    "app.hub.auth",
     "--collect-all",
     "alembic",
     "--collect-all",
@@ -279,6 +283,10 @@ def the_version(asked: str | None = None) -> str:
             f"{wanted} app/server/__init__.py says {app} and desktop/package.json {window}. "
             "Set both to the version being built (docs/DESKTOP_BUILD.md) and build again."
         )
+    # Both files agreeing is not enough: a run started by hand asks for no version, and the
+    # installer would be named after whatever they say (rev:release-workflow-2/3).
+    if not VERSION.match(app):
+        raise Stop(f"{app} is not a version: write it as 1.2.3 in both files.")
     return app
 
 
@@ -292,8 +300,11 @@ def _what_the_files_say() -> tuple[str, str]:
 
 def _tag_again(tag: str) -> str:
     """How a tag that may not publish is taken back. A run started again builds the same
-    commit, and the tag's name cannot be pushed again while it is there, here or on GitHub."""
-    return f"Delete it here and on GitHub (git tag -d {tag}, then git push --delete origin {tag})"
+    commit, and the tag's name cannot be pushed again while it is there, on that PC or on GitHub."""
+    return (
+        "Delete it on the PC it was pushed from and on GitHub "
+        f"(git tag -d {tag}, then git push --delete origin {tag})"
+    )
 
 
 def the_tagged_version(tag: str) -> str:

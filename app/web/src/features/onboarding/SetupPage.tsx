@@ -32,6 +32,7 @@ import { Button, Callout, ChoiceCards, Drawer, IconButton, Steps, problemOf } fr
 import { CardChip, ChipRow } from "../../components/connectionCard";
 import { useCan } from "../account/session";
 import { ConnectAccountModal, FirstSyncLine } from "../profile/ConnectAccount";
+import { FromCenter } from "../profile/FromCenter";
 import { ConnectProviderModal } from "../profile/ProxyModals";
 import { useOnboarding } from "./GettingStarted";
 import { JourneyFrame, JourneyHelp, JourneySignOut } from "./JourneyFrame";
@@ -167,6 +168,8 @@ export function SetupJourney({
             </>
           }
         >
+          {/* D259: what this member connected on center comes here by itself. */}
+          <FromCenter className="mb-5" />
           <p className="text-xs font-medium text-muted">You'll need</p>
           <ChipRow flush className="mt-2">
             <CardChip icon={<Icon.Phone {...ICON} />}>Phone number</CardChip>
@@ -197,6 +200,7 @@ export function SetupJourney({
             </>
           }
         >
+          <FromCenter className="mb-5" />
           <ChoiceCards
             ariaLabel="Proxy provider"
             options={VENDORS.map((option) => ({ value: option.key, label: option.name, hint: option.what }))}

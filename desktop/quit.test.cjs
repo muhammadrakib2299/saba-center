@@ -262,6 +262,14 @@ test("Exit with no key on screen asks as before", async () => {
   assert.equal(question.buttons[question.defaultId], "Cancel");
 });
 
+test("Exit is a plain button, never a Windows command link", () => {
+  // Electron draws custom-named buttons as command links on Windows unless told not to: "Exit"
+  // was a blue arrow in the middle of the box (2026-12-09).
+  for (const keyShown of [false, true]) {
+    assert.equal(exitQuestion(keyShown).noLink, true);
+  }
+});
+
 test("a page that cannot be asked counts as no key, so the window can always be closed", async () => {
   const failing = aPage(() => Promise.reject(new Error("the page crashed")));
   const hung = aPage(() => new Promise(() => {}));

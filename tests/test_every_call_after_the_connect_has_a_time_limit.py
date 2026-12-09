@@ -424,6 +424,8 @@ SELLER_CALLS: dict[str, tuple] = {
     "whoami": (lambda s: s.whoami(), VerifyResult),
     "snapshot": (lambda s: s.snapshot(), AccountSnapshot),
     "close": (lambda s: s.close(), type(None)),
+    # Another copy's QR sign-in, approved (D259): changes nothing here if it is cut off.
+    "approve_login": (lambda s: s.approve_login(b"token"), RAISES),
 }
 
 #: What a send leaves at the buyer's end is not known when a deadline passes, and a sale decides

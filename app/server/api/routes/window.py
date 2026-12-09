@@ -8,10 +8,10 @@ from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from ... import serving
+from ... import __version__, serving
 from ...services import code_freshness, updates, window
-from ..deps import db_session, launcher_only, pc_only, require_local, require_operator
-from ..schemas import ShutdownOut, UpdateStateOut
+from ..deps import db_session, launcher_only, pc_only, require_local
+from ..schemas import ShutdownOut, UpdateInstalledOut, UpdateStateOut
 
 # No sign-in: the sign-in screens draw these buttons before anyone has. This machine only,
 # and never from another site's page — `/stop` ends the server (`deps.require_local`).
@@ -67,9 +67,15 @@ def shutdown() -> ShutdownOut:
     return ShutdownOut(ok=True, action="stopping")
 
 
-def _update_out(kept: dict[str, Any] | None) -> UpdateStateOut:
+def _update_out(kept: dict[str, Any] | None, session: Session) -> UpdateStateOut:
+    just = updates.just_installed(session)
+    installed = (
+        UpdateInstalledOut(version=just["version"], previous=just.get("from"))
+        if just is not None
+        else None
+    )
     if kept is None:
-        return UpdateStateOut(ready=False)
+        return UpdateStateOut(ready=False, current=__version__, installed=installed)
     return UpdateStateOut(
         ready=True,
         version=kept["version"],
@@ -77,6 +83,8 @@ def _update_out(kept: dict[str, Any] | None) -> UpdateStateOut:
         sha256=kept["sha256"],
         size=kept.get("size"),
         install=bool(kept.get("install")),
+        current=__version__,
+        installed=installed,
     )
 
 
@@ -86,17 +94,26 @@ def update_state(session: Session = Depends(db_session)) -> UpdateStateOut:
     (`desktop/update.cjs`, **D247**): ``ready`` with its version, file and SHA-256, and
     ``install`` once *Restart to update* was pressed. This machine only, before or after a
     sign-in, as `/shutdown` is; nothing is installed here."""
-    return _update_out(updates.state(session))
+    return _update_out(updates.state(session), session)
 
 
 @launcher.post("/update/install", response_model=UpdateStateOut)
-def install_update(
-    session: Session = Depends(db_session), _: str = Depends(require_operator)
-) -> UpdateStateOut:
-    """*Restart to update*: the window installs the update and closes, and the installer opens
-    the new version. Refused while a selling run is live (409) -- a restart ends it -- and when no
-    update is ready (404)."""
-    return _update_out(updates.ask_to_install(session))
+def install_update(session: Session = Depends(db_session)) -> UpdateStateOut:
+    """*Restart to update* / *Update now*: the window installs the update and closes, and the
+    installer opens the new version. Refused while a selling run is live (409) -- a restart ends
+    it -- and when no update is ready (404).
+
+    No sign-in, this machine only (2026-12-09): the sign-in screen offers a ready update before
+    anybody has signed in. It installs nothing that closing the app would not install anyway --
+    the version the website named, checked by its SHA-256 (D247)."""
+    return _update_out(updates.ask_to_install(session), session)
+
+
+@launcher.post("/update/installed/seen", response_model=UpdateStateOut)
+def update_installed_seen(session: Session = Depends(db_session)) -> UpdateStateOut:
+    """The sign-in screen has said what the update brought: it is not said again."""
+    updates.forget_just_installed(session)
+    return _update_out(updates.state(session), session)
 
 
 @controls.post("/open", response_model=None)

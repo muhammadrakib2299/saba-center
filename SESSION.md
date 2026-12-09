@@ -29022,3 +29022,10 @@ Ed25519/DPoP, refusals, sealing, approval of the member's own account only, clou
 PC's pass and its backoff); deadline and route-contract tests; web tsc, 476 node tests, build.
 
 **Leaves open.** Deploying center; a watched run on a fresh PC.
+
+## 2026-12-09 — Selling only in the exe; the exe's pager at the top (D260)
+
+Center's Inventory reads only: the Sell button, Sell by hand, the run console, the queued-run
+strip and Live run are gone from the site, and the server refuses the eight selling routes and
+`run_queue` there (tests in `test_the_windows_parts_on_a_server.py`). The exe's Inventory has the
+updated look from 2026-11-29 with Rows and the page stepper on the table's toolbar, top right.

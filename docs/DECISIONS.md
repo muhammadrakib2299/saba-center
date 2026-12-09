@@ -8347,3 +8347,22 @@ center's session.
   account's history read at Telegram's first short wait (25 s on this PC: one buyer of four
   read). Fixed on 2026-11-29 after 0.2.3 was tagged (`11f5e43e`, the read waits it out and
   carries on); it ships with the next release.
+
+### D260 — Selling is the exe's; center's Inventory reads (2026-12-09)
+
+The owner: a member "can't selling account or start automatically selling in web ... all the
+things we keep in the exe", and the exe takes the updated Inventory "but keep the paginations
+in top right of the table".
+
+- **On center.sabamobela.com** Inventory reads the stock, its states and its filters; nothing
+  on it sells. No *Sell* on the selection bar, no *Sell by hand* on a row or in the drawer, no
+  run console, no queued-run strip, no *Selling #n* button. *Live run* (`/runs`) is a PC's page
+  (`PC_ONLY_PAGES`): out of the palette, its address goes to Inventory, the dashboard tile no
+  longer opens it. `offeredHere("selling", …)` is the one switch the screens ask.
+- **The server refuses it too** (`deps.pc_only("Selling")`, 409 `server.pc_only`): starting,
+  previewing and recovering runs, settling an offer, and the four hand-sale routes that preview,
+  start, hand over and record. `run_queue.put_on_the_queue` refuses on a server as well, so a
+  key or an approval cannot queue a run there either. Stopping a run, cancelling a hand-sale and
+  the Sales book (verify, refuse, adjust) still answer: they end or record, they do not sell.
+- **In the exe nothing changes** except the page controls: *Rows* and the page stepper sit on
+  the table's toolbar, at the top right; center keeps them in the footer.

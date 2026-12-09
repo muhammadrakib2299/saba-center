@@ -41,11 +41,25 @@
  * - **runAsAdmin**: *Start with Administrator rights*, a switch only `start.bat` reads.
  * - **elevate**: *Restart as Administrator*, which restarts the app through `start.bat`.
  *
+ * **And selling since 2026-12-09** (the owner: "user can't or a member of team can't selling
+ * account or start automatically selling in web ... all the things we keep in the exe"): on
+ * center.sabamobela.com Inventory reads the stock and its states, and nothing on it sells --
+ * no *Sell*, no *Sell by hand*, no run console, no *Live run* page. The server refuses the
+ * routes that start or record a sale (`deps.pc_only("Selling")`, and `run_queue` for every
+ * door). Stopping a run and cancelling a hand-sale are still answered there.
+ *
  * Pure, so the node tests hold it; the screens only ask it.
  */
 
 /** The parts the server refuses on a server — kept in step with `deps.pc_only` by hand. */
-export const PC_ONLY = new Set(["accountLab", "deviceAccess", "window", "showFolder", "screenLock"] as const);
+export const PC_ONLY = new Set([
+  "accountLab",
+  "deviceAccess",
+  "window",
+  "showFolder",
+  "screenLock",
+  "selling",
+] as const);
 
 export type PcOnlyPart = typeof PC_ONLY extends Set<infer P> ? P : never;
 
@@ -61,8 +75,8 @@ export const LAUNCHER_ONLY = new Set(["window", "runAsAdmin", "elevate"] as cons
 
 export type LauncherOnlyPart = typeof LAUNCHER_ONLY extends Set<infer P> ? P : never;
 
-/** The pages that are wholly a PC's. None since Account Lab became the site's (2026-11-25). */
-const PC_ONLY_PAGES: readonly string[] = [];
+/** The pages that are wholly a PC's: *Live run*, since selling is the exe's (2026-12-09). */
+const PC_ONLY_PAGES: readonly string[] = ["/runs"];
 
 /** The pages that are the site's alone: left off the desktop app -- API keys (2026-11-23), the
  *  hub's pages (D220), the assistant (D221), the people (SP-03: who signs in is the website's,

@@ -53,6 +53,8 @@ import {
   useOnboarding,
 } from "../onboarding/GettingStarted";
 import { Tooltip } from "../../components/tooltip";
+import { shownHere } from "../account/onAServer";
+import { useOnAServer } from "../account/session";
 import { shortReason } from "../../components/format";
 
 /** A server figure as the screen spells it; not known yet is a dash, not zero. */
@@ -77,6 +79,8 @@ function whoTakes(row: SellOverview["countries"][number]): string {
 export function DashboardPage() {
   useTicker(60_000);
   const navigate = useNavigate();
+  // Live run is a PC's page (2026-12-09): on center the tile opens nothing.
+  const runsHere = shownHere("/runs", useOnAServer());
   const onboarding = useOnboarding();
   const [hidden, setHidden] = useState(checklistHidden);
   // Help → *Getting-started checklist* arrives with `?checklist=1` (todo.md §10): the panel is
@@ -452,8 +456,8 @@ export function DashboardPage() {
                       value: money(dashboard.data?.unverified_money_cents),
                     },
                   ]}
-                  hint="Opens Live runs"
-                  onClick={() => navigate("/runs")}
+                  hint={runsHere ? "Opens Live runs" : undefined}
+                  onClick={runsHere ? () => navigate("/runs") : undefined}
                 />
               </Grid>
             )}

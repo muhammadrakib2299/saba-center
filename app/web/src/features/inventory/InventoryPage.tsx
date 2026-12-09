@@ -138,6 +138,8 @@ import {
   waitingPill,
 } from "./accountWords";
 import { stuckWords } from "./stuckWords";
+import { useOnAServer } from "../account/session";
+import { offeredHere } from "../account/onAServer";
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -321,6 +323,12 @@ export function InventoryPage() {
    *
    *  It is ordered differently too, below. */
   const viewingSold = activeAvailability.length === 1 && activeAvailability[0] === "sold";
+  // The exe keeps its page controls at the top right of the table, where an operator working
+  // down a list reaches for them (the owner, 2026-12-09); center's read-only page has them in
+  // the footer.
+  const onAServer = useOnAServer();
+  // Selling is the exe's (2026-12-09): on center this page reads the stock and sells nothing.
+  const sellsHere = offeredHere("selling", onAServer);
 
   /* Sold opens on the newest sale; every other tab opens on the newest import.
    *
@@ -2234,7 +2242,7 @@ export function InventoryPage() {
               className="w-[200px] sm:w-[320px]"
               shortcut="/"
             />
-            {running.length > 0 && (
+            {sellsHere && running.length > 0 && (
               <Tooltip
                 tip={
                   running.length === 1
@@ -2321,7 +2329,7 @@ export function InventoryPage() {
          that cost the table two lines of height on every page load. The button in the header
          replaces it — same information, one glance, and the whole board a click away. */}
 
-      {queuedRun !== null && consoleRunId === null && (
+      {sellsHere && queuedRun !== null && consoleRunId === null && (
         <QueuedRunStrip
           task={queuedTask.data ?? null}
           since={queuedRun.since}
@@ -2522,16 +2530,18 @@ export function InventoryPage() {
                     </Button>
                   );
                 })()}
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => setSellingBatch([...chosen])}
-                  disabled={!inventorySnapshot.canBulkAct}
-                  title={inventorySnapshot.canBulkAct ? undefined : SNAPSHOT_PAUSED}
-                >
-                  <Icon.Sell size={12} {...ICON} />
-                  Sell
-                </Button>
+                {sellsHere && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => setSellingBatch([...chosen])}
+                    disabled={!inventorySnapshot.canBulkAct}
+                    title={inventorySnapshot.canBulkAct ? undefined : SNAPSHOT_PAUSED}
+                  >
+                    <Icon.Sell size={12} {...ICON} />
+                    Sell
+                  </Button>
+                )}
                 {twofaWaiting && (
                   <Button
                     size="sm"
@@ -2727,6 +2737,7 @@ export function InventoryPage() {
                  of its own — a third door to the same clipboard was spending width the real
                  actions need. */
               <>
+                {sellsHere && (
                 <IconButton
                   size="sm"
                   label={
@@ -2744,6 +2755,7 @@ export function InventoryPage() {
                 >
                   <Icon.SellByHand size={14} {...ICON} />
                 </IconButton>
+                )}
                 <Dropdown
                   width={220}
                   trigger={({ open, toggle }) => (
@@ -2921,6 +2933,32 @@ export function InventoryPage() {
                 }
               />
             }
+            toolbar={
+              onAServer ? undefined : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="flex items-center gap-1.5">
+                    <span className="text-xs text-faint">Rows</span>
+                    <RowsPerPage
+                      value={pageSize}
+                      onChange={(next) => {
+                        const search = new URLSearchParams(params);
+                        search.set("size", String(next));
+                        search.delete("page");
+                        setParams(search, { replace: true });
+                      }}
+                    />
+                  </span>
+                  <span aria-hidden="true" className="h-3.5 w-px bg-line" />
+                  <PageStepper
+                    always
+                    firstLast
+                    page={page}
+                    pages={accounts.isPlaceholderData ? undefined : pages ?? undefined}
+                    onPage={(next) => patch("page", String(next))}
+                  />
+                </div>
+              )
+            }
             footer={({ visible, selected: ticked }) => {
               const selectedRows = rows.filter((row) => ticked.has(row.phone));
               const hasSelection = selectedRows.length > 0;
@@ -2961,7 +2999,7 @@ export function InventoryPage() {
                 </div>
               );
 
-              const pagerCluster = (
+              const pagerCluster = onAServer ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="flex items-center gap-1.5">
                     <span className="text-xs text-faint">Rows</span>
@@ -2984,7 +3022,7 @@ export function InventoryPage() {
                     onPage={(next) => patch("page", String(next))}
                   />
                 </div>
-              );
+              ) : null;
 
               if (viewingSold) {
                 const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
@@ -3062,10 +3100,14 @@ export function InventoryPage() {
         <AccountDrawer
           phone={openPhone}
           onClose={() => setOpenPhone(null)}
-          onSell={(row) => {
-            setOpenPhone(null);
-            setSelling(row);
-          }}
+          onSell={
+            sellsHere
+              ? (row) => {
+                  setOpenPhone(null);
+                  setSelling(row);
+                }
+              : undefined
+          }
         />
       )}
       {/* The two dialogs the row menu and the selection bar both open. The same components
@@ -3102,7 +3144,7 @@ export function InventoryPage() {
         />
       )}
 
-      {selling && (
+      {sellsHere && selling && (
         <ManualSellDrawer
           account={selling}
           defaultBuyer={selling.country_iso ? best.get(selling.country_iso)?.buyer : undefined}
@@ -3110,7 +3152,8 @@ export function InventoryPage() {
         />
       )}
 
-      {((sellingBatch && sellingBatch.length > 0) || (consoleRunId !== null && !Number.isNaN(consoleRunId))) && (
+      {sellsHere &&
+        ((sellingBatch && sellingBatch.length > 0) || (consoleRunId !== null && !Number.isNaN(consoleRunId))) && (
         <SellSelectionModal
           phones={sellingBatch ?? []}
           initialRunId={consoleRunId ?? undefined}

@@ -38,6 +38,7 @@ from ..deps import (
     Principal,
     asks_only,
     db_session,
+    pc_only,
     require_operator,
     require_permission,
     require_principal,
@@ -558,7 +559,7 @@ def overview(
 @router.post(
     "/sell/runs/preview",
     response_model=RunPreviewOut,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def preview_run(
     payload: RunPreviewRequest,
@@ -839,7 +840,7 @@ def recovery_state(_: str = Depends(require_operator)) -> RecoveryOut:
 @router.post(
     "/sell/recovery",
     response_model=RecoveryOut,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def run_recovery(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
@@ -872,7 +873,7 @@ def internal_reconciliation(
     "/offers/{offer_id}/settle",
     response_model=TaskOut,
     status_code=202,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def settle_offer(
     offer_id: int,
@@ -924,7 +925,7 @@ def settle_offer(
     "/sell/runs",
     response_model=TaskOut,
     status_code=202,
-    dependencies=[Depends(require_permission("sell.run"))],
+    dependencies=[Depends(pc_only("Selling")), Depends(require_permission("sell.run"))],
 )
 def start_run(
     payload: RunRequest,

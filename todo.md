@@ -1996,3 +1996,10 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
   Telegram account and a proxy on center: Connects should say *connected from center* within a
   minute, and Telegram shows a new login.
 - [ ] Release 0.2.4 also carries the history fix of 2026-11-29 (`11f5e43e`), which 0.2.3 lacks.
+
+## 40. Selling only in the exe (D260, 2026-12-09)
+
+- [x] Center's Inventory reads only: Sell, Sell by hand, the run console and Live run are off
+  the site's screens; the server refuses the selling routes and the run queue.
+- [x] The exe's Inventory keeps Rows and the page stepper at the top right of the table.
+- [ ] **Deploy:** center must run this version for the site to stop offering selling.

@@ -28,7 +28,7 @@ from app.server.infra import delivery_key, hub_client
 from app.server.infra.db import session_scope
 from app.server.infra.models import Account, HubLease, HubOutboxEvent, Task
 from app.server.schema import ensure_schema
-from app.server.services import app_settings, hub_mode, hub_upload
+from app.server.services import app_settings, hub_mode
 
 PHONE = "905370000445"
 FILES = [(f"{PHONE}.session", b"SQLite format 3\x00" + os.urandom(500)), (f"{PHONE}.json", b"{}")]
@@ -200,7 +200,7 @@ def finished(state: TaskState, *, ago: timedelta = timedelta(minutes=5)) -> None
         task.finished_at = datetime.now(UTC) - ago
 
 
-def test_off_takes_nothing_from_the_hub(hub: FakeHub) -> None:
+def test_off_takes_nothing_from_the_hub(hub: FakeHub, monkeypatch) -> None:
     with session_scope() as session:
         app_settings.set_value(session, hub_mode.SETTING, False, actor="test")
     app_settings.reset_cache()
@@ -209,10 +209,9 @@ def test_off_takes_nothing_from_the_hub(hub: FakeHub) -> None:
     assert turn() == {"uploads": "nothing to send"}
     assert hub.calls == []
 
-    # *Off* is both switches off.
-    with session_scope() as session:
-        app_settings.set_value(session, hub_upload.SETTING, False, actor="test")
-    app_settings.reset_cache()
+    # *Off* is both off: sending has no switch since D257, only a developer's environment.
+    monkeypatch.setenv("TGSELL_SEND_IMPORTS_TO_THE_HUB", "false")
+    get_settings.cache_clear()
 
     assert turn() == {"skipped": "off"}
     assert hub.calls == []

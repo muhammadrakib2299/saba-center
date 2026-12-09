@@ -709,10 +709,10 @@ def test_what_came_from_the_hub_is_not_sent_back(desk: Desk) -> None:
     assert upload(mixed).phones == [own]
 
 
-def test_off_sends_nothing(desk: Desk) -> None:
-    with session_scope() as session:
-        app_settings.set_value(session, hub_upload.SETTING, False, actor="test")
-    app_settings.reset_cache()
+def test_off_sends_nothing(desk: Desk, monkeypatch) -> None:
+    """Off is a developer's environment alone since D257: no switch a person can leave off."""
+    monkeypatch.setenv("TGSELL_SEND_IMPORTS_TO_THE_HUB", "false")
+    get_settings.cache_clear()
 
     made = an_import(numbers(2, start=70))
 

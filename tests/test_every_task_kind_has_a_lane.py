@@ -105,8 +105,10 @@ def _switch(key: str, value: bool) -> None:
         app_settings.set_value(session, key, value, actor="test")
 
 
-def test_a_desk_with_both_hub_switches_off_has_no_hub_turn(on_a_pc):
-    _switch("send_imports_to_the_hub", False)
+def test_a_desk_with_both_hub_switches_off_has_no_hub_turn(on_a_pc, monkeypatch):
+    # Sending has no switch since D257: only a developer's environment turns it off.
+    monkeypatch.setenv("TGSELL_SEND_IMPORTS_TO_THE_HUB", "false")
+    get_settings.cache_clear()
     _switch("work_from_the_hub", False)
 
     assert jobs.enabled("hub_sync") is False
@@ -126,9 +128,10 @@ def test_a_desk_that_sends_its_imports_has_a_hub_turn_when_one_waits(on_a_pc):
     assert "hub_sync" in _due()
 
 
-def test_a_desk_that_works_from_the_hub_has_its_turn_every_minute(on_a_pc):
+def test_a_desk_that_works_from_the_hub_has_its_turn_every_minute(on_a_pc, monkeypatch):
     """Leases are renewed and taken each minute, whether or not anything waits to be sent."""
-    _switch("send_imports_to_the_hub", False)
+    monkeypatch.setenv("TGSELL_SEND_IMPORTS_TO_THE_HUB", "false")
+    get_settings.cache_clear()
     _switch("work_from_the_hub", True)
 
     assert "hub_sync" in _due()

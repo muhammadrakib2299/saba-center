@@ -1963,3 +1963,23 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
   the sign-out and *pressed 'You will get …$'*.
 - [ ] Not seen yet in a run: a receipt that comes with no code request at all. The script then
   looks for a code that is not coming (bounded by the "nothing reached this account" check).
+
+## 37. Update before the sign-in; one sign-in screen (D258, 2026-12-09)
+
+- [x] A ready update is offered before the sign-in: *Update now* / *Not now, sign in*; installs
+  without a sign-in (this machine only).
+- [x] The first start after an update says what changed (`whatsNew.ts`), once.
+- [x] *Sign in with Saba MoBeLa* and the email/password form on one screen.
+- [x] The window picks up *Update now* within 5 s and hashes the installer once, not every look.
+- [x] The close question: *Exit* and *Cancel* as two plain buttons (`noLink`).
+- [ ] **Release:** add the next version's lines to `RELEASE_NOTES` before tagging it.
+- [ ] **Needs the website (owner's call):** a public *newest version* answer, so a PC nobody has
+  signed in on can find an update before its first sign-in.
+
+## 38. Every import reaches the hub (D257, 2026-12-09)
+
+- [x] *Send imports to the hub* is no longer a switch: always on a desk.
+- [x] Imports from before (switch off, before D235, a failed queue) are caught up, their
+  accounts still here only.
+- [ ] **For the owner:** after the next release, on each PC, Imports should show *going to the
+  hub* and then *sent to the hub* on old imports too, once somebody signs in.

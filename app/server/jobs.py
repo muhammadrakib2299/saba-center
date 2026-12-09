@@ -433,6 +433,13 @@ def _has_a_turn(session: Session, kind: str) -> bool:
         return True
     from .services import hub_mode, hub_offers, hub_upload
 
+    # D257: an import from before sending was always on is written down to go, every few
+    # minutes at most. Its own savepoint: it is never the reason this minute's tick fails.
+    try:
+        with session.begin_nested():
+            hub_upload.catch_up(session)
+    except Exception:
+        log.exception("hub_upload.catch_up_failed")
     return (
         hub_mode.enabled()
         or hub_upload.has_work(session)

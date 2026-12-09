@@ -6484,7 +6484,8 @@ hub (the one after).*
   night sends nothing to review. A desk that works from the hub passes its own imports by: it
   never fetches them back.
 - **The switch:** *Send imports to the hub* (Site Settings, a desktop only), **on** -- the
-  owner said *must*. Off, an import stays on the desk alone.
+  owner said *must*. Off, an import stays on the desk alone. *(Gone since **D257**: no switch,
+  and what was imported before is caught up.)*
 - **Limits, said plainly.** The intake key is taken from the hub over TLS and not checked
   against a key built into the desktop, as the clients' program checks it. Stock imported
   before this is not sent. What the desk changes later -- a cloud password, an exit -- is not
@@ -8251,3 +8252,57 @@ system can't sell automatically to botstart … deeply explores and analysis abo
 - **Existing installations** get all of it from migration `c9e4a7b2d5f1`, only where the row still
   holds what the seed wrote (dialogue and window checked apart). `live_runs_enabled` is left as it
   is: on a PC where it is off, the operator turns it on on the Buyers page.
+
+### D257 — Every import reaches the hub; earlier imports are caught up
+
+*2026-12-09.* The owner: *"when user import the accounts files, the all accounts files must be
+save in server database, don't keep them locally only"*.
+
+- **What was there (D235).** After an import, its new accounts were written down as an upload
+  and the hub turn sent them, sealed, as this computer's. It was a Site Settings switch, on by
+  default. A desk that turned it off, and every import from before D235, kept its accounts on
+  the desk for good; an import whose upload could not be written down when it ended was lost
+  the same way (the failure was logged, nothing tried again).
+- **No switch.** `hub_upload.enabled()` is *not on a server* and the environment's
+  `TGSELL_SEND_IMPORTS_TO_THE_HUB` (a developer's PC, a test) -- nothing a person sets. The
+  definition left `app_settings`; a row kept from it is never read. Site Settings shows only
+  *Work from the hub*.
+- **Caught up.** `hub_upload.catch_up`: every import with no upload (and something imported or
+  resolved) is queued through the same `queue`, with `still_here`: only accounts still in the
+  inventory -- never sold, never set aside -- and, as always, never one sent, waiting, or held
+  under a lease, never an import of the hub's own files. Asked from the scheduler's minute
+  (`jobs._has_a_turn`, in a savepoint of its own), at most every 10 minutes, so the hub turn is
+  queued as soon as there is something to send.
+- **Unchanged:** the sending itself -- sealed on the desk, sent while the vault is open and
+  somebody is signed in (a password sign-in is bound as the browser's is), tried again while
+  the hub is out of reach, parked with the hub's sentence when it refuses.
+- **Limits.** An account whose import row was deleted (`accounts.import_id` set null) has no
+  import to catch up by and is not sent. A desk nobody signs in on sends nothing until somebody
+  does.
+
+### D258 — Update before the sign-in; one sign-in screen with both ways in
+
+*2026-12-09.* The owner: *"if our exe update with new versions then when user open the exe there
+before login page show the app update UI page"*, and *"after install user need login, there need
+to show login with and also email and password"*.
+
+- **Update before the sign-in.** A downloaded, checked update (D247) is offered on the gate,
+  before the sign-in faces: *Update Saba Center* -- *Update now* or *Not now, sign in*.
+  `POST /system/update/install` no longer needs a sign-in (this machine only, as the rest of
+  `/system/update`): it installs only the version the website named, by its SHA-256, which
+  closing the app installs anyway. The window reads `/system/update` every 5 s (was 30 s) and
+  hashes the installer again only when its path, size, time or expected hash changes
+  (`desktop/update.cjs` `rememberingVerifier`).
+- **Checking still needs a sign-in.** The website's `/center/update` answers a signed session
+  only, so a PC nobody has signed in on learns of a new version after the next sign-in (and
+  the 6-hourly check). A public *newest version* answer would need a website change.
+- **What changed, said once.** Each start notes its version (`update.version_seen`); the first
+  start of a newer one keeps `update.just_installed` `{version, from}`, returned by
+  `GET /system/update` as `installed`, until `POST /system/update/installed/seen`. The gate
+  shows *Saba Center is up to date* with the notes the app carries for its own version
+  (`app/web/src/features/account/whatsNew.ts`; a test holds that the version being built has
+  notes).
+- **One sign-in screen.** Where the browser sign-in can work (a vault exists, D210), *Sign in
+  with Saba MoBeLa* is the screen's first button and the email and password form is under it,
+  no longer behind a link. The first sign-in on a PC is the password's, and says the browser's
+  button comes after it.

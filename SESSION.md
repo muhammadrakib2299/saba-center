@@ -28975,3 +28975,29 @@ migration, and a changed dialogue left alone); ruff clean.
 
 **Leaves open.** Live runs for BOT - STAR are off in this PC's own database — the owner turns
 them on, then one watched live run of one or two numbers.
+
+## 2026-12-09 — Update before the sign-in, one sign-in screen, every import to the hub (D257, D258)
+
+**Asked.** The exe's close question (two link-style buttons); the sign-in workflow (*"need to show
+login with and also email and password"*); an update offered before the sign-in and *"after update
+complete then show the login with update things update changes"*; and *"the all accounts files
+must be save in server database, don't keep them locally only"*.
+
+**Done.**
+- `desktop/quit.cjs`: `noLink: true`, so *Exit* and *Cancel* are plain buttons.
+- Update (D258): `/system/update/install` without a sign-in; `update.version_seen` /
+  `update.just_installed` and `installed` on `GET /system/update`, `/installed/seen`; the window
+  polls every 5 s with a remembering hash check. Gate: *Update Saba Center* and *Saba Center is up
+  to date* faces before the sign-in faces; `whatsNew.ts` holds the notes.
+- Sign-in (D258): `useBrowserSignIn` hook; the browser's button above the form on one screen; the
+  first sign-in on a PC says the browser's way comes after it.
+- Imports (D257): no switch; `hub_upload.catch_up` from the scheduler's minute.
+
+**Checked.** pytest: `test_saba_center_updates_itself.py` (21), `test_every_import_reaches_the_hub.py`
+(8, new), and 46 settings/jobs/hub/import files (rc 0; the hub's PostgreSQL tests skip on this PC,
+`SABA_HUB_TEST_DATABASE_URL` unset). Web: `tsc` clean, 476 node tests pass, build OK. Desktop node
+tests pass (4 Windows skips, as before). In the browser against a scratch server: the What's new
+face, the update face, *Not now* to the sign-in, and the combined screen.
+
+**Leaves open.** The hub tests of D257 need PostgreSQL (run them where it is set up). A PC nobody
+has signed in on cannot learn of an update before its first sign-in without a website change.

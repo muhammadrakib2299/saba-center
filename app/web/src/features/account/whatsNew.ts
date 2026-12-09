@@ -12,6 +12,9 @@
 export const RELEASE_NOTES: Readonly<Record<string, readonly string[]>> = {
   "0.2.4": [
     "Selling to BOT - STAR runs by itself: the app sends the login code the bot asks for, signs out and presses its confirm button.",
+    "The Telegram and proxy accounts you connected on center.sabamobela.com come to this PC by themselves after you sign in: no code to type again.",
+    "A newly connected Telegram account reads all its buyers' history: a short wait Telegram asks for is waited out, not the end of the read.",
+    "Every account file you import is kept in the database too, earlier imports included.",
     "The sign-in screen shows both ways in at once: Sign in with Saba MoBeLa, or your email and password.",
     "A downloaded update is offered as soon as you open the app, and the first start after it tells you what changed.",
     "Your data moved to its own folder in your Windows profile, and stays put through every update.",

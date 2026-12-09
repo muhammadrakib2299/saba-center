@@ -41,8 +41,11 @@ COPY alembic.ini ./
 COPY app/server ./app/server
 # The one part of the hub center runs: the seal a client's delivery is handed over under
 # (D234, `app/server/services/hub_sending.py`). Pure -- the standard library and cryptography
-# -- and nothing else of the hub comes with it.
+# -- and, since D259, the hub's check of a program's bound token and its proof (`app/hub/auth`):
+# a member's own desktop asks center for its connections, signed in as the hub checks it. Both
+# need only what center has; nothing else of the hub comes with them.
 COPY app/hub/__init__.py app/hub/sealing.py ./app/hub/
+COPY app/hub/auth ./app/hub/auth
 COPY --from=interface /build/app/web/dist ./app/web/dist
 
 # Not root, and nothing of the app's own is writable by it: only the volume is.

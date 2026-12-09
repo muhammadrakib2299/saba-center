@@ -287,6 +287,17 @@ JOBS: tuple[Job, ...] = (
         "installed app only; the window installs it. Never dials Telegram.",
     ),
     Job(
+        kind="bring_connections",
+        every=timedelta(minutes=10),
+        payload={},
+        needs_vault=True,
+        description="Ask center.sabamobela.com, for the member signed in here, which Telegram "
+        "accounts and proxy accounts they connected there, and connect the missing ones on this "
+        "PC (D259): a proxy account with its own credentials, sealed to this PC; a Telegram "
+        "account through center's approval of a sign-in of this PC's own, no code. At the first "
+        "sign-in, then every ten minutes. The installed app only.",
+    ),
+    Job(
         kind="possession_sweep",
         every=timedelta(hours=1),
         payload={},
@@ -393,6 +404,12 @@ def _this_desk_uses_the_hub() -> bool:
     return hub_mode.enabled() or hub_upload.enabled()
 
 
+def _on_a_pc() -> bool:
+    from .config import get_settings
+
+    return not get_settings().server_mode
+
+
 #: Jobs that are one kind of copy's alone, and what says this copy is that kind. Each of
 #: their descriptions ends *Nothing on a PC* (or *Never on the server copy*), and each was
 #: queued everywhere all the same: on the owner's PC `hub_handoff` ran once a minute to answer
@@ -403,6 +420,8 @@ ONLY_WHERE: dict[str, Callable[[], bool]] = {
     "hub_alerts_check": _the_hub_is_connected,
     "hub_anchor_copy": _the_hub_is_connected,
     "hub_sync": _this_desk_uses_the_hub,
+    # D259: a PC asks center for its member's connections; center has them already.
+    "bring_connections": _on_a_pc,
 }
 
 

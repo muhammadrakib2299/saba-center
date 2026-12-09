@@ -741,6 +741,11 @@ class AccountSession(Protocol):
 
 @runtime_checkable
 class SellerSession(Protocol):
+    async def approve_login(self, token: bytes) -> None:
+        """Approve another device's QR sign-in to this account (``auth.acceptLoginToken``), as
+        *Settings → Devices → Link Desktop Device* does on a phone (D259). Raises
+        :class:`TelegramError` when the token is expired, invalid or already used."""
+
     async def whoami(self) -> VerifyResult:
         """Is this account still signed in, and as whom. The 15-minute health check is
         exactly this call and nothing more."""

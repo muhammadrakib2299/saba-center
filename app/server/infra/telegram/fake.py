@@ -559,6 +559,17 @@ class FakeSellerSession:
     def _seller(self) -> FakeSeller:
         return self._gateway.sellers.setdefault(self._phone, FakeSeller())
 
+    async def approve_login(self, token: bytes) -> None:
+        """The QR session whose token this is goes on as signed in to this account (D259)."""
+        self._gateway.seller_calls.append(("approve_login", self._phone))
+        for qr in self._gateway.qr_sessions:
+            if qr.token == token:
+                if qr.approved_by is not None:
+                    raise TelegramError("That sign-in was already approved.")
+                qr.approved_by = self._phone
+                return
+        raise TelegramError("Telegram did not accept that sign-in to approve.")
+
     async def whoami(self) -> VerifyResult:
         self._gateway.seller_calls.append(("whoami", self._phone))
         return self._seller.whoami(self._phone)
@@ -828,13 +839,25 @@ class FakeQrLoginSession:
         self._session_path = session_path
         self._id = seq
         self.closed = 0
+        #: The connected account that approved this sign-in from another copy (D259), if any.
+        self.approved_by: str | None = None
+
+    @property
+    def _phone(self) -> str:
+        return self.approved_by or self._gateway.qr_phone
 
     def _seller(self) -> FakeSeller:
-        return self._gateway.sellers.setdefault(self._gateway.qr_phone, FakeSeller())
+        return self._gateway.sellers.setdefault(self._phone, FakeSeller())
+
+    @property
+    def token(self) -> bytes:
+        return f"fake-qr-token-{self._id}".encode()
 
     @property
     def qr_url(self) -> str:
-        return f"tg://login?token=fake-qr-token-{self._id}"
+        import base64
+
+        return "tg://login?token=" + base64.urlsafe_b64encode(self.token).decode().rstrip("=")
 
     @property
     def expires_in_s(self) -> int:
@@ -843,6 +866,12 @@ class FakeQrLoginSession:
     async def poll(self) -> LoginStep:
         self._gateway.seller_calls.append(("qr_poll", str(self._id)))
         outcome = self._gateway.qr_outcome
+        if self.approved_by is not None:
+            # Approved by a copy's connected account: its own login says what follows.
+            if self._seller().login == "needs_password":
+                return LoginStep(LoginOutcome.PASSWORD_NEEDED, hint=self._seller().password_hint)
+            self._seller().authorized = True
+            return LoginStep(LoginOutcome.SIGNED_IN)
         if outcome == "pending":
             return LoginStep(LoginOutcome.QR_PENDING)
         if outcome == "expired":
@@ -867,11 +896,11 @@ class FakeQrLoginSession:
         return LoginStep(LoginOutcome.SIGNED_IN)
 
     async def whoami(self) -> VerifyResult:
-        self._gateway.seller_calls.append(("whoami", self._gateway.qr_phone))
-        return self._seller().whoami(self._gateway.qr_phone)
+        self._gateway.seller_calls.append(("whoami", self._phone))
+        return self._seller().whoami(self._phone)
 
     async def dialogs(self, limit: int = 500) -> list[DialogMeta]:
-        self._gateway.seller_calls.append(("dialogs", self._gateway.qr_phone))
+        self._gateway.seller_calls.append(("dialogs", self._phone))
         return list(self._seller().conversations[:limit])
 
     async def close(self) -> None:

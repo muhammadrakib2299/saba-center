@@ -110,6 +110,10 @@ PYINSTALLER = (
     # not depend on that.
     "--hidden-import",
     "app.hub.sealing",
+    # And the hub's token check (D259): center's door for a member's desktop. The desktop never
+    # opens that door, but `app.server.main` imports it.
+    "--collect-submodules",
+    "app.hub.auth",
     "--collect-all",
     "alembic",
     "--collect-all",

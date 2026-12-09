@@ -29001,3 +29001,24 @@ face, the update face, *Not now* to the sign-in, and the combined screen.
 
 **Leaves open.** The hub tests of D257 need PostgreSQL (run them where it is set up). A PC nobody
 has signed in on cannot learn of an update before its first sign-in without a website change.
+
+## 2026-12-09 — Telegram and proxy connections come from center (D259)
+
+**Asked.** On a fresh install the Telegram data *"don't sync properly"*, and accounts connected on
+`center.sabamobela.com/profile` have to be connected again in the exe.
+
+**Found.** The installed 0.2.3's first sync on this PC read one buyer of four: the history pass
+ended at a 25 s flood wait (fixed in `11f5e43e` after 0.2.3 was tagged). Center never offered a
+desktop anything: the server copy accepted only its own keys and cookies.
+
+**Done.** `api/desktop_member.py` (center checks the exe's bound token with `app/hub/auth`),
+`api/routes/desktop.py`, `services/shared_connections.py` (ownership from `audit_events`,
+sealing, approval, the PC's pass), `approve_login` on the Telegram gateway (Telethon and fake),
+`infra/center.my_connections` / `approve_seller_login`, the `bring_connections` job, Connects /
+setup `FromCenter.tsx`, release notes.
+
+**Checked.** `tests/test_a_members_connections_come_from_center.py` (13: whose, the door with real
+Ed25519/DPoP, refusals, sealing, approval of the member's own account only, cloud password, the
+PC's pass and its backoff); deadline and route-contract tests; web tsc, 476 node tests, build.
+
+**Leaves open.** Deploying center; a watched run on a fresh PC.

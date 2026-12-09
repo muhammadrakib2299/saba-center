@@ -36,6 +36,7 @@ from .api.routes import (
     approvals,
     buyers,
     cleanup,
+    desktop,
     device_permissions,
     health,
     hub,
@@ -707,6 +708,8 @@ def create_app() -> FastAPI:
     app.include_router(network.router, prefix=api_prefix)
     app.include_router(approvals.router, prefix=api_prefix)
     app.include_router(hub.router, prefix=api_prefix)
+    # D259: a member's own desktop, signed in, asks for its connections (the server copy only).
+    app.include_router(desktop.router, prefix=api_prefix)
     app.include_router(ai.router, prefix=api_prefix)
     # The remote MCP server (H-50, D233): center.sabamobela.com's, for an agent with a key.
     app.include_router(mcp.router, prefix=api_prefix)

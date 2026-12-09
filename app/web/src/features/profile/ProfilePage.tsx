@@ -57,6 +57,7 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { ConnectAccountModal, FirstSyncLine } from "./ConnectAccount";
+import { FromCenter } from "./FromCenter";
 import { ProxyTab, useDeadExits } from "./Proxies";
 import { ConnectProviderModal } from "./ProxyModals";
 import { Tooltip } from "../../components/tooltip";
@@ -221,6 +222,8 @@ export function ProfilePage() {
         }
       />
 
+      {/* D259: what this member connected on center, brought to this PC. */}
+      <FromCenter className="mx-3 mb-3 sm:mx-4" />
       <PageFill flush className="flex flex-col">
         {/* Pinned Tab Bar - always visible, never scrolls out of view */}
         <div className="shrink-0 border-b border-line bg-surface px-3 sm:px-4">

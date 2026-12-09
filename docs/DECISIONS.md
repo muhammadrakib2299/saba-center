@@ -7100,7 +7100,8 @@ hub (the one after).*
     while another copy stays installed (below), where it is kept as when nothing is asked. An
     installer run with the flag passes it in place of `--updated` to the uninstaller of the copy
     it replaces (electron-builder's `installUtil.nsh`), so that install starts on no data, as
-    electron-builder means it to. Stating that only an uninstall with somebody at it can delete
+    electron-builder means it to, when that copy is from 0.2.2 on (an older uninstaller, which
+    electron-builder runs with `/S`, does not read the flag). Stating that only an uninstall with somebody at it can delete
     the data was the other way, and was not taken: the flag's meaning is electron-builder's, and
     a script has no other.
   - **Not while another copy stays installed** (install review, second pass). A copy for all
@@ -7236,7 +7237,6 @@ hub (the one after).*
     no console for the app's log), where `ServerLinesOnly` once raised (c5d22d3d). The window's
     tests are one list, `DESKTOP_TESTS`, which the script and the workflow run after `npm ci`; a
     `desktop/*.test.cjs` not on it fails the suite.
-    run after `npm ci`; a `desktop/*.test.cjs` not on it fails the suite.
   - **And the packed app is started once it is wrapped, on both paths** (install review, second
     pass; startup A4's third part). The bundle's start does not reach what electron-builder
     adds: the program with its fuses flipped (D240, `OnlyLoadAppFromAsar` and
@@ -7649,8 +7649,9 @@ hub (the one after).*
     is, a set opens with the new recovery key, or with the password of its day, as before.
   - *What it cannot reach is named, and nothing else is claimed.* A folder that is not there (a
     second disk, unplugged) or a file it could not read or write is listed in the answer
-    (`backups_left`) and left as it was; the dialog says to make a new key again once the folder
-    is back. A file is never rewritten that is not a key file.
+    (`backups_left`) and left as it was; the dialog says to make a new key again once a folder
+    is back, and of a key file (`key-*.json`) that it could not be read or written, with what to
+    check (rev:copy-rewrap-2). A file is never rewritten that is not a key file.
   - *The database file is rebuilt* (`VACUUM`, then a checkpoint that empties the write-ahead
     log). `secure_delete` during the write was the suggestion and was measured against this:
     it clears what the new key's own write frees, not the older versions of the row that every
@@ -8306,3 +8307,43 @@ to show login with and also email and password"*.
   with Saba MoBeLa* is the screen's first button and the email and password form is under it,
   no longer behind a link. The first sign-in on a PC is the password's, and says the browser's
   button comes after it.
+
+### D259 — A member's Telegram and proxy accounts on center come to their PC
+
+*2026-12-09.* The owner: on `center.sabamobela.com/profile` a member has connected their
+Telegram accounts and proxy account, and after installing the exe *"currently user need again
+telegram and proxy account connectaions, why ??"* -- *"Each member they connected their own
+telegram and accounts and proxy, some times proxy accounts can be same"*. Asked how a Telegram
+account should come over, the owner chose **center approves the PC's own sign-in** over copying
+center's session.
+
+- **Whose.** Read from center's own record (`audit_events`, never pruned): a member's usernames
+  (`users.website_account_id`), every `seller.connected` / `proxy_provider.connected` by one of
+  them since that account or provider was last disconnected or deleted. A proxy account two
+  members connected is both members'. No new table: every connection made before this is
+  covered as it stands.
+- **Center's door** (`api/desktop_member.py`, the server copy only): the exe's access token is
+  bound to its installation key (D210) and issued for `saba-center/tg_sell` as well as the hub,
+  so center checks it as the hub does -- the website's Ed25519 keys (its JWKS), issuer,
+  audience, expiry, `knd` *team*, and a fresh DPoP proof of the bound key for this method and
+  address, used once. The member is the active user with that `website_account_id`; one center
+  has never seen is told to sign in there once. No website change.
+- **`POST /desktop/connections`**: the member's Telegram accounts, and each proxy account's
+  credentials sealed to the PC's delivery key (X25519, the hub's seal, D228): readable on that
+  PC alone. **`POST /desktop/sellers/{phone}/approve-login`**: center's session of the member's
+  own account approves the PC's QR sign-in (`auth.acceptLoginToken`, as a phone's *Link
+  Desktop Device*). Never another member's account (404). Both are written in center's log.
+- **Never a copied session.** Two places on one Telegram session is what Telegram ends for both
+  (`AUTH_KEY_DUPLICATED`). The PC gets a session of its own; Telegram shows a new login. A
+  cloud password is asked once, on the PC (Connects and the setup's Telegram step).
+- **The PC** (`bring_connections`, every 10 minutes and at the first tick after the sign-in,
+  the seller lane): connects each missing proxy account with the existing connect (which tests
+  the gateway), signs each missing Telegram account in through the approval and queues its
+  first sync. An account that could not be brought is tried again after an hour: each try is
+  a sign-in Telegram sees.
+- **Needs center deployed** with this version; until then the PC's call is refused and the
+  setup asks to connect by hand, as before.
+- **Also found (the owner's "data don't sync properly").** The installed 0.2.3 ended a new
+  account's history read at Telegram's first short wait (25 s on this PC: one buyer of four
+  read). Fixed on 2026-11-29 after 0.2.3 was tagged (`11f5e43e`, the read waits it out and
+  carries on); it ships with the next release.

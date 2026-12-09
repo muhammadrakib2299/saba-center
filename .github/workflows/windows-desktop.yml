@@ -101,6 +101,7 @@ jobs:
           --add-data "app/web/dist;app/web/dist"
           --collect-submodules app.server
           --hidden-import app.hub.sealing
+          --collect-submodules app.hub.auth
           --collect-all alembic
           --collect-all cryptography
           --collect-all argon2

@@ -143,6 +143,8 @@ LANES: tuple[Lane, ...] = (
                 "seller_conversation_scan",
                 "seller_conversation_rescan",
                 "seller_history_sync",
+                # D259: a member's Telegram accounts from center, signed in here one by one.
+                "bring_connections",
             }
         ),
         width=1,

@@ -1355,6 +1355,29 @@ class TelethonSellerSession:
                 return
             yield item
 
+    async def approve_login(self, token: bytes) -> None:
+        """Approve another device's QR sign-in to this account (D259): the request a phone
+        makes when it scans *Link Desktop Device*. Within the deadline; Telegram's refusal of
+        the token (expired, invalid, already used) is said in words."""
+        from telethon import errors, functions
+
+        try:
+            await self._answer(
+                self._client(functions.auth.AcceptLoginTokenRequest(token=token)),
+                "the sign-in approval",
+            )
+        except errors.AuthTokenAlreadyAcceptedError:
+            raise TelegramError("That sign-in was already approved.") from None
+        except errors.AuthTokenExpiredError as exc:
+            raise TelegramError("That sign-in expired before it was approved.") from exc
+        except (
+            errors.AuthTokenInvalidError,
+            errors.AuthTokenInvalid2Error,
+            errors.AuthTokenInvalidxError,
+            errors.AuthTokenExceptionError,
+        ) as exc:
+            raise TelegramError("Telegram did not accept that sign-in to approve.") from exc
+
     async def whoami(self) -> VerifyResult:
         """Is this account still signed in, and as whom — the 15-minute health check.
 

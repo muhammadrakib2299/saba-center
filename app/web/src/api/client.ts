@@ -840,6 +840,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ login_id, password }),
     }),
+  /** What the member's connections on center came to on this PC (D259). */
+  sellersFromCenter: () => request<FromCenter>("/sellers/from-center"),
+  sellersFromCenterNow: () =>
+    request<{ task_id: number }>("/sellers/from-center/now", { method: "POST" }),
   sellerQrStart: () =>
     request<SellerLogin>("/sellers/login/qr/start", {
       method: "POST",
@@ -1403,6 +1407,18 @@ export const api = {
 
 /** GET /system/update (2026-11-29): a newer Saba Center this PC's server downloaded and checked
  *  against the website's SHA-256, and whether *Restart to update* was pressed. */
+/** D259: a member's Telegram and proxy accounts on center, brought to this PC. */
+export type FromCenter = {
+  awaiting_password: { phone: string; login_id: string; hint: string }[];
+  /** Empty until the first pass after the sign-in. Each entry: `connected`,
+   *  `password_needed`, `not_yet`, `later`, or `failed: <why>`. */
+  last_pass: {
+    at?: number;
+    sellers?: Record<string, string>;
+    proxies?: Record<string, string>;
+  };
+};
+
 export type UpdateState = {
   ready: boolean;
   version?: string | null;

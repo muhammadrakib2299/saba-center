@@ -165,6 +165,14 @@ def connected_developer_id() -> str | None:
     return value or None
 
 
+def nodemaven_settings() -> dict:
+    """What NodeMaven is connected with here and is no secret: its gateway, IP type and filter
+    (D259: a member's PC is connected with the same)."""
+    with _lock:
+        kept = dict(_sealed_nodemaven or {})
+    return {key: kept.get(key) for key in ("gateway_host", "ip_type", "filter")}
+
+
 def connected_nodemaven_key() -> str | None:
     return _open_nodemaven("api_key")
 

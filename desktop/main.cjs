@@ -456,10 +456,11 @@ let readyUpdate = null;
 let openAfterUpdate = false;
 
 function watchForUpdates(port) {
+  const isVerified = update.rememberingVerifier();
   const look = async () => {
     if (closing.quitting) return;
     const state = await update.askServer(HOST, port);
-    readyUpdate = (await update.verified(state)) ? state : null;
+    readyUpdate = (await isVerified(state)) ? state : null;
     if (readyUpdate && readyUpdate.install === true) {
       openAfterUpdate = true;
       app.quit();

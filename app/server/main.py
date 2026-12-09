@@ -534,6 +534,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         seeded = seed_buyers(session)
         if seeded:
             log.info("startup.buyers_seeded", keys=",".join(seeded))
+        # The first start of an update is noted, for the sign-in screen to say what it brought.
+        from .services import updates
+
+        just = updates.note_this_version(session)
+        if just:
+            log.info("startup.updated", version=just["version"], previous=just.get("from"))
         # A pinned channel with no public @name can only be read by an account that already
         # follows it. The seeds have always known the names; rows auto-attached from a chat
         # scan took an empty one from the dialog and kept it. Idempotent, and it only ever

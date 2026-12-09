@@ -13,7 +13,14 @@ const os = require("node:os");
 const path = require("node:path");
 const { test } = require("node:test");
 
-const { POLL_MS, askServer, sha256Of, verified, runInstaller } = require("./update.cjs");
+const {
+  POLL_MS,
+  askServer,
+  sha256Of,
+  verified,
+  rememberingVerifier,
+  runInstaller,
+} = require("./update.cjs");
 
 /** A server on this machine answering `GET /api/v1/system/update` with `status` and `body`. */
 function aServer(status, body) {
@@ -35,8 +42,8 @@ function anInstaller(content = "MZ a synthetic installer") {
   return { file, sha256: crypto.createHash("sha256").update(content).digest("hex") };
 }
 
-test("it asks its own server every half minute", () => {
-  assert.equal(POLL_MS, 30_000);
+test("it asks its own server every few seconds, so Update now closes the app at once", () => {
+  assert.equal(POLL_MS, 5_000);
 });
 
 test("the server's answer is what the window acts on", async () => {
@@ -100,4 +107,44 @@ test("the installer starts as a silent update that outlives the window", () => {
   assert.equal(started[0].file, "C:\\u\\Saba-Center-Setup-0.2.3.exe");
   assert.deepEqual(started[0].options, { detached: true, stdio: "ignore", windowsHide: false });
   assert.equal(started[1], "unref", "the window does not wait for it");
+});
+
+test("a file already read is not read again until it could be other bytes", async () => {
+  let reads = 0;
+  let info = { size: 10, mtimeMs: 1 };
+  const check = rememberingVerifier({
+    hash: async () => {
+      reads += 1;
+      return "a".repeat(64);
+    },
+    stat: async () => info,
+  });
+  const state = { ready: true, path: "C:/u/Saba-Center-Setup-9.9.9.exe", sha256: "a".repeat(64) };
+
+  assert.equal(await check(state), true);
+  assert.equal(await check(state), true);
+  assert.equal(reads, 1, "the second ask did not read 144 MB again");
+
+  info = { size: 10, mtimeMs: 2 };
+  assert.equal(await check(state), true);
+  assert.equal(reads, 2, "a file written since is read again");
+
+  assert.equal(await check({ ...state, sha256: "b".repeat(64) }), false);
+  assert.equal(await check({ ready: false }), false);
+});
+
+test("a file that is gone is no update, and nothing is read", async () => {
+  let reads = 0;
+  const check = rememberingVerifier({
+    hash: async () => {
+      reads += 1;
+      return "";
+    },
+    stat: async () => {
+      throw new Error("ENOENT");
+    },
+  });
+
+  assert.equal(await check({ ready: true, path: "C:/gone.exe", sha256: "a".repeat(64) }), false);
+  assert.equal(reads, 0);
 });

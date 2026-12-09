@@ -1631,6 +1631,13 @@ class ShutdownOut(BaseModel):
     action: Literal["stopping"]
 
 
+class UpdateInstalledOut(BaseModel):
+    """The update this run is the first start of, until the sign-in screen has said so."""
+
+    version: str
+    previous: str | None = None
+
+
 class UpdateStateOut(BaseModel):
     """A newer Saba Center this PC's server downloaded and checked against the website's SHA-256
     (**D247**), as ``GET /system/update`` and ``POST /system/update/install`` answer it: the window
@@ -1643,6 +1650,10 @@ class UpdateStateOut(BaseModel):
     sha256: str | None = None
     size: int | None = None
     install: bool = False
+    current: str | None = None
+    """The version running now."""
+    installed: UpdateInstalledOut | None = None
+    """Set on the first start of an update, until the sign-in screen has said what it brought."""
 
 
 class LogFolderOut(BaseModel):

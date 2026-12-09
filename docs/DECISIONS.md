@@ -3,11 +3,11 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D102. P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D260 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
-operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 72 migrations, schema head
-`e1f6a9c3b7d2` (2026-11-09); the test count is in `README.md`.
+operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 92 migrations, schema head
+`c9e4a7b2d5f1` (2026-12-09); the test count is in `README.md`.
 
 ---
 

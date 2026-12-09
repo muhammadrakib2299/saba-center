@@ -10,5 +10,7 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": { target: "http://127.0.0.1:8765", changeOrigin: false } },
   },
-  build: { outDir: "dist", sourcemap: true },
+  // No source maps (todo item 4, 2026-12-09): center served the whole frontend's source at
+  // `/assets/index-*.js.map` to anyone who asked.
+  build: { outDir: "dist", sourcemap: false },
 });

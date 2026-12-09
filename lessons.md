@@ -1089,3 +1089,8 @@ assumed, and what to do differently next time.
 - **A tool call's text is JSON first.** A backslash meant for a file is written twice in the
   call. A script written through a heredoc lost half of its backslashes that way, and its
   patterns matched nothing.
+- **The repository the website builds from is part of every PC's trust chain.** The website's
+  build watcher reads one repository's releases, and every installed PC updates from what it
+  publishes. Pointing it at another name (`cdf1e8a`) would have sent updates from wherever that
+  name led; a change to it is checked end to end (watcher, release, a PC that updates) before it
+  is merged.

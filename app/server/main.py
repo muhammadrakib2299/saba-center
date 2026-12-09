@@ -795,6 +795,13 @@ def create_app() -> FastAPI:
                 and resolved.is_file()
             ):
                 return FileResponse(resolved)
+            # A file the app does not have is not the app's page (todo item 4, 2026-12-09):
+            # `/.env`, `/.git/config` and `/sitemap.xml` answered 200 with the shell, which
+            # reads to a scanner as a file found. A dot-segment, or a last segment with a dot in
+            # it, is never one of the screens' routes (`App.tsx`): those are 404.
+            segments = [part for part in full_path.split("/") if part]
+            if any(part.startswith(".") for part in segments) or (segments and "." in segments[-1]):
+                return Response(status_code=404)
             # The shell must always be revalidated.
             #
             # It names the bundle by content hash, so a *stale* shell points at an asset a

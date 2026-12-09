@@ -18,7 +18,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > button (**D124**). The repository is `muhammadrakib2299/saba-center`. The sign-in gateway,
 > `center.sabamobela.com`, is live.
 >
-> **Status (2026-11-29, `origin/main` at `0029a7fb`; `dev` at version `0.2.4`, desktop `v0.2.3` shipped):** The
+> **Status (2026-12-09, `origin/main` at `aff8907f` (PR #158); `dev` ahead of it, version `0.2.4` not yet tagged, desktop `v0.2.3` shipped):** The
 > platform runs across `center.sabamobela.com` (Docker, FastAPI, server-only Hub, AI Assistant,
 > Remote MCP, API keys, Account Lab), `hub.sabamobela.com` (`app/hub/` PostgreSQL 18 multi-tenant
 > fleet & sealed intake with RLS), team Windows desktops (`desktop/`, `v0.2.3` with **D247**
@@ -610,7 +610,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 274 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 281 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault

@@ -144,6 +144,11 @@ function exitQuestion(keyShown) {
     defaultId: 1,
     cancelId: 1,
     title: "Exit Saba Center?",
+    // Two plain buttons, side by side. Without it Electron on Windows draws any button not named
+    // like a standard one as a *command link* -- "Exit" became a blue arrow and a line of text
+    // floating in the middle of the box, Cancel alone looking like a button (2026-12-09, the
+    // owner's screenshot of closing the app).
+    noLink: true,
   };
   if (!keyShown) {
     return {

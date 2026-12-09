@@ -1946,3 +1946,20 @@ API keys in the urls, without api key if someone hit the urls Then nothing to sh
   new link: *Rotate* the key (its new link is shown once) or make one.
 - [ ] A link is a secret now: a chat's link preview fetches it, and it stays in browser history.
   If that is ever too much, a separate one-purpose upload token per link is the next step.
+
+## 36. BOT - STAR sells automatically (D256, 2026-12-09)
+
+The owner: *"our system can't sell automatically to botstart"*. Read from the record of
+`8801351643115` (3,273 messages, `docs/BUYERS.md` §4b).
+
+- [x] The dialogue reads and sends the login code the bot always asks for: `/start` → number →
+  code request → code → receipt (an edit of the request). Seed and migration `c9e4a7b2d5f1`.
+- [x] An unanswered code request is closed with `/cancel` (`commands.close_code_prompt`), so the
+  next number is not read as a wrong code.
+- [x] Verification window 12h → 25h (14% of real confirmations came at 24h+).
+- [ ] **For the owner:** on each PC that sells to BOT - STAR, *Live runs* on the Buyers page (this
+  office PC's copy has it off). Then one live run of one or two numbers, watched on Live run:
+  the transcript should read `/start`, the number, *Enter the code*, «login code», the receipt,
+  the sign-out and *pressed 'You will get …$'*.
+- [ ] Not seen yet in a run: a receipt that comes with no code request at all. The script then
+  looks for a code that is not coming (bounded by the "nothing reached this account" check).

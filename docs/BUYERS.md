@@ -25,14 +25,14 @@ and whether an account is destroyed.
 | **Peer id** | **7407502440** | **7727979280** | **6507648134** | **7791593059** |
 | Monthly users | 108,859 | 4,856 | 21,158 | 2,629 |
 | Transport | bot chat (inline keyboard) **+ mini app** | bot chat (plain) | **mini app** | bot chat |
-| Sell entry | **`/sell`** → "Send phone number", every number | **`/start`** first — a *reset*, sent `once_per_run` — then the account | "＋ Sell account" in the app | send the number; `/sell` is not a command here |
+| Sell entry | **`/sell`** → "Send phone number", every number | **`/start`** first — a *reset*, sent `once_per_run` — then the account | "＋ Sell account" in the app | `/start`, the number, then **the login code it asks for** (§4b); `/sell` is not a command here |
 | Price command | `/list` → *Sell* \| *Buy* — **not `/start`** | `/cap` | mini app `GET /orders` + channel | `/cap`, and its channel |
 | Price format | `[🇺🇿]+998–UZ: 0.40$` — **flags are bracketed** | `🇽🇰XK +383 → $1` | `+964 \| Iraq \| 2.00$ \| 🇮🇶` — **flag last** | `🇫🇰+500 FK → $8` — TG GET's arrow, **dial code first** (since 2026-11; read since 2026-11-09) |
 | Capacity | **`→ Full` inline in the price list** | not published | unknown | — |
 | Balance | `/settings` → `Balance sell \| 14.90 USD` | `/account` → `Total balance: 16.93$` | app: Balance / Pending / Income | `/coin` → `💰 Your balance: 0$` (read since **D63**) |
 | Tier | **VIP1** | — | Level 0 | — |
 | Channel | [@TGLion_API](https://t.me/TGLion_API) · peer `2335370166` (210K) | — | *NewOne Receiver News* · peer `3962208686` (22.6K) | `t.me/+WvuURnelU2kzM2Rk` |
-| Status | **active**, live runs on | **active**, live runs on | **active**, live runs **on** since 2026-10-04 (§275, **D93**). Its sell flow is automated over its own API since §272. A run of 57 on the operator's machine (2026-11-09) sold one and was refused before the code on seventeen, and those now keep their numbers (`bugs.md`). It **requires the sign-out** (§274): a completed `sign-in` is the hand-over | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2` |
+| Status | **active**, live runs on | **active**, live runs on | **active**, live runs **on** since 2026-10-04 (§275, **D93**). Its sell flow is automated over its own API since §272. A run of 57 on the operator's machine (2026-11-09) sold one and was refused before the code on seventeen, and those now keep their numbers (`bugs.md`). It **requires the sign-out** (§274): a completed `sign-in` is the hand-over | **active** since §100, live runs on. Its protocol was read off 1,673 real messages and installed by migration `a7f3c81e40d2`; no run sold to it until the login code was added (2026-12-09, `c9e4a7b2d5f1`, §4b) |
 
 **Three corrections, and the last one was self-inflicted.** TG GET really does receive an
 account with no command at all. TG-Lion, however, *does* have `/sell` — it is the second entry
@@ -461,6 +461,53 @@ refused at pre-flight (**D92**); `require_not_limited`, `require_not_old` and `r
 are parsed into `Order` and dropped before they reach a column. At this buyer that gap is paid
 for in deleted accounts rather than refusals — **[Q19]**, and
 `docs/capture/newone-miniapp.md` §7d has the buyer's own wording for each.
+
+---
+
+## 4b. BOT - STAR — `@STTAR1_BOT` · peer `7791593059`
+
+Read again on 2026-12-09 from 3,273 messages of the operator's account `8801351643115`
+(2026-08-27 → 12-09), after no automatic run had ever sold to it.
+
+### One sale, as the bot runs it
+
+```
+/start          ->  "- Welcome to the account reception bot . - To start, send the desired
+                     virtual account number or send /help for assistance."
++32479014386    ->  "- Enter the code sent to the number +32479014386 . /cancel"
+<login code>    ->  the SAME bubble, edited:
+                    "🇧🇪 Account +32479014386 received!
+                     ❗️ To confirm the account, please log out
+                     then return to the bot and use the button below"   [ You will get 1.10$ ]
+(sign out, press the button)
+... hours later  ->  "🎉 Congratulations, number +32479014386 confirmed"
+```
+
+**It always asks for the code.** The record hid this: a stored message keeps only its last
+words, so by the time it was read the code request had become the receipt (or the refusal),
+and every receipt sits *before* the code that produced it. Counted per number sent: 143 ×
+*number, receipt, code*; 51 × *number, rejected due to spam, code*; 6 × *number, cancel two-step,
+code*; 4 × *number, frozen, code* — and never once *number, code request, code*. The 45 code
+requests still standing are the ones the operator abandoned with `/cancel`. The first reading
+(2026-09-01) took the receipt as the usual answer to a number and left `read_otp` out of the
+dialogue, so a run sent the number and waited for a receipt that only the code could bring.
+
+**Answered before the code:** *"⚠️ ⚠️ Error, the number is already registered."* (duplicate),
+*"⚠️ Error, the number capacity for this country is full!"*. **After the code** (the edited
+bubble): the receipt, *"rejected due to spam"*, *"is frozen by the company"*, *"you must cancel
+two-step verification"* — two-step has to be off, and pre-flight holds an account that still
+has one.
+
+**An unanswered prompt outlives `/start`.** A number sent after one was answered *"⚠️ Error, the
+sent code is incorrect"* — the number read as a code (3 × straight after `/start`). `/cancel`
+always answers *"❎ The process has been canceled!"*, even with nothing open. So a run sends the
+buyer's `commands.close_code_prompt` (`/cancel`) after any offer whose code request got no
+receipt (`DialogueInterpreter.close_open_code_prompt`). `/start` still goes before every number,
+as the operator sends it (309 times): it leaves the withdraw flow, where a number reads as
+*"Sorry, this is not an address USDT"* (7 ×).
+
+**Balance and payout:** `/coin` → *"💵 Your user account in the robot: … 💰 Your balance: 0$"*;
+a payout asks *"Send your wallet address USDT- BEP20"*.
 
 ---
 

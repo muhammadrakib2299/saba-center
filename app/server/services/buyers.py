@@ -295,6 +295,9 @@ SEEDS: tuple[BuyerSeed, ...] = (
             # looks up by name (`prices`, `settings`, `account`), and one string did not
             # justify a column.
             "confirm_button": "You will get",
+            # Sent after an offer that leaves the bot's *"Enter the code"* prompt unanswered,
+            # so the next number is not read as a wrong code (2026-12-09).
+            "close_code_prompt": "/cancel",
         },
         active=True,
         requires_sign_out=True,
@@ -302,7 +305,11 @@ SEEDS: tuple[BuyerSeed, ...] = (
         # 02:31–02:32 were all confirmed between 10:28 and 10:34 — a burst about eight hours
         # later. Seeded at 12h so a sale is not chased as late before this buyer has had its
         # normal amount of time; it is a deadline for *us*, not a promise from the bot.
-        verification_seconds=12 * 3600,
+        #
+        # 25h since 2026-12-09. 174 confirmations on the operator's account came at about
+        # 1h, 6–8h or 24h after the number — 25 of them (14%) past 12h, at 24.0–25.1h, and two
+        # at 48h. At 12h every one of those rang the bell as overdue a day before it was.
+        verification_seconds=25 * 3600,
         entry="send the number — /sell is not a command here, the bot echoes it back",
         price_source="/cap",
         channel="https://t.me/+WvuURnelU2kzM2Rk",
@@ -313,23 +320,38 @@ SEEDS: tuple[BuyerSeed, ...] = (
             "the hand-over, not the end — sign out, then press. The credit arrives "
             "unprompted hours later and reconciliation reads it. 2FA must be OFF (the "
             "opposite of TG-Lion): it refuses the account until two-step is cancelled. "
-            "Sometimes asks for the login code instead of a sign-out, when it holds no "
-            "session for the number yet."
+            "Always asks for the login code first ('Enter the code sent to the number'), "
+            "then edits that message into the receipt or a refusal once the code is in."
         ),
-        # Mapped from 1,673 real messages (2026-06-03 → 09-01) plus the live chat.
+        # Mapped from 1,673 real messages (2026-06-03 → 09-01), and read again from 3,273 on
+        # 2026-12-09 — which is where the first reading turned out to be wrong.
         #
-        # There is no opening command: `/sell` is echoed back as unknown input, so the
-        # number *is* the greeting, exactly as with TG GET.
+        # There is no selling command: `/sell` is echoed back as unknown input, and the number
+        # *is* the request. `/start` goes first, as the operator sent it before every number
+        # (309 times): it answers *"Welcome to the account reception bot"* and takes the bot
+        # out of a withdraw flow, where a number reads as *"not an address USDT"* (7×).
         #
-        # `read_otp` is deliberately absent. This bot takes two paths depending on whether
-        # it already holds a session for the number: usually it answers the number with the
-        # receipt, and only sometimes with 'Enter the code sent to…'. A `read_otp` step
-        # would fire on both — spending three rate-limited code requests and 120 seconds on
-        # the common path where no code was ever asked for, which is the §77 failure exactly.
-        # The code branch stays a hand-sale until it has been watched often enough to know
-        # what decides it (**Q**: what makes this bot ask?).
+        # **The bot always asks for the login code.** The first reading said it usually
+        # answered the number with the receipt and only sometimes with *"Enter the code sent
+        # to the number +…"*, so this dialogue had no `read_otp` — and no run could ever sell
+        # here: the code it asks for never went, and the receipt never came. What the record
+        # shows is an **edit**: the bot asks for the code, and when the code arrives it turns
+        # that same bubble into the receipt (or *rejected due to spam*, *frozen*, *cancel
+        # two-step*). A stored message keeps only its last words, so every receipt in the
+        # record sits before the code that produced it — 143 times *number, receipt, code*,
+        # and never once *number, code request, code*. The requests still standing are the
+        # ones the operator abandoned with `/cancel`.
+        #
+        # An abandoned prompt outlives `/start`: the next number is read as a wrong code
+        # (*"Error, the sent code is incorrect"*). `commands.close_code_prompt` closes it after
+        # any offer that leaves one open (`DialogueInterpreter.close_open_code_prompt`).
         dialogue=[
+            {"step": "send", "text": "/start"},
+            {"step": "await", "kind": "prompt", "timeout_s": 20},
             {"step": "submit_account"},
+            {"step": "await", "kind": "code_requested", "timeout_s": 60},
+            {"step": "read_otp"},
+            # The receipt arrives as an edit of the code request; `await_reply` hears edits.
             {"step": "await", "kind": "received", "timeout_s": 120},
             {"step": "capture", "field": "quoted_price"},
             # A flag, not an action: the actual sign-out is settlement's, after the sale is
@@ -700,6 +722,8 @@ def handle_root(handle: str | None) -> str:
 # Integration templates & Guided buyer management
 # --------------------------------------------------------------------------
 
+_BOTSTAR_SEED = next(seed for seed in SEEDS if seed.key == "botstar")
+
 BUYER_TEMPLATES: dict[str, dict[str, Any]] = {
     "tglion": {
         "key": "tglion",
@@ -751,19 +775,17 @@ BUYER_TEMPLATES: dict[str, dict[str, Any]] = {
         "signout_on_duplicate": False,
         "default_markers_key": "tg_get2",
     },
+    # Built from BOT - STAR's own seed, not a copy of it (2026-12-09). The copy had drifted: no
+    # `read_otp` and no `confirm_button`, so a buyer made from it sent the number, waited for a
+    # receipt only the login code brings, and — had one come — would never have pressed the
+    # *You will get …$* button its payment waits for. One source, so it cannot drift again.
     "botstar": {
         "key": "botstar",
         "name": "Direct Receiver (BOT STAR Protocol)",
-        "description": "Direct phone number submission without /sell prefix. Requires sign-out and deferred confirmation button click. Matches @ELITETGBOT and @SuperReceiverBot.",
+        "description": "Bare phone number after /start, then the login code it asks for. Requires sign-out and a confirmation button press. Matches @ELITETGBOT and @SuperReceiverBot.",
         "transport": "bot_chat",
-        "commands": {"start": "/start", "balance": "/balance", "help": "/help"},
-        "dialogue": [
-            {"step": "submit_account"},
-            {"step": "await", "kind": "received", "timeout_s": 120},
-            {"step": "capture", "field": "quoted_price"},
-            {"step": "sign_out_required"},
-            {"step": "classify"},
-        ],
+        "commands": dict(_BOTSTAR_SEED.commands),
+        "dialogue": [dict(step) for step in _BOTSTAR_SEED.dialogue],
         "requires_sign_out": True,
         "verification_seconds": None,
         "signout_on_duplicate": False,

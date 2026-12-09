@@ -28947,3 +28947,31 @@ were begun and stopped at a usage limit, to be run again.
   database per run); the timing test's grace raised.
 - **D255 (todo §35):** `center.sabamobela.com/upload/<key>` is a key's delivery page; `/upload`
   and every other address under it is a bare 404. Links sent before stop working.
+
+## 2026-12-09 — BOT - STAR sells automatically (D256, todo §36)
+
+**Asked.** On the office PC, with 0.2.3 installed: *"our system can't sell automatically to
+botstart"* — explore `profile/8801351643115/buyer-history`, find the gaps, fix them, commit on
+`dev` locally.
+
+**Found.** 3,273 BOT - STAR messages of that account read through
+`GET /api/v1/sellers/{phone}/history/messages?buyer=botstar` and reduced to one token string per
+number sent. The bot always asks for the login code and edits that request into the result once
+the code is in; the stored record keeps the last words only, which is why the first reading
+(2026-09-01) left `read_otp` out. With it out, a run sent the number and waited for a receipt
+only the code could bring. Also: an unanswered request outlives `/start` (the next number read
+as a wrong code), and 14% of confirmations came after the 12h window.
+
+**Done.** Dialogue `/start` → prompt → number → code request → `read_otp` → receipt
+(`buyers.py`); `DialogueInterpreter.close_open_code_prompt` sends the buyer's
+`commands.close_code_prompt` (`/cancel`) after an offer that leaves a request unanswered
+(`selling.py`); window 25h; migration `c9e4a7b2d5f1` for installations already seeded;
+`docs/BUYERS.md` §4b, D256.
+
+**Checked.** `tests/test_bot_star_is_sent_the_code_it_asks_for.py` (a full sale against the
+fake: `/start`, `+number`, the code, sign-out, the button pressed; a code that never comes
+closes the prompt before the next number; a refusal before the code sends no `/cancel`; the
+migration, and a changed dialogue left alone); ruff clean.
+
+**Leaves open.** Live runs for BOT - STAR are off in this PC's own database — the owner turns
+them on, then one watched live run of one or two numbers.

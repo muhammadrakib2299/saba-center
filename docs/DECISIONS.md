@@ -8223,3 +8223,31 @@ Then nothing to shows".*
   will not answer is a miss like any other (the 404, never the error page), and no log line
   writes the key: `address_for_the_log` takes it out by its shape anywhere in an address, in
   uvicorn's line, the refused-request warning and the API's error lines alike.
+
+### D256 — BOT - STAR is sent the login code it asks for
+
+*2026-12-09. The owner: "in exe we need work on selling automatically for botstart buyer, our
+system can't sell automatically to botstart … deeply explores and analysis about the botstart".*
+
+- **What it was.** BOT - STAR's dialogue (`a7f3c81e40d2`, 2026-09-01) sent the number and waited
+  for the receipt, with no `read_otp`: the first reading of the record took *"Account +… received!"*
+  as the usual answer to a number and *"Enter the code sent to the number"* as a rare other path.
+  So a run sent the number, the bot asked for the code, the code never went, the receipt never
+  came, and no run ever sold to this buyer. The operator sold to it by hand, `/start` → number →
+  code, about 400 times.
+- **What the record really says.** The bot edits its code request into the result once the code
+  is in, and a stored message keeps only its last words, so every receipt sits before the code
+  that produced it. From 3,273 messages of the operator's account (2026-08-27 → 12-09): 143 ×
+  *number, receipt, code*, 51 × *number, rejected, code*, never once *number, code request,
+  code*; the 45 requests still standing were abandoned with `/cancel` (`BUYERS.md` §4b).
+- **What it is.** `/start` → the prompt → the number → wait for the code request → `read_otp` →
+  wait for the receipt (heard as an edit) → `sign_out_required`. Settlement signs out and presses
+  *You will get …$* as before. An offer whose code request got no receipt — the code never came,
+  a stop kept it back, the code was refused — sends the buyer's `commands.close_code_prompt`
+  (`/cancel`), because an open prompt outlives `/start` and reads the next number as a wrong code
+  (*"Error, the sent code is incorrect"*). The key is buyer data (**D17**): no other buyer has it.
+- **The window.** `verification_seconds` 12h → 25h: confirmations come at about 1h, 6–8h or 24h,
+  and 14% were past 12h — a day of false *overdue* notices each.
+- **Existing installations** get all of it from migration `c9e4a7b2d5f1`, only where the row still
+  holds what the seed wrote (dialogue and window checked apart). `live_runs_enabled` is left as it
+  is: on a PC where it is off, the operator turns it on on the Buyers page.

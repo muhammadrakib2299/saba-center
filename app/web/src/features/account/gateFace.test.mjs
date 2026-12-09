@@ -453,8 +453,8 @@ test("the sign-in's help says what the screen does not, never the foot again", (
 
 test("the sign-in faces use that help, not a copy of their foot", () => {
   const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
-  assert.match(gate, /<JourneyHelp tip=\{signinHelp\(initialised\)\} \/>/);
-  assert.match(gate, /<JourneyHelp tip=\{BROWSER_HELP\} \/>/);
+  // One screen draws both ways in since 2026-12-09: the browser's help where its button is.
+  assert.match(gate, /<JourneyHelp tip=\{browser \? BROWSER_HELP : signinHelp\(initialised\)\} \/>/);
   assert.doesNotMatch(gate, /turns on access for you/);
 });
 
@@ -475,8 +475,8 @@ test("Choose a PIN says it also opens the app next time, for a kept sign-in", ()
   assert.match(PIN_LEAD, /opens the app next time if you kept your sign-in/);
   const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(gate, /description="Next time, your PIN opens the app"/);
+  // The one sign-in screen's (the browser's button shares its box since 2026-12-09).
   assert.match(gate, /description=\{keepNote\(initialised\)\}/);
-  assert.match(gate, /description=\{keepNote\(true\)\}/);
   assert.equal(gate.split("lead={PIN_LEAD}").length - 1, 2);
 });
 

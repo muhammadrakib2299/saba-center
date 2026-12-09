@@ -1372,6 +1372,9 @@ export const api = {
   /** *Restart to update*: the window installs it, and the installer opens the new version.
    *  409 while a selling run is live, which a restart would end. */
   installUpdate: () => request<UpdateState>("/system/update/install", { method: "POST" }),
+  /** The sign-in screen has said what the update brought (2026-12-09): not said again. */
+  updateInstalledSeen: () =>
+    request<UpdateState>("/system/update/installed/seen", { method: "POST" }),
 
 
   // --- Device Permissions & System Capabilities (First-Run Permission Setup) ---
@@ -1407,6 +1410,10 @@ export type UpdateState = {
   sha256?: string | null;
   size?: number | null;
   install?: boolean;
+  /** The version running now. */
+  current?: string | null;
+  /** Set on the first start of an update, until the sign-in screen has said what it brought. */
+  installed?: { version: string; previous?: string | null } | null;
 };
 
 export type NetworkInfo = {

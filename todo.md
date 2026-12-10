@@ -1794,7 +1794,8 @@ Before `v0.2.4` is tagged — in this order:
    `sabacenter/saba-center` from 2026-11-29 18:29 UTC; reverted by `7fe1588`, live with PR #102 at
    21:54 UTC.)
 2. [x] `dev` merged to `main` (PR #154, `f9ff4686`), and `deploy.yml` green on it (run `46320464375`): the tag's commit
-   needs its own green run, or the publish job refuses.
+   needs its own green run, or the publish job refuses. *Now `c807c6c0` (PR #162), green in run
+   `48330333825` on 2026-12-09: tag that commit, or the newest `main` that has its own green run.*
 3. [ ] *Windows desktop installer* run by hand (workflow_dispatch) on `main`: the first build of
    0.2.4's installer; it publishes nothing.
 4. [!] The owner: the checks for the 617 accounts below, and a copy of
@@ -1975,7 +1976,8 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
 - [x] *Sign in with Saba MoBeLa* and the email/password form on one screen.
 - [x] The window picks up *Update now* within 5 s and hashes the installer once, not every look.
 - [x] The close question: *Exit* and *Cancel* as two plain buttons (`noLink`).
-- [ ] **Release:** add the next version's lines to `RELEASE_NOTES` before tagging it.
+- [x] **Release:** add the next version's lines to `RELEASE_NOTES` before tagging it. *0.2.4's
+  ten lines are in `whatsNew.ts` (checked 2026-12-10).*
 - [ ] **Needs the website (owner's call):** a public *newest version* answer, so a PC nobody has
   signed in on can find an update before its first sign-in.
 
@@ -1994,7 +1996,8 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
 - [x] Telegram accounts signed in on the PC by center's approval of a QR sign-in (no code, no
   shared session); a cloud password asked once on Connects / the setup step.
 - [x] `bring_connections` at the sign-in and every 10 minutes; first sync queued.
-- [ ] **Deploy:** center.sabamobela.com must run this version before PCs can bring anything.
+- [x] **Deploy:** center.sabamobela.com must run this version before PCs can bring anything.
+  *Live: PR #162, `c807c6c0`, deploy run `48330333825` (2026-12-09 15:11 UTC).*
 - [ ] **For the owner:** after deploy, sign in on a fresh PC with an account that connected a
   Telegram account and a proxy on center: Connects should say *connected from center* within a
   minute, and Telegram shows a new login.
@@ -2005,4 +2008,5 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
 - [x] Center's Inventory reads only: Sell, Sell by hand, the run console and Live run are off
   the site's screens; the server refuses the selling routes and the run queue.
 - [x] The exe's Inventory keeps Rows and the page stepper at the top right of the table.
-- [ ] **Deploy:** center must run this version for the site to stop offering selling.
+- [x] **Deploy:** center must run this version for the site to stop offering selling.
+  *Live: PR #162, `c807c6c0`, deploy run `48330333825` (2026-12-09 15:11 UTC).*

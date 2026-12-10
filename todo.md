@@ -1796,8 +1796,9 @@ Before `v0.2.4` is tagged — in this order:
 2. [x] `dev` merged to `main` (PR #154, `f9ff4686`), and `deploy.yml` green on it (run `46320464375`): the tag's commit
    needs its own green run, or the publish job refuses. *Now `c807c6c0` (PR #162), green in run
    `48330333825` on 2026-12-09: tag that commit, or the newest `main` that has its own green run.*
-3. [ ] *Windows desktop installer* run by hand (workflow_dispatch) on `main`: the first build of
-   0.2.4's installer; it publishes nothing.
+3. [x] *Windows desktop installer* run by hand (workflow_dispatch) on `main`: the first build of
+   0.2.4's installer; it publishes nothing. *Green on `c807c6c0`, run `48555598691` (2026-12-10):
+   build passed, publish skipped, artifact `Saba-Center-Setup-0.2.4` (142 MB).*
 4. [!] The owner: the checks for the 617 accounts below, and a copy of
    `%LOCALAPPDATA%\TG Sell Automations` on another disk.
 5. [ ] One real PC on 0.2.3, by hand, both ways (*Restart to update*; and closed with the update

@@ -2,24 +2,24 @@
 # docs/TECHNOLOGY.md section 1, which says so): its GitHub mirror is archived with a notice
 # that it may be deleted, and the project now lives on Codeberg. Vendoring it is still the
 # open mitigation; this comment used to claim it was already done.
-fastapi==0.165.0
-uvicorn[standard]==0.54.0
-sqlalchemy==2.1.9
+fastapi==0.166.0
+uvicorn[standard]==0.56.0
+sqlalchemy==2.1.10
 alembic==1.20.1
 pydantic==2.14.4
-pydantic-settings==2.16.3
-phonenumbers==9.0.44
+pydantic-settings==2.16.4
+phonenumbers==9.0.45
 structlog==26.1.0
-cryptography==50.0.2
+cryptography==51.0.1
 PyJWT==2.15.1         # The hub checks the website's Ed25519 tokens and the installations'
                       # DPoP proofs (app/hub/auth, D184, D186): the same version the website
                       # signs with, so both sides read a token the same way.
-pg8000==1.31.6        # The hub's own PostgreSQL (app/hub/db.py, H-10, D193): pure Python, as
+pg8000==1.31.8        # The hub's own PostgreSQL (app/hub/db.py, H-10, D193): pure Python, as
                       # the website's driver is (its owner decision of 2026-10-07), so nothing
                       # compiled is needed on a PC, in CI or in the image. The same version.
 argon2-cffi==25.1.0
 keyring==25.7.0
-httpx==0.28.1
+httpx==0.29.0
 python-multipart==0.0.34
 openpyxl==3.1.5       # The conversations export as a real workbook: names in any script,
                       # dates as dates, a sheet per kind. A UTF-8 CSV without a BOM opens as

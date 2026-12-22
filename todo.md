@@ -12,6 +12,10 @@ Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs 
 
 ## Now — 2026-12-22 (`C:\Projects\SBPro\saba-center`, a PC cloned that day; `dev`, version 0.2.4)
 
+**Also 2026-12-22, later -- Claude Code is set up for the repository (D262, §42).** `CLAUDE.md`,
+`.claude/settings.json`, five skills and two review agents are tracked. Start a new Claude Code
+session in the folder, or open `/hooks` once, for them to load. Nothing of the app changed.
+
 **Now, 2026-12-22, evening -- the server is closed, and the project runs from source on a PC.**
 The one server behind center.sabamobela.com, hub.sabamobela.com and sabamobela.com
 (185.174.252.24, Contabo) was switched off over a bill; all four names time out. The owner means to
@@ -2090,3 +2094,20 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
   `docs/design/2026-10-24-tglab-restricted-account-api-review-and-batch-2fa-design.md`,
   `docs/nodemaven/PROJECT_INTEGRATION.md` and `PROXY_WORKFLOW.md` (about the registrator's code,
   not this app's), `scripts/bench_import.py` (a benchmark run by hand).
+
+## 42. Claude Code is set up for the repository (D262, 2026-12-22)
+
+- [x] `CLAUDE.md` at the root: the project, the commands, the layers, the rules, the hard lines
+- [x] `.claude/settings.json`: what runs without a prompt, what asks, what is refused; one hook
+      (`.bat`, `.cmd` and `.ps1` files stay CRLF)
+- [x] Skills `check`, `records`, `run-app`, `fix-bug`, `release-check`; agents `code-reviewer`
+      and `security-auditor`
+- [x] `.gitignore`: the shared files tracked; a person's own and `.mcp.json` kept out
+- [x] Checked: the settings against Claude Code's schema, the hook both ways, the skill and
+      agent files, the ignore rules, the secret scan (`SESSION.md`, this day's entry)
+- [!] The owner: start a new Claude Code session in the folder (or open `/hooks` once) and trust
+      the folder, so the settings and the hook load; `/permissions` and `/hooks` show them
+- [!] The owner: `git config user.name` and `git config user.email` on this PC. It has none, and
+      this day's two commits carry the author of the commits before them
+- [ ] When center answers again and a key can be made: add the app's MCP server to your own
+      user settings, never to a file in this folder (`docs/MCP.md`)

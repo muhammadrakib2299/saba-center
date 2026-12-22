@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D261 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D262 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 92 migrations, schema head
@@ -8436,3 +8436,34 @@ request to the sign-in server.
 **Overturned by** nothing that needs doing: when a server answers again, the next start signs
 people in through it. If a server that is paid for should end the option itself, remove the
 `local` word from `start.bat` and leave `serve --local` at `never`.
+
+### D262 — The shared Claude Code set-up is tracked; a person's own and `.mcp.json` stay out (2026-12-22)
+
+Until this day `.gitignore` kept the whole `.claude/` folder out ("never part of the product"),
+and every session began by finding the same things again: which interpreter, which checks,
+which lines must not be crossed. The owner asked for a Claude Code set-up made from the project
+as it is, with nothing in it the project has no use for.
+
+- **Tracked**: `CLAUDE.md` (what the project is, its commands, layers, rules and hard lines),
+  `.claude/settings.json` (permissions and one hook), `.claude/hooks/`, `.claude/skills/`
+  (`check`, `records`, `run-app`, `fix-bug`, `release-check`) and `.claude/agents/`
+  (`code-reviewer`, `security-auditor`; they report and edit nothing).
+- **Not tracked**: `CLAUDE.local.md`, `.claude/settings.local.json` and the rest of `.claude/`
+  (a person's own, and session scratch), and `.mcp.json`, for the reason it was already
+  ignored: the one this app's MCP server needs holds an API key.
+- **Permissions**: the project's own checks run without a prompt. A push, a hard reset, a merge,
+  a release, a deploy script and `ssh` ask every time. A forced push, a push to `main`, a commit
+  with `--no-verify`, a change of the repository's visibility, any edit under `data/`, and
+  reads of what `scripts/scan_secrets.py` forbids in a commit (`.env`, `.session`, `.enc`,
+  `.db`, keys, `.har`) are refused.
+- **The hook**: after an edit, every tracked `.bat`, `.cmd` and `.ps1` file must still have
+  CRLF on every line (`.claude/hooks/windows-scripts-keep-crlf.sh`).
+- **Skills, and no `.claude/commands/`**: in current Claude Code a skill is a command too, so
+  one folder holds both.
+
+These are guard rails for an assistant, not a sandbox: a permission rule matches the text of a
+command, and Claude Code has no sandbox on Windows. The guarantees stay where they were: the
+pre-commit hook, CI on `main`, and the owner's word for a push, a merge or a tag.
+
+**Overturned by** a team that stops using Claude Code (delete the files; nothing else reads
+them), or by Claude Code changing where it looks for them.

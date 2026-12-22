@@ -441,7 +441,8 @@ At the root: [`SESSION.md`](SESSION.md) (the build log, every session, newest la
 *Where this stands* block first), [`bugs.md`](bugs.md) (every defect, with how it was reproduced
 and fixed), [`todo.md`](todo.md) (the live checkpoint, then the per-task checklists),
 [`lessons.md`](lessons.md) (what each fix taught), [`SECURITY.md`](SECURITY.md)
-(how to report a vulnerability).
+(how to report a vulnerability), [`CLAUDE.md`](CLAUDE.md) (how Claude Code works in this
+repository; its shared settings, skills and review agents are in `.claude/`, **D262**).
 
 ## Running it
 

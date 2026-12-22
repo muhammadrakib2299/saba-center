@@ -29106,3 +29106,37 @@ updated look from 2026-11-29 with Rows and the page stepper on the table's toolb
   an older `start.bat` still misreads the new file once; a program on the port that speaks no
   HTTP is still taken for the app starting. The installed apps of the team stop signing in seven
   days after the server last answered for them, and local mode is not theirs.
+
+## 2026-12-22 — Claude Code is set up for the repository (D262)
+
+The owner asked for a Claude Code set-up made from the project as it is. What exists now:
+
+- `CLAUDE.md`: what the project is, the commands, the layers, how work is done, git and
+  releases, the hard lines. For the state it points at this file's *Where this stands*.
+- `.claude/settings.json`: the project's own checks run without a prompt; a push, a hard reset,
+  a merge, a release, a deploy script and `ssh` ask every time; a forced push, a push to `main`,
+  `--no-verify`, a change of the repository's visibility, reads of secret files and edits under
+  `data/` are refused. One hook: after an edit, the tracked `.bat`, `.cmd` and `.ps1` files
+  must still be CRLF on every line.
+- `.claude/skills/`: `check`, `records`, `run-app`, `fix-bug`, `release-check` (each is a
+  command too). `.claude/agents/`: `code-reviewer` and `security-auditor`, which only report.
+- `.gitignore` tracks those and keeps out `CLAUDE.local.md`, `.claude/settings.local.json`, the
+  rest of `.claude/`, and `.mcp.json` as before.
+
+**Checked.** `settings.json` parses and uses only keys and hook events of Claude Code 2.1.355's
+own schema (11 rules allow, 23 ask, 32 refuse). The hook exits 0 on the repository as it is,
+exits 2 naming the file on a batch file saved with LF in a scratch repository, and 0 again
+after `unix2dos`. The seven skill and agent files parse, and each name is its folder's or its
+file's. `git check-ignore` keeps the personal files out and lets the shared ones in.
+`scripts/scan_secrets.py --tracked` is clean. `npm --prefix app/web test`, the form the
+settings allow: 484 pass, 0 fail.
+
+**Not checked, not done.** No code changed, so the Python suite was not run again (this day's
+run: 2944 passed, 222 skipped, 1 failed, the path-case test that fails on untouched code too).
+No new Claude Code session has loaded the settings and the hook yet: they load at the next
+start, or when `/hooks` is opened once. No `.mcp.json` and no `.claude/settings.local.json`
+were made: the app's MCP server needs an API key that only center gives, and center is closed.
+The *Branch* row above still names the commits as they were before this day's two pushes.
+
+**State.** `dev` = `bd00467c` (local mode and the mended `start.bat`) and this commit after it.
+`main` is unchanged.

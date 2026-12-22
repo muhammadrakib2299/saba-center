@@ -5550,3 +5550,134 @@ day. Nine defects, each found on that PC or in what was built to mend the one be
   test_the_old_folder_is_matched_as_windows_matches_it` fails on this PC on the untouched code as
   well (a path compared by its letters' case); it is the one failure the records name for another
   PC on 2026-12-09.
+
+---
+
+## 2026-12-23 — a number a buyer has was dialled by *Verify*, and a slash read as a letter's case
+
+Found on 2026-12-22 in the log of a real import on the owner's PC, and by reading the one test
+that had been red on this PC and another since 2026-12-09.
+
+- **RESOLVED, high — *Verify* dialled numbers a buyer already has (D140).** The import took in
+  338 accounts at 15:10 UTC and held 117 back, undialled, as D140 decides. All 117 were
+  dialled between 17:19 and 17:25: Telegram answered *no longer knows this session* for 113,
+  and 4 were not reached. No harm is seen this time, because a key that is already gone can end
+  nobody's session; one that still worked could have ended the buyer's. (The log masks the
+  numbers, so the counts are of masked numbers, and it does not name the button. The timing and
+  the tasks are those of *Verify* over a selection.) *Cause:* the import's scan asks the books
+  (`importing.held_back_by_a_sale`); the door behind *Verify now*, *Fresh exit* and *Change
+  proxy* (`inventory.refuse_dial`) read the row alone, where such a number is *set aside* like
+  any other. *Fresh exit · N* acts on a query with no door behind it
+  (`inventory.fresh_exit_can_reach`) and had the same hole. *Fix:*
+  `inventory.refuse_a_buyers_number`, asked by that door and restated in that query: 409
+  `account.sold_before`, naming the buyer and the date. A sale marked refused, or a release by
+  hand, lets the number go as D140 says.
+  `tests/test_verify_does_not_dial_a_number_a_buyer_has.py` (23 tests; the 7 that
+  press a door are red on the old code; each of the fix's twelve conditions was taken out in turn
+  on a scratch copy, and each time a test failed).
+- **RESOLVED, low — a stored path written with `/` was not followed to the renamed data folder on
+  Windows.** `data_folder._moved` compared the old folder's letters without regard to case and its
+  separators exactly, so `C:/Users/…/TG Sell Automations/backups` was not *under*
+  `C:\Users\…\TG Sell Automations`. The entry of 2026-12-22 (evening), and *Where this stands*,
+  called this *a path compared by its letters' case* and NOT OURS. Both were wrong: the case was
+  handled, the separator was not, and the fault was the code's. Linux never showed it, because
+  both paths have `/` there. No row the app writes itself is known to have had it (imports and
+  the *Backup folder* are written with Windows' own separator). *Fix:* both sides are compared in
+  one spelling, and what is stored keeps the rest of the path as it was written. Thirteen tests
+  more in `tests/test_stored_paths_follow_the_renamed_data_folder.py`, twelve of them with
+  Windows' own spellings given as text, so that a Linux run asks them too.
+- **RESOLVED, high — seven other ways still dialled a number a buyer has.** Measured on scratch
+  data with the first fix in place, for a sale and for an open receipt alike. *Sign out other
+  devices* and *Clear all data* ran to their end against the in-memory Telegram, and both end the
+  other devices, the buyer's own sign-in among them: their guard, `possession.with_a_buyer`, knew
+  *offered* and *held*, not *set aside*. *Read login code*, *Scan conversations again* and the
+  frozen recheck were queued. By themselves, the hourly retry took such a number once it was filed
+  *Dead* while unreachable, and the nightly pass once it was *Dead* and *alive*. *Fix:* the
+  refusal is where every dial of a stock account is built (`verification.build_credential`, which
+  raises `BuyersNumberError`), so a task queued before the hold opens nothing either, and ends as
+  an answer instead of three failures. The doors say it earlier, with the buyer's name, and the
+  two passes leave the number out. One dial still goes through, the sign-out that ends the buyer's
+  own sale (`ends_the_sale`, `settlement`). `tests/test_no_door_dials_a_number_a_buyer_has.py`
+  (75 tests with the next entry's; 42 of the first 44 red on the old code).
+- **RESOLVED, high — what a review of that fix found before it was committed.** 30 of 32 new tests
+  red on it.
+  - *The end of a waiting period put the number back on sale.* The hourly pass
+    (`possession.sweep`) released a set-aside number whose date had come and queued its *Verify*, or
+    the sign-out of its other devices; on sale, the guard no longer asked about it. The pass leaves
+    it where it is. A cloud-password reset due on such a number was queued every hour; it is
+    refused, and the hourly reset passes leave the number out.
+  - *Only a set-aside number was asked about.* One never verified, held for its sign-out, or locked
+    behind a password was dialled. The books are asked about those too (`inventory.who_has_it`).
+    A held one can still be given a new exit: its sign-out needs one that works.
+  - *TG Lab opened it.* Telegram Portable or the Android one, signed in, connects as the number the
+    moment it starts. Refused, and for a sold number too.
+  - *A fresh exit queued before the hold* still looked for a new exit for it. It looks for none.
+  - *The question was slow.* Its first form looked through all messages once per message: 8.6
+    seconds for the count behind *Fresh exit · N*, which Inventory asks for every few seconds (1,500
+    accounts and 20,000 messages, made up). It reads them once now: 0.3 seconds, on a busy PC.
+    Never in a running app.
+- **OPEN, medium — a number that is for sale is not asked about.** A run dials what is for sale, and a
+  person's release puts a number there, so the guard leaves that state alone. So a number that was
+  in stock and *sellable* before its receipt was read is dialled, and can be offered to another
+  buyer: the run's own check reads sales, not receipts (`sold_before(..., receipts=False)`).
+  `todo.md` §44; it waits for the owner's word.
+- **OPEN, low — three smaller ones from the same review.** No index serves *which buyer has this
+  number* (about 0.1 seconds a question over 20,000 messages); one is a migration of the live
+  database. `price_sync` does not close an account whose *who are you* raises, so it reads *in use*
+  until a restart (older than this change). A set-aside number whose own sale still owes a sign-out
+  and has no exit can only be released by hand.
+
+**Found in the owner's imports of 2026-12-22 and 23, from the log (numbers masked) and the code.
+The two high ones are fixed, the other two are open.**
+
+- **RESOLVED, high — a receipt known only from a buyer's chat held no number back (D140).** The
+  hold asked for a sale, or an offer with `handover_ack_at`. Only a selling run writes that moment
+  (`selling.py`); a receipt read back from the chat (`reconciliation._apply`, *received*) makes a
+  settled offer without it. Measured on scratch data with TG GET's own words: *Account
+  received*, and *Account received* then *Please wait 24 hours*, both left `ledger.sold_before`
+  empty, and the number was imported as ordinary stock with one dial queued. A new PC, whose books
+  are rebuilt from the chats, is where it shows. *Fix:* `ledger.sold_before` also reads the
+  buyer's newest word about the number in its own chat: it took it, waits for it or paid for it,
+  and the number is held; it refused it, and the number is free. A sale a person marked refused
+  since then frees it too. The hold outlives the messages, which go when their Telegram account is
+  deleted. Nothing is written for it: `handover_ack_at` on such an offer would make it owe a
+  sign-out. The same conditions serve the list and the SQL (`ledger.a_buyer_has`), where they
+  were written twice. `tests/test_a_receipt_read_in_the_chat_holds_the_number_back.py` (24 tests).
+  **What it does not reach:** a number that is for sale already (the open entry above). In the log
+  82 numbers were noted *sold before* and not held, 45 of them dialled since 23:54, and 5 of those
+  signed in, which puts a number on sale. The rest are asked about before any dial. How many are such receipts and how many are refusals, which rightly hold nothing,
+  the log does not say: the account's note does (*took it*, *would not verify it*, *refused it*).
+- **RESOLVED, high — a connected account that Telegram had signed out went on reading
+  *connected*.** Its key stopped working between 17:10 and 17:16 UTC on 2026-12-22, for a reason
+  the log does not give. The price pass met *no longer knows this session's key* every minute for
+  hours and still counted it as an account to try (`price_sync.no_seller_reachable`, `tried: 1`),
+  which only an authorised row is. The reconnect was refused with *already connected*, for a QR
+  code after it had been scanned. *Cause:* the one job that files it, `seller_health`, is off
+  whatever the settings say (D175); the price pass, the books, the history and the scan each read
+  *dead* and wrote it nowhere but in their own report. *Fix:* the question itself files the answer
+  (`sellers.open_seller`'s `whoami`), and so does a key that Telegram refuses at the connect. The
+  scan asks no such question and files it from the key's own error. A reader that never asks (a
+  run, a watched hand-sale) files nothing; the prices ask every minute. A network failure still
+  changes nothing, and a database that is busy does not become the reader's answer. The bell
+  names the account and the way back (`seller_signed_out`), also while another account still
+  works. `tests/test_a_signed_out_account_does_not_read_connected.py` (24 tests).
+- **OPEN, medium — the proxy check passes an exit that cannot carry Telegram.** 972 of 973 checks said
+  *ok*, and dials through the same gateway failed 48 times in the two sessions, nearly all with a
+  reset (`[WinError 64]`) or a web page (*HTTP 400*). `proxies.probe` asks `api.telegram.org:443`,
+  not the account's data centre. The same was found on 2026-11-18 and mended for *Fresh exit*
+  alone (`exit_carries_telegram`). Most of those accounts were reached on a later try.
+- **OPEN, low — a test asks the real internet.** `tests/test_device_permissions.py` runs the *Device
+  access* page's own check (`device_permissions._v_api_access`), which opens a bare connection to
+  `api.telegram.org:443`, then to `8.8.8.8`, and closes it. No account and no data. Four other
+  files point a socket at `8.8.8.8` to learn this PC's own address. All pass with both blocked, but
+  no test should reach a real host. Seen by running the suite with every outside connection
+  written down.
+- **OPEN, low — a test that can fail on a busy Windows PC.**
+  `test_a_server_ended_outright_leaves_nothing_that_blocks` failed once in a rerun with three test
+  runs side by side, and passed in the whole suite and three times alone. From a virtualenv it
+  kills the launcher, and the server behind it lives 1 to 3 ms longer (8 of 8 measured), lock
+  and all. The test starts the next one inside that gap. The app is not at fault.
+- **OPEN, low — jobs that cannot run in local mode are queued all the same.** `hub_sync` was queued
+  and skipped 76 times, about once a minute, with a warning each time, and `bring_connections` 11
+  times: *nobody here is signed in with this computer's key*. Nothing breaks; the log's real
+  warnings are lost among them.

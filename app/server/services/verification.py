@@ -115,7 +115,9 @@ class VerificationReport:
     """Which fate it was filed under — ``dead`` or ``banned``. Empty when nothing was refused."""
 
 
-def build_credential(session: Session, account: Account) -> AccountCredential:
+def build_credential(
+    session: Session, account: Account, *, ends_the_sale: bool = False
+) -> AccountCredential:
     """Assemble everything needed to dial as this account.
 
     Secrets are decrypted here, in the service layer, so the adapter never touches the
@@ -131,7 +133,14 @@ def build_credential(session: Session, account: Account) -> AccountCredential:
     a provider's placeholder, with no account for that provider connected here, raises
     :class:`ProxyAccountMissing` (a ``NoExitError``) from ``proxies.current_exit`` — so the same
     doors refuse it in its own words, and the provider is never sent the placeholder.
+
+    **Not a buyer's number either** (**D140**, 2026-12-23): one that is not for sale and that a
+    buyer has (``inventory.who_has_it``) raises :class:`BuyersNumberError`. Asked here because every door that asked for itself left
+    another one open. ``ends_the_sale`` is for the one dial a buyer is owed on its own number, the
+    sign-out that finishes its sale (``settlement``).
     """
+    if not ends_the_sale:
+        inventory.refuse_a_buyers_number(account)
     vault = Vault()
     api_hash = secret_box.decrypt(
         account.api_hash_enc, table="accounts", column="api_hash", row=account.phone

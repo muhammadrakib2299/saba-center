@@ -38,7 +38,7 @@ from sqlalchemy import and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .domain.errors import LockedError, NoExitError
+from .domain.errors import BuyersNumberError, LockedError, NoExitError
 from .domain.states import TaskState
 from .infra.db import session_scope, utcnow
 from .infra.logging import get_logger
@@ -1156,8 +1156,8 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
         # Telegram has ended the account's session: nothing was read, and no retry changes that.
         # This fell through to `report["counts"]["total"]` — a KeyError on each of three tries, a
         # run left *running* for each, and *Failed: 'total'* on the first sync's screen (the setup
-        # review's S2). An answer, then, as the inventory scan gives; the account's next health
-        # check marks it signed out.
+        # review's S2). An answer, then, as the inventory scan gives. The scan has marked the
+        # account signed out (`sellers.note_signed_out`).
         from .services.seller_health import SIGNED_OUT
 
         with session_scope() as session:
@@ -2137,11 +2137,12 @@ def _execute(
                 log.info("task.deferred_locked", task_id=task_id, kind=kind)
         _current_task_id.reset(token)
         return True
-    except NoExitError as exc:
+    except (NoExitError, BuyersNumberError) as exc:
         # The account has no exit, so the dial would have left from this machine's own IP
         # (review T2). An answer rather than a failure, the way §258 files every refusal no
         # retry can change: the door says it before anything is queued, and this is for work
         # queued before the exit was cleared. Three attempts would find no exit three times.
+        # The same for a number a buyer has, queued before it was set aside (**D140**).
         with session_scope() as session:
             declined = session.get(Task, task_id)
             assert declined is not None

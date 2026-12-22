@@ -551,7 +551,7 @@ async def settle(
             )
 
         try:
-            credential = verification.build_credential(session, account)
+            credential = verification.build_credential(session, account, ends_the_sale=True)
         except NoExitError as exc:
             # Before anything is written, and inside this transaction, so the hold taken above
             # goes with it (review T2). A sign-out from this machine's own IP is the one call

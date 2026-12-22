@@ -125,7 +125,14 @@ def create_scan(session: Session, account_id: int) -> ConversationScan:
 
     This single-active-scan rule is the task-level idempotency: a double click gets a 409
     instead of a second task, and a worker retry reuses the same ``scan_id``.
+
+    A number set aside because a buyer has it is not scanned (**D140**): a scan is a dial.
     """
+    from . import inventory
+
+    account = session.get(Account, account_id)
+    if account is not None:
+        inventory.refuse_a_buyers_number(account)
     if _active_scan(session, account_id=account_id) is not None:
         raise ConflictError("A conversation scan is already running for this account.")
     scan = ConversationScan(account_id=account_id, status=ConversationScanStatus.PENDING)
@@ -733,8 +740,9 @@ async def run_seller_scan(
     There is no account lease here (a seller is not inventory): the single worker consumer is
     what keeps two clients off one session file. The client is always closed in ``finally``.
     """
+    from ..infra.telegram import VerifyOutcome, VerifyResult
     from ..infra.telegram.gateway import FloodWait
-    from .sellers import SellerBusyError, _note_flood_wait, open_seller
+    from .sellers import SellerBusyError, _note_flood_wait, note_signed_out, open_seller
 
     client = None
     phone: str | None = None
@@ -787,6 +795,10 @@ async def run_seller_scan(
             log.info(
                 "seller_conversation_scan.session_dead", scan_id=scan_id, detail=str(exc)[:120]
             )
+            if phone is not None:
+                # This scan asks for the chats and never who the account is, which is where every
+                # other reader files it.
+                note_signed_out(phone, VerifyResult(VerifyOutcome.DEAD, detail=str(exc)[:200]))
             return {"scan_id": scan_id, "total": 0, "counts": {}, "session_dead": True}
         raise
     finally:

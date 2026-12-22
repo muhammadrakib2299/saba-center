@@ -1296,6 +1296,7 @@ def login_code(
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("That account is sold; its session is gone.")
+    inventory.refuse_a_buyers_number(account)
     inventory.refuse_undialable(account)
     task = enqueue(
         session,

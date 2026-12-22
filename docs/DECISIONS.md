@@ -4632,6 +4632,21 @@ what a re-imported sold number should be asked; this is the answer.
 - **A person releases it by hand**, as any set-aside number. While the sale stands no other
   buyer is offered it; if the buyer gave it back, the sale is marked refused (**D142**) and the
   number is free at the next ask — nothing on the row has to be cleared.
+- *Amended 2026-12-23:* **not dialled** is the rule for every dial, not the import's alone. It is
+  refused where the dial is built (`verification.build_credential`, `BuyersNumberError`), so a
+  door nobody has thought of meets it too, and at each door in words. 117 numbers held back at an
+  import had been dialled two hours later, by a door that looked at the row alone. The one
+  exception is the sign-out that ends the buyer's own sale.
+- *Amended 2026-12-23:* **asked of every number that is not for sale**: set aside, never verified,
+  held, or locked behind a password (`inventory.who_has_it`). One that is for sale is not asked
+  about: a person released it, or a run put it back after the buyer's answer, and a run dials it.
+  A waiting period that ends does not put such a number on sale. TG Lab does not open it. A held one
+  may be given a new exit, because its sign-out needs one.
+- *Amended 2026-12-23:* **a buyer has a number when its own chat says so**, with no run of ours
+  behind it: its newest word is that it took the number, waits for it or paid for it, and no sale
+  has been marked refused since. It is read from the messages and written nowhere, because
+  `handover_ack_at` is what makes an offer owe a sign-out. It holds a number at import; one that
+  was in stock already is not moved by it, and is refused at a dial unless it is for sale.
 
 **What does not change.** Nothing already `sold`. Nothing is signed out, sent or priced. The
 rule reads the books alone and never `imported_at`, which a re-import over a dead row does not
@@ -4967,6 +4982,11 @@ page"*). What was added then:
   state. A stuck row carries `retry_at` (`unreachable.next_try_at`, the rules `unreachable.due`
   reads) and Inventory says *unreachable · retry in 2h 5m*; a row nothing retries says so and
   names the two buttons.
+
+*Amended 2026-12-23:* `seller_health` stays off, and a connected account that Telegram has signed
+out is filed all the same, by whichever pass asks it who it is (`sellers.open_seller`). The
+prices ask every minute. Filing it had been that job's alone, so the account read *connected*
+for hours (`bugs.md`, 2026-12-23).
 
 **Not decided here.** The button *Try a fresh exit* runs the same chain, switch on or off: a
 person who asks for a fresh exit gets the other provider's when its own has none. The hand

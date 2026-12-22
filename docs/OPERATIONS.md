@@ -838,6 +838,35 @@ given up for good, ask the provider for these, or for the disk:
 | the website's own database and files | every account people sign in with, their authenticators and their switches | every account is made again there, each with a new authenticator |
 
 A PC's own `data\` folder was never on the server, and is as safe as that PC and its backups.
+**It is no copy of the server either:** a PC's backup sets hold that PC's database and vault and
+nothing of center, the hub or the website. GitHub's secrets are the pipeline's SSH access, and
+none of the keys below.
+
+**First of all: keep the disk (2026-12-23).** Until a copy has been opened somewhere else, the old
+server's disk is the only one there is.
+
+1. **Ask Contabo in writing** until what date the disk is kept, and that nothing on it is
+   deleted, reinstalled or given to another customer before then. Paying the bill to have it back
+   for a month costs less than what is on it.
+2. **Take the whole disk** where they offer it: a snapshot or an image, or their rescue system
+   and a copy from there. It cannot leave out something this list forgot.
+3. **Failing that, these, and all of them.** The two settings files first; they are small, and
+   the rest cannot be read without them:
+   - `/opt/saba-center/deploy/.env`. `HUB_MASTER_KEY` opens every account stored in the hub,
+     `HUB_INTAKE_PRIVATE_KEY` what clients have sent and the worker has not opened yet, and
+     `HUB_BLIND_KEY` finds a number among them. `CENTER_PEPPER` belongs to center's vault.
+   - `/opt/saba/infrastructure/contabo/.env`, the website's.
+   - the volumes and folders of the table above. Copy a database's volume while its container is
+     stopped, or make a dump.
+4. **Nothing is merged to `main` before the copy is made**, and no deploy is started by hand. A
+   deploy that finds the server writes to it, and `deploy/deploy.sh` makes new keys where it
+   finds none.
+5. **Two copies, on two disks, neither of them this PC's own**, encrypted: whoever has the
+   settings file and the volumes has every account. Never in git, in a chat or in an e-mail.
+6. **A copy is good when it has been opened**: both settings files name every key that
+   `deploy/docker-compose.yml` asks for (look at the names, never print the values); the hub
+   started from the copy on a machine with no way out to the internet opens one stored account;
+   center's vault opens. Only then is the old server given up.
 
 **A new server: where the pieces are.** There is no single runbook for it yet; these are the parts.
 

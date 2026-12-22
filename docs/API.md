@@ -486,6 +486,9 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  (`account.flood_wait`, **D103**): the dial could only meet the
                                  wait again. A task that reaches one anyway answers
                                  `flood_wait` without dialling, and changes nothing.
+                                 409 for a number **a buyer has** and that is not for sale
+                                 (`account.sold_before`, **D140**), naming the buyer: a dial
+                                 can end the buyer's own session.
                                  409 for a sold account (terminal) and for a row with no API
                                  credentials (`account.undialable`): both used to be queued and
                                  fail three times into a dead task (§258). A task that reaches
@@ -505,7 +508,8 @@ POST   /accounts/{phone}/sessions/end
                                  S3): one `offered` by a run, one `offered` by hand once
                                  a login code has been read for it, or one `held` with
                                  any offer of it still open (neither `settled` nor
-                                 `aborted`) — after a hand-over the buyer's own sign-in
+                                 `aborted`), or one not for sale that the books or the
+                                 buyer's chat say it has (**D140**) — after a hand-over the buyer's own sign-in
                                  is one of the other devices. The sentence names the
                                  buyer, and the offer when one is open. A task that reaches
                                  such a number anyway (it was queued while the number was
@@ -685,7 +689,8 @@ POST   /accounts/reproxy:unreachable   the same *Fresh exit* for **every** unrea
                                  describe different accounts. Answers {unreachable, queued};
                                  a number already waiting for one is not queued twice. The set
                                  is the unreachable accounts a fresh exit can help — not sold,
-                                 not `offered`, not without API credentials (§258) — and
+                                 not `offered`, not a buyer's (**D140**; a `held` one is
+                                 counted, its sign-out needs an exit), not without API credentials (§258) — and
                                  `stats.unreachable` counts exactly it
 GET    /accounts/unreachable:proposal   the one question the retry ladder puts to a person
                                  (§260): the accounts still in the pool whose dials have not
@@ -1974,7 +1979,9 @@ POST   /tglab/prepare/portable   {phone, resend_proxy?} → {client, account{pho
                                  Portable in `data/telegram_portable/{phone}`. The proxy deep link
                                  only while the profile's Telegram has not used the port;
                                  `resend_proxy` sends it anyway. 409 `tglab.no_exit` for an account
-                                 with no exit — never a direct launch
+                                 with no exit — never a direct launch; 409 `account.sold` and
+                                 `account.sold_before` for a number that is sold or that a buyer
+                                 has (**D140**)
 POST   /tglab/prepare/android    {phone, serial?} → the same shape, plus {serial, apk{action:
                                  installed · updated · kept · none, version, package}}. `adb
                                  reverse` to the account's Android port; the APK only when the
@@ -2370,6 +2377,7 @@ are explicit:
 | `proxy.account_not_connected` | The account's exit carries a provider's password placeholder (`KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD`) and no account for that provider is connected here — *"This account's proxy is NodeMaven, and no NodeMaven account is connected here. Connect it on Connects → Proxy and it is checked again."* Nothing was sent to the provider (`bugs.md`, 2026-11-18). Every dial answers it (a hand sale's sign-out as `settlement.no_exit`, with these words); a verification answers `unreachable` in these words instead, and the exit check `not_connected`. Connect the account first |
 | `telegram.timeout` | A call on an account's open connection was not answered in time (**D104**) — the exit may have stopped carrying it. Not a verdict about the account. On a task it is a failure that is tried again; a task stopped at its ceiling says *stopped after N minutes without finishing* |
 | `account.flood_wait` | Telegram asked this number to wait (**D103**). *Verify now* answers it while the wait is running; *Fresh exit*, *Change proxy* and a move to a proxy account answer it until Telegram has answered the number again, because the miss was not the exit's. The account's `flood_until` carries the date; nothing needs doing |
+| `account.sold_before` | A buyer has the number, and it is not for sale (set aside, never verified, held or locked behind a password): a sale that buyer has not refused, or a receipt nothing has closed (**D140**). The buyer's own chat counts as its receipt. Every door that dials answers it, naming the buyer and the date: *Verify now*, *Fresh exit*, *Change proxy* and a move to a proxy account (not for a *held* number, whose sign-out needs an exit), *Read login code*, *Scan conversations*, cancelling a password reset, the frozen recheck and TG Lab's two *open* buttons (*Sign out other devices* as `account.with_a_buyer`, *Clear all data* as `account.not_scrubbable`). A task queued before the hold ends *skipped* with these words. Mark that sale refused, or release the number, once the buyer has given it back |
 | `backup.failed` | A backup file could not be written, or was written and could not be opened again, so nothing took its name (**D100**). On a task, not a route: the `backup` task fails with it and is retried. A restore that cannot write its target says it too |
 | `price.stale` | No fresh price for a targeted country and the operator did not override |
 

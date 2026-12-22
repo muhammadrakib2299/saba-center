@@ -73,6 +73,7 @@ POST /api/v1/imports {source_path}  → 202, import row created
              **a number a buyer already has** — a sale it has not refused, or an
              open receipt — is taken in but SET ASIDE and NOT dialled, with a
              dated line naming the buyer; a person releases it by hand  [D140]
+             (every other dial refuses it too, but the sign-out that ends its sale)
  4. copy     into vault/accounts/<phone>/  (temp + fsync + rename)       [I1]
  5. derive   country from E.164 · proxy tuple → registry · api_hash and
              twoFA encrypted · canonical credential extracted            [B4, V2]
@@ -883,7 +884,8 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
         └─ D57, unchanged: from the account's own connection, before a hand-over
            and never after one, and Telegram refuses it for a day after signup.
            Nobody has to remember that date: the hourly `possession_sweep` does
-           it the moment the day is up and the row goes ready on its own, so this
+           it the moment the day is up and the row goes ready on its own (not a number
+           a buyer has: that one stays where it is, D140), so this
            button — and its bulk form — are ways of asking *sooner*.
            *Never after* is enforced since 2026-11-11 (review S3): a number a
            buyer has — `offered` by a run, `offered` by hand once a login code
@@ -1287,7 +1289,10 @@ directory.
 **A connected account is then kept honest and managed:**
 
 ```
-every 5 min    seller_health sweep: a cheap whoami ONLY per authorised account, never stock (a
+at each read   whichever pass asks the account who it is (prices: every minute) files a signed-
+               out one: authorized=0, a reconnect reason, a warning in the bell
+every 5 min    (switched off, D175)
+               seller_health sweep: a cheap whoami ONLY per authorised account, never stock (a
                snapshot enumerates up to 500 dialogs — doing THAT every few minutes earns a flood
                wait, §49 E — so the routine sweep is whoami only) · a DEAD session flips
                authorized=0 with a reconnect reason (never a sign-out) · UNREACHABLE never

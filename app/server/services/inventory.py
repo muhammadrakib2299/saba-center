@@ -11,12 +11,12 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Select, and_, exists, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, and_, exists, func, not_, or_, select
+from sqlalchemy.orm import Session, object_session
 
 from ..config import MAX_PAGE_SIZE
 from ..domain.buyer_messages import BuyerEvent
-from ..domain.errors import ConflictError, NoExitError, NotFoundError
+from ..domain.errors import BuyersNumberError, ConflictError, NoExitError, NotFoundError
 from ..domain.phones import country_name
 from ..domain.states import (
     AccountDisposition,
@@ -1392,6 +1392,65 @@ def refuse_undialable(account: Account, *, needs_exit: bool = True) -> None:
         raise NoExitError.for_phone(account.phone)
 
 
+#: Where the books are asked whether a buyer has the number (**D140**): set aside, and in stock
+#: but not for sale. A number **for sale** is not asked about: a person released it, or a run put
+#: it back after the buyer's answer, and a run dials it. Nor an *offered* one, which the sale in
+#: progress dials, nor a *sold* one, which every door refuses for that alone.
+_ASKED_OF_THE_BOOKS = (
+    Availability.QUARANTINED,
+    Availability.UNVERIFIED,
+    Availability.HELD,
+    Availability.LOCKED_2FA,
+)
+
+
+def who_has_it(account: Account) -> str | None:
+    """Which buyer has this number, in words, or ``None`` (**D140**).
+
+    Asked of the books each time (``ledger.sold_before``), as the import's scan asks it. So a sale
+    the buyer refused lets the number go with nothing to clear, and a number a person released by
+    hand is that person's word.
+    """
+    if account.availability not in _ASKED_OF_THE_BOOKS:
+        return None
+    session = object_session(account)
+    if session is None:
+        # The books cannot be asked, and *not asked* must not read as *nobody has it*.
+        raise RuntimeError("who_has_it needs an account its session still holds")
+    from . import ledger
+
+    held = ledger.sold_before(session, [account.phone]).get(account.phone)
+    if held is None:
+        return None
+    aside = account.availability is Availability.QUARANTINED
+    return f"{account.phone} is {'set aside' if aside else 'with a buyer'}: {held.words}"
+
+
+def refuse_a_buyers_number(account: Account) -> None:
+    """Refuse to dial a number that a buyer has (**D140**).
+
+    The number is the buyer's, and a dial can end the buyer's own session. The import's scan
+    asked this (``importing.held_back_by_a_sale``) and the doors a person presses did not: on
+    2026-12-22 a real import held 117 numbers back, and all of them were dialled two hours later.
+
+    ``verification.build_credential`` asks it for every dial of a stock account. The doors ask it
+    too, so that a person is told at once instead of by a task.
+    """
+    who = who_has_it(account)
+    if who is not None:
+        raise BuyersNumberError(
+            f"{who}. A dial can end the buyer's own session, so it is not dialled. If the buyer "
+            "gave the number back, mark that sale refused or release the number first."
+        )
+
+
+def is_a_buyers():
+    """:func:`who_has_it` as SQL, for a query that acts on every row it finds."""
+    from .ledger import a_buyer_has
+
+    return and_(Account.availability.in_(_ASKED_OF_THE_BOOKS), a_buyer_has(Account.phone))
+
+
 def fresh_exit_can_reach() -> tuple:
     """The accounts *Fresh exit · N* counts and acts on — whose last dial never reached Telegram.
 
@@ -1402,6 +1461,9 @@ def fresh_exit_can_reach() -> tuple:
 
     Nor one whose miss was a wait Telegram named (review T3): its exit carried that answer, and
     :func:`refuse_dial` refuses the same account one at a time.
+
+    Nor one a buyer has (**D140**), which it refuses too, unless it is *held*: that one can still
+    owe its sign-out, and the sign-out needs an exit.
     """
     return (
         Account.deleted_at.is_(None),
@@ -1411,6 +1473,7 @@ def fresh_exit_can_reach() -> tuple:
         Account.api_id.is_not(None),
         Account.api_id != 0,
         Account.api_hash_enc.is_not(None),
+        or_(Account.availability == Availability.HELD, not_(is_a_buyers())),
     )
 
 
@@ -1433,11 +1496,18 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
 
     An account with **no** exit has nothing to keep (:func:`exit_in_doubt`), and these doors are
     its way out; every other door refuses to dial it (review T2).
+
+    **A number a buyer has is not dialled**, on its own exit or a new one
+    (:func:`refuse_a_buyers_number`, **D140**). A *held* one is given a new exit all the same: its
+    sale can still owe the buyer a sign-out, which no dead exit carries. The verify that follows
+    is refused where the dial is built.
     """
     if account.availability is Availability.SOLD:
         raise ConflictError(
             "That account is sold — there is nothing left to dial.", code="account.sold"
         )
+    if not (new_exit and account.availability is Availability.HELD):
+        refuse_a_buyers_number(account)
     if new_exit and account.availability is Availability.OFFERED:
         raise ConflictError(
             "That account is being offered to a buyer right now; its exit stays as it is until "

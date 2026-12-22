@@ -26,7 +26,7 @@ from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
 from ..infra.telegram import AccountSnapshot, VerifyOutcome, VerifyResult
 from ..infra.vault import atomic_write_bytes
-from . import audit, sync_runs
+from . import sync_runs
 from .sellers import open_seller, seller_photo_path
 
 log = get_logger("seller_health")
@@ -75,9 +75,7 @@ def _store_snapshot(row: SellerAccount, snapshot: AccountSnapshot) -> None:
         log.info("seller_health.photo_not_stored", phone=row.phone, detail=str(exc)[:120])
 
 
-async def check_one(
-    phone: str, *, snapshot: bool = False, chats: bool = True, actor: str = "scheduler"
-) -> str:
+async def check_one(phone: str, *, snapshot: bool = False, chats: bool = True) -> str:
     """One account's health check: ``whoami``, and — only when asked, or the first time —
     a snapshot. Returns the :class:`VerifyOutcome` value, and records the result on the row.
 
@@ -126,31 +124,8 @@ async def check_one(
                     row.username = result.identity.username
             if snapshot_result is not None:
                 _store_snapshot(row, snapshot_result)
-        elif result.outcome in (
-            VerifyOutcome.DEAD,
-            VerifyOutcome.BANNED,
-            VerifyOutcome.NEEDS_2FA,
-        ):
-            # The auth key is gone — the account genuinely is no longer connected. This is the
-            # state the page needs to surface honestly, rather than reading "connected" until
-            # a price pull fails hours later. A session Telegram stopped at the password step is
-            # not connected either; it used to arrive here as *dead* (todo.md §2a), and now says
-            # what the operator has to do.
-            row.authorized = False
-            row.last_error = (
-                "Telegram is asking this account for its cloud password — reconnect it and "
-                "enter the password."
-                if result.outcome is VerifyOutcome.NEEDS_2FA
-                else SIGNED_OUT
-            )
-            audit.record(
-                session,
-                action="seller.deauthorized",
-                actor=actor,
-                entity_type="seller",
-                entity_id=phone,
-                after={"reason": result.outcome.value, "detail": result.detail[:200]},
-            )
+        # *Dead*, *banned* and *asks for its password* were filed by the question itself, as for
+        # every other reader (`sellers.note_signed_out`): the account is no longer connected.
         elif result.outcome is VerifyOutcome.UNREACHABLE:
             # Never demote on a network/proxy failure — a transient outage is not a sign-out.
             row.last_error = f"Could not reach Telegram: {result.detail}"[:300]
@@ -159,7 +134,7 @@ async def check_one(
         return result.outcome.value
 
 
-async def sweep(*, actor: str = "scheduler") -> dict:
+async def sweep() -> dict:
     """One health pass over every connected account, recorded as a ``sync_runs`` row."""
     with session_scope() as session:
         due = due_sellers(session)
@@ -174,7 +149,7 @@ async def sweep(*, actor: str = "scheduler") -> dict:
 
     updated = failed = 0
     for phone in phones:
-        outcome = await check_one(phone, actor=actor)
+        outcome = await check_one(phone)
         if outcome == "alive":
             updated += 1
         elif outcome in ("dead", "banned", "needs_2fa", "unreachable", "gone"):
@@ -197,7 +172,7 @@ async def sweep(*, actor: str = "scheduler") -> dict:
     return {"checked": len(phones), "updated": updated, "failed": failed}
 
 
-async def sync_one_seller(phone: str, *, actor: str = "operator", chats: bool = True) -> dict:
+async def sync_one_seller(phone: str, *, chats: bool = True) -> dict:
     """ "Sync now" for one card: a health check recorded as a per-account ``sync_runs`` row, so
     the account's own Sync history shows it (the 15-minute sweep records one aggregate run).
 
@@ -208,7 +183,7 @@ async def sync_one_seller(phone: str, *, actor: str = "operator", chats: bool = 
             session, kind="seller_health", target_type="seller", target_id=phone
         ).id
 
-    outcome = await check_one(phone, snapshot=True, chats=chats, actor=actor)
+    outcome = await check_one(phone, snapshot=True, chats=chats)
     alive = outcome == "alive"
 
     with session_scope() as session:

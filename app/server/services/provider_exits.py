@@ -319,6 +319,7 @@ def refuse_move(session: Session, account: Account, provider: str) -> None:
 #: How the preview counts a refusal: the short words the dialog prints beside a provider.
 _SKIP_WORDS = {
     "account.sold": "sold",
+    "account.sold_before": "with a buyer",
     "account.offered": "being offered",
     "account.undialable": "cannot be dialled",
     "account.no_country": "no country",

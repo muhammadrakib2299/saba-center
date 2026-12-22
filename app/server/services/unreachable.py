@@ -34,7 +34,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, not_, or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ValidationError
@@ -91,7 +91,8 @@ def _in_a_streak():
     Not a sold account (terminal), not one offered right now (a run or a hand sale is on it),
     not a row with no credentials (§258), and of the set-aside ones only those marked **dead**
     — the fate a Telegram answer overturns. A frozen, banned, deleted, waiting or duplicate row
-    is a decision a retry cannot improve on, and a ``locked_2fa`` one is the 2FA path's.
+    is a decision a retry cannot improve on, and a ``locked_2fa`` one is the 2FA path's. Nor one
+    a buyer has (**D140**): that dial can end the buyer's own session.
     """
     return and_(
         Account.deleted_at.is_(None),
@@ -108,6 +109,7 @@ def _in_a_streak():
                 Account.disposition == AccountDisposition.DEAD,
             ),
         ),
+        not_(inventory.is_a_buyers()),
     )
 
 
@@ -124,7 +126,7 @@ def next_try_at(account: Account, *, now: datetime | None = None) -> datetime | 
     is off — and it is the word that sends a person to *Try a fresh exit*.
 
     :func:`_in_a_streak` and :func:`due`, restated for one row already in memory, so a page of
-    fifty costs no query: in a streak that has not run out, something the ladder may dial, the
+    fifty asks only about the rows in a streak: in one that has not run out, something the ladder may dial, the
     switch on. The moment is the last try plus the wait for that many misses, or the end of a
     wait Telegram named when that is later (review T3) — the two clocks :func:`due` obeys. The
     pass is hourly, so the dial follows within the hour after it.
@@ -144,6 +146,10 @@ def next_try_at(account: Account, *, now: datetime | None = None) -> datetime | 
     if account.unreachable_since <= now - GIVE_UP_AFTER:
         return None
     if not automatic():
+        return None
+    # Last, because it is the one question here that costs a query: only a row the ladder would
+    # dial asks it, and not one that is for sale.
+    if inventory.who_has_it(account) is not None:
         return None
     at = (
         account.unreachable_last_at + wait_after(account.unreachable_attempts)

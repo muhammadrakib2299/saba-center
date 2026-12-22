@@ -37,7 +37,7 @@ from ..domain.errors import AppError, ConflictError, NotFoundError
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import SellerAccount
-from ..infra.telegram import LoginOutcome, VerifyOutcome, get_gateway
+from ..infra.telegram import LoginOutcome, VerifyOutcome, VerifyResult, get_gateway
 from ..infra.telegram.gateway import ChatMessage, DialogMeta, FloodWait, Identity
 from . import audit
 
@@ -192,13 +192,27 @@ class _LockedSellerSession:
     Everything else is delegated untouched, so this is invisible to the code that uses it.
     """
 
-    def __init__(self, inner, lock: threading.Lock) -> None:
+    def __init__(self, inner, lock: threading.Lock, phone: str) -> None:
         self._inner = inner
         self._lock = lock
+        self._phone = phone
         self._released = False
 
     def __getattr__(self, name: str):
         return getattr(object.__getattribute__(self, "_inner"), name)
+
+    async def whoami(self):
+        """Ask the account who it is, and file the answer when it is *signed out*.
+
+        Here, because every reader of a connected account comes through :func:`open_seller`. The
+        price pass, the books and the history each met a dead key and wrote it in their own
+        report alone, so on 2026-12-22 the card read *connected* for hours after Telegram had
+        signed the account out (``bugs.md``, 2026-12-23).
+        """
+        who = await self._inner.whoami()
+        if who.outcome in SIGNED_OUT_OUTCOMES:
+            _file_a_sign_out(self._phone, who)
+        return who
 
     async def close(self) -> None:
         try:
@@ -230,10 +244,27 @@ async def open_seller(phone: str) -> _LockedSellerSession:
         lock.release()
         _note_flood_wait(phone, exc.retry_after_s)
         raise
-    except BaseException:
+    except BaseException as exc:
         lock.release()
+        from .possession import session_revoked
+
+        if session_revoked(exc):
+            # Telegram refused the key at the connect, before anybody could ask who it is.
+            _file_a_sign_out(phone, VerifyResult(VerifyOutcome.DEAD, detail=str(exc)[:200]))
         raise
-    return _LockedSellerSession(inner, lock)
+    return _LockedSellerSession(inner, lock, phone)
+
+
+def _file_a_sign_out(phone: str, who) -> None:
+    """:func:`note_signed_out`, for a reader in the middle of its work.
+
+    A database that is busy for a moment must not become the reader's answer, nor keep it from
+    giving the account back. The next read meets the same key and files it then.
+    """
+    try:
+        note_signed_out(phone, who)
+    except Exception as exc:
+        log.warning("seller.sign_out_not_filed", phone=phone, error=str(exc)[:200])
 
 
 def _note_flood_wait(phone: str, seconds: int, *, on_the_card: bool = True) -> None:
@@ -735,13 +766,17 @@ class TelegramUnreachable(AppError):
     title = "Telegram could not be reached"
 
 
-def _deauthorise(phone: str, who) -> None:
-    """Write down what a live read just learned: the session is gone.
+#: Telegram's verdicts on the session itself. *Unreachable* is the network's, and is not one.
+SIGNED_OUT_OUTCOMES = frozenset({VerifyOutcome.DEAD, VerifyOutcome.BANNED, VerifyOutcome.NEEDS_2FA})
 
-    Only ``seller_health.check_one`` used to do this, on its fifteen-minute clock. Until it
-    ran, every read answered *no longer authorised — connect it again* while the row still
-    said ``authorized``, so the reconnect the error pointed at was refused with *already
-    connected*: a dead end, and the card read "connected" the whole time.
+
+def note_signed_out(phone: str, who) -> None:
+    """Write down what a live read just learned: the session is gone. Once.
+
+    Only ``seller_health.check_one`` used to do this, on its own clock, and that job is off
+    (**D175**). Until it ran, every read answered *no longer authorised — connect it again*
+    while the row still said ``authorized``, so the reconnect the error pointed at was refused
+    with *already connected*: a dead end, and the card read "connected" the whole time.
     """
     with session_scope() as session:
         row = session.scalar(select(SellerAccount).where(SellerAccount.phone == phone))
@@ -772,14 +807,13 @@ async def _require_alive(client, phone: str) -> None:
     """``whoami`` before a live read, with each answer filed where it belongs.
 
     *Dead*, *banned* and *needs a password* are Telegram's verdicts on the session and are
-    written to the row (:func:`_deauthorise`); *unreachable* is the network's, changes
+    written to the row by the question itself; *unreachable* is the network's, changes
     nothing, and is answered as such rather than as "connect it again".
     """
     who = await client.whoami()
     if who.outcome is VerifyOutcome.ALIVE:
         return
-    if who.outcome in (VerifyOutcome.DEAD, VerifyOutcome.BANNED, VerifyOutcome.NEEDS_2FA):
-        _deauthorise(phone, who)
+    if who.outcome in SIGNED_OUT_OUTCOMES:
         raise ConflictError(f"+{phone} is no longer authorised. Connect it again.")
     raise TelegramUnreachable(
         f"Could not reach Telegram through +{phone}'s connection"

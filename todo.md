@@ -10,7 +10,15 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-12-22 (`C:\Projects\SBPro\saba-center`, a PC cloned that day; `dev`, version 0.2.4)
+## Now — 2026-12-23 (`D:\saba-center`; `dev`, version 0.2.4)
+
+**2026-12-23 -- on `dev`, pushed, not merged.** A number a buyer has is not dialled by any door or
+pass, also when only the buyer's chat says so, **unless it is for sale** (**D140**, §43, §44). A
+connected account that Telegram signs out is shown as signed out, with a warning (§44). The paths
+stored under the old data folder are followed whichever separator they are written with (§43). The
+app on the owner's PC runs with it since 02:25 that day. **Before anything else, the owner's:** Contabo
+is asked in writing to keep the old server's disk (`docs/OPERATIONS.md` §13). Separate and open: the
+proxy check (§45), the log noise of local mode (§46), a test that asks the internet (§47).
 
 **Also 2026-12-22, later -- Claude Code is set up for the repository (D262, §42).** `CLAUDE.md`,
 `.claude/settings.json`, five skills and two review agents are tracked. Start a new Claude Code
@@ -19,8 +27,8 @@ session in the folder, or open `/hooks` once, for them to load. Nothing of the a
 **Now, 2026-12-22, evening -- the server is closed, and the project runs from source on a PC.**
 The one server behind center.sabamobela.com, hub.sabamobela.com and sabamobela.com
 (185.174.252.24, Contabo) was switched off over a bill; all four names time out. The owner means to
-buy a server from another provider; no date. `main` = `c807c6c0` (PR #162) is the last thing
-deployed; `dev` is ahead of it and takes all of today's work (the owner: no other branch). Done
+buy a server from another provider; no date. `c807c6c0` (PR #162) is the last thing deployed;
+`main` is `2d1d0945` (PR #163, merged that day, its deploy failed: §43). `dev` takes all of today's work (the owner: no other branch). Done
 today, §41: `start.bat` mended (the list is there), and **local mode** (**D261**), so that a PC can be
 signed in to while the sign-in server gives no answer. **Next, the owner's:** sign in on this PC in
 local mode (an email and a password chosen there, the recovery key saved somewhere that is not this
@@ -2107,7 +2115,66 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
       agent files, the ignore rules, the secret scan (`SESSION.md`, this day's entry)
 - [!] The owner: start a new Claude Code session in the folder (or open `/hooks` once) and trust
       the folder, so the settings and the hook load; `/permissions` and `/hooks` show them
-- [!] The owner: `git config user.name` and `git config user.email` on this PC. It has none, and
-      this day's two commits carry the author of the commits before them
+- [x] The owner: `git config user.name` and `git config user.email` on this PC. It had none, and
+      this day's two commits carry the author of the commits before them. *Set, seen 2026-12-23*
 - [ ] When center answers again and a key can be made: add the app's MCP server to your own
       user settings, never to a file in this folder (`docs/MCP.md`)
+
+## 43. A number a buyer has is not dialled by *Verify*; paths with either separator (2026-12-23)
+
+- [x] `inventory.refuse_dial` and `inventory.fresh_exit_can_reach` ask the books as the import does
+      (`tests/test_verify_does_not_dial_a_number_a_buyer_has.py`)
+- [x] `data_folder._moved` compares with either separator; the test red on this PC since
+      2026-12-22 is green (`tests/test_stored_paths_follow_the_renamed_data_folder.py`)
+- [x] Committed and pushed to `dev` on the owner's word, 2026-12-23. `main` is as it was
+- [x] The seven other ways to dial such a number: refused where the dial is built
+      (`verification.build_credential`), at each door in words, and left out by the two passes
+      (`tests/test_no_door_dials_a_number_a_buyer_has.py`)
+- [x] What the review of it found: the end of a waiting period, numbers not set aside but not for
+      sale either, TG Lab, a fresh exit queued earlier, and a question that took 8.6 seconds
+- [ ] An index for *which buyer has this number* (`buyer_messages.event_phone`). It is a migration of
+      the live database, so it waits for the owner's word
+- [ ] `price_sync`: close an account whose *who are you* raises (`bugs.md`, 2026-12-23, OPEN, low)
+- [!] **The owner, urgent:** the old server's disk, kept and copied whole (`docs/OPERATIONS.md` §13).
+      No copy of it was found on this PC on 2026-12-23 (searched by file name), and GitHub holds
+      only the pipeline's SSH access
+- [ ] `main` is `2d1d0945` (PR #163, merged 2026-12-22). Its checks passed and its deploy stopped at
+      a server that does not answer (run `51099545601`). Nothing more goes to `main` before the old
+      server's disk is copied: a deploy that finds a server writes to it
+
+## 44. What the owner's imports of 2026-12-22 and 23 showed (`bugs.md`, 2026-12-23)
+
+- [x] A receipt known only from the buyer's chat holds its number back (**D140**)
+      (`tests/test_a_receipt_read_in_the_chat_holds_the_number_back.py`)
+- [x] Whoever reads *dead* from a connected account files it signed out, and the bell says so;
+      `seller_health` stays off (**D175**)
+      (`tests/test_a_signed_out_account_does_not_read_connected.py`)
+- [x] The owner started the app again on 2026-12-23 at 02:25, so it runs with both
+- [!] The owner: connect the Telegram account again (*Profile*, *Reconnect*), if it is not yet
+- [!] The owner: numbers **for sale** that a buyer has. They are not asked about, because a run dials
+      what is for sale. Of 82 noted *sold before* and not held, 5 had signed in at the last count.
+      Read the note before verifying or selling one: *took it* or *would not verify it* is a number
+      the buyer has, *refused it* is not
+- [ ] Set those aside by the app instead of by eye: find them and ask a person before any is moved, and
+      do it when a receipt is read for a number in stock. It changes live rows, so it waits for the
+      owner's word
+
+## 45. The proxy check asks what *Fresh exit* asks (`bugs.md`, 2026-12-23, OPEN, medium)
+
+- [ ] `proxies.probe` connects to `api.telegram.org:443`, not to a data centre, and passes exits that
+      then fail to carry Telegram. Ask `exit_carries_telegram`, as *Fresh exit* has since 2026-11-18
+
+## 46. Jobs that cannot run in local mode are not queued (`bugs.md`, 2026-12-23, OPEN, low)
+
+- [ ] `hub_sync` (once a minute) and `bring_connections`: skipped each time, with a warning each time
+
+## 47. A test asks the real internet (`bugs.md`, 2026-12-23, OPEN, low)
+
+- [ ] Stand in for the *Device access* page's internet check and for the look-up of this PC's own
+      address, and keep every connection out of the PC blocked in `tests/conftest.py`, so that a new
+      one fails
+
+## 48. A test waits for the launcher and not for the server (`bugs.md`, 2026-12-23, OPEN, low)
+
+- [ ] `tests/test_a_stale_lock_never_blocks_a_start.py`: after `kill()`, wait for the server's own
+      process (`server.pid`) before asking for its lock

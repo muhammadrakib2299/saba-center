@@ -187,7 +187,7 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
     "others" (**D46**), so ending them ends the sale: the buyer is signed out and never pays
     (review **S3**, 2026-11-11).
 
-    Two states say the number is with a buyer:
+    Three states say the number is with a buyer:
 
     * ``offered`` — a sale is in progress. A run takes possession itself, from its own
       connection, before its first message. The one thing left for a task is a **hand-sale
@@ -202,6 +202,10 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
       *inside* the sign-out door (``settling``: the sale written, the archive not verified).
       A number the operator is merely keeping has no such offer, and one a person released
       is ``sellable`` again: their word that the buyer does not have it.
+    * **not for sale, and a buyer has it** (**D140**): the books or the buyer's own chat say so
+      (``inventory.who_has_it``), whether it was set aside for that or came in before anybody
+      knew. Not asked until 2026-12-23, and *Sign out other devices* and *Clear all data* went
+      through on such a number.
 
     *Any* offer, not the newest. An offer written after the hand-over says nothing about who
     has the number: a hand-sale closed unrecorded is ``aborted``, and the history sync files
@@ -236,14 +240,14 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
                 "and a login code has been read for it"
             )
     elif account.availability is not Availability.HELD:
-        return None
+        return inventory.who_has_it(account)
     still_open = open_offer(session, account.phone, besides=reservation)
     if still_open is not None:
         return (
             f"{account.phone} is with {_buyer_name(session, still_open)} "
             f"(offer #{still_open.id} is not closed)"
         )
-    return None
+    return inventory.who_has_it(account)
 
 
 def refuse_with_a_buyer(session: Session, account: Account) -> None:
@@ -765,6 +769,11 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
         )
     ).all()
     for account in due:
+        # Back on sale it would be dialled, and nothing asks about a number that is on sale. It
+        # stays where it is until the buyer gives it back or a person releases it (**D140**).
+        if inventory.who_has_it(account) is not None:
+            left_alone.append(account.phone)
+            continue
         # A cloud-password reset is not over on the day — Telegram has to be asked again, and
         # only its answer puts the account back. That task releases it (D59).
         if account.waiting_kind == "twofa_reset":

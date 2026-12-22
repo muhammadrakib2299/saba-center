@@ -629,7 +629,37 @@ def collect(session: Session) -> list[dict]:
         )
         or 0
     )
-    if not authorized_sellers:
+    # Signed out at Telegram's end, which is not the same as *none connected*: this one was
+    # working, and nobody here asked for it to stop. Said for each such account, also while
+    # another still works. An account a person disconnected is inactive, and is not one.
+    signed_out = session.scalars(
+        select(SellerAccount)
+        .where(
+            SellerAccount.authorized.is_(False),
+            SellerAccount.active.is_(True),
+            SellerAccount.last_error.is_not(None),
+        )
+        .order_by(SellerAccount.created_at)
+    ).all()
+    if signed_out:
+        names = ", ".join(f"+{row.phone}" for row in signed_out)
+        out.append(
+            Notice(
+                key="seller_signed_out",
+                severity="critical",
+                title="A connected Telegram account is signed out"
+                if len(signed_out) == 1
+                else f"{len(signed_out)} connected Telegram accounts are signed out",
+                detail=(
+                    f"Telegram has ended the session of {names}. Until it is connected again, no "
+                    "prices are read and nothing is offered through it. Open it in Profile and "
+                    "press Reconnect."
+                ),
+                to="/profile",
+                count=len(signed_out),
+            )
+        )
+    elif not authorized_sellers:
         out.append(
             Notice(
                 key="no_seller",
@@ -640,7 +670,7 @@ def collect(session: Session) -> list[dict]:
                 count=1,
             )
         )
-    elif not active_sellers:
+    if authorized_sellers and not active_sellers:
         out.append(
             Notice(
                 key="sellers_all_paused",

@@ -1132,3 +1132,35 @@ assumed, and what to do differently next time.
 - **Two names that differ by a capital are one name on Windows.** `fromCenter.ts` beside
   `FromCenter.tsx` was read in its place by the type checker here, and would have been two
   files on the server that builds the release.
+
+## 56. A rule kept at one door, and a red test with the wrong name on it (2026-12-23)
+
+- **When a rule says *not*, list everything that could do it.** D140 said *not dialled* and was
+  built where the dial of that day came from, the import. Three buttons dialled the same number
+  through another door for five weeks (§36, once more). The list was made this time by pressing
+  every door on a scratch copy, and it found two worse than the one reported.
+- **Seven doors are closed at the one place they lead to.** The refusal at each door is for the
+  person who presses it. What makes the rule hold is the refusal where the dial is built, which a
+  door written next year meets as well (§40).
+- **A guard that asks about a state is passed by whatever changes the state.** The refusal asked
+  about set-aside numbers, and an hourly pass took them out of that state by itself. List what
+  *leaves* the state as well as what dials.
+- **Measure a query at the size it will meet.** It answered at once over a test's three messages and
+  took 8.6 seconds over 20,000. The test that holds it now reads SQLite's plan, not a clock.
+- **Have it read by somebody who did not write it, before the commit.** 90 tests were green and 37
+  sabotaged conditions caught, and all of them asked only what their author had thought of.
+- **The place that asks a question can file its answer.** Five passes learned that an account was
+  signed out, and one of them wrote it down: the one that was switched off.
+- **A red test can be red for nothing.** Three of a new file's tests failed on the old code because
+  the pass they press had stopped earlier for want of a chat, not because of the defect. They
+  went on failing on the new code, which is what gave them away.
+- **A query that acts is a door.** *Fresh exit · N* takes its rows from a `WHERE` and asks no
+  function about them. A rule given to the function alone would have left it open.
+- **One rule in Python and in SQL is written once, or a test asks both.** It was written twice, with
+  every shape a hand-over leaves put to the two. A day later the rule grew, and the conditions
+  were made one list that both read. The test stayed.
+- **"Fails on untouched code too" is not a diagnosis.** A red test was carried for two weeks as a
+  known failure of the PC, under a cause nobody had checked. Three calls with three spellings
+  showed another one, in our code.
+- **A test of Windows' paths gives them as text.** Built from `tmp_path`, both sides are written in
+  the machine's own way, and Linux could not see what Windows failed on.

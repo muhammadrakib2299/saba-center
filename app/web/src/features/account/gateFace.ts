@@ -258,6 +258,67 @@ export function signinMissing(email: string, password: string): SigninMissing | 
   return null;
 }
 
+/**
+ * The sign-in screen while the sign-in server is closed and this PC checks its own sign-ins:
+ * local mode (**D261**, `services/local_mode.py`). What the screen says otherwise is all the
+ * website's -- the Saba MoBeLa account, the authenticator code that comes next, the team
+ * manager's switch, the browser's way in -- and none of it is so here, so each has its own
+ * sentence. Whether local mode is on is the server's word (`Session.local_mode`).
+ *
+ * `usersExist` false is a PC nobody has signed in on. The person there is choosing an email and a
+ * password, not being checked against any, so the password is typed twice (`repeatProblem`).
+ */
+export type LocalFace = {
+  lead: string;
+  /** the line above the form: why this screen is not the usual one, and what to type */
+  note: string;
+  /** the `?` */
+  help: string;
+  foot: string;
+  /** nobody has signed in on this PC: the email and the password are being chosen */
+  choosing: boolean;
+};
+
+export function localFace(usersExist: boolean): LocalFace {
+  const why = "The sign-in server is not answering, so this PC checks the sign-in itself: local mode.";
+  const foot = "Local mode ends by itself when the sign-in server answers again.";
+  if (!usersExist) {
+    return {
+      lead: "Choose the email and password for this PC",
+      note: `${why} Nobody has signed in here yet, so choose the email and password you will use. With the email of your Saba MoBeLa account, everything on this PC stays yours when the server is back.`,
+      help: "This first sign-in makes this PC's vault and shows its recovery key once, to save. The password needs at least 10 characters, with a letter and a digit, and you will be the owner of this PC.",
+      foot,
+      choosing: true,
+    };
+  }
+  return {
+    lead: "Use the email and password of this PC",
+    note: `${why} Sign in with the email and password you use on this PC. No code is asked.`,
+    help: "The email you signed in with on this PC, and the password as it was the last time you signed in here. Nobody new can be added until the sign-in server answers again.",
+    foot,
+    choosing: false,
+  };
+}
+
+/**
+ * The password of a first sign-in in local mode, typed a second time. Nothing has that password
+ * to check it against, and it becomes the one that opens this PC's vault: a slip of a key would
+ * leave the recovery key as the only way back in.
+ */
+export function repeatProblem(
+  password: string,
+  again: string,
+): { text: string; tone: "info" | "bad" } | null {
+  if (!again) {
+    return {
+      text: "Type the password again, so a slip of a key cannot lock you out.",
+      tone: "info",
+    };
+  }
+  if (again !== password) return { text: "The two passwords are not the same.", tone: "bad" };
+  return null;
+}
+
 export type SigninNotice = {
   text: string;
   /** `info` where the form in front of the person is the way on; `bad` where it is not. */

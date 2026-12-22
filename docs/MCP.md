@@ -21,7 +21,7 @@ refuses any key, and everything it asks is in the audit trail as `key:<name>`.
 1. **Start the app** as usual, and leave it running. The tools are read from the running
    app; a client that starts while the app is off is told so, and most clients do not ask
    again until they are restarted.
-2. **Make a key.** On `center.sabamobela.com`, open **API keys** (`/api-keys`) → *New key* (API keys is server-only and its own sidebar page since 2026-11-23). Tick **nothing**: a key with no scopes
+2. **Make a key.** On `center.sabamobela.com`, open **API keys** (`/api-keys`) → *New key* (API keys is server-only and its own sidebar page since 2026-11-23; center is closed since 2026-12-22, so no key can be made on screen until a server answers again — `docs/OPERATIONS.md` §13). Tick **nothing**: a key with no scopes
    reads everything the tools need and can change nothing (**D106**). Copy the token; it is
    shown once.
 3. **Tell your MCP client to run the server.** Three things: the app's own Python, the
@@ -157,6 +157,9 @@ It is still in your MCP client's settings. Treat that file as you treat the key.
   specification site could not be reached from where this was built.)
 
 ## The remote server, on center.sabamobela.com (H-50, D233)
+
+*Closed with its server since 2026-12-22 (`docs/OPERATIONS.md` §13); what follows is how it works
+when center answers.*
 
 *Built 2026-11-25.* The same idea, without running anything on the agent's PC: an MCP server
 inside center itself, at **`https://center.sabamobela.com/api/v1/mcp`** (Streamable HTTP,

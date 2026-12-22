@@ -18,7 +18,8 @@ import { api, type FromCenter as FromCenterState } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { Button, Callout, SecretInput, problemOf } from "../../components/ui";
-import { useOnAServer } from "../account/session";
+import { useLocalMode, useOnAServer } from "../account/session";
+import { fromCenterLead } from "./fromCenterLead";
 
 /** What one entry of the last pass says, in words. */
 export function fromCenterWords(said: string): { text: string; tone: "good" | "info" | "bad" } {
@@ -81,6 +82,7 @@ function PasswordRow({
 
 export function FromCenter({ className }: { className?: string }) {
   const onAServer = useOnAServer();
+  const localMode = useLocalMode();
   const queryClient = useQueryClient();
   const state = useQuery<FromCenterState>({
     queryKey: ["sellers-from-center"],
@@ -113,15 +115,14 @@ export function FromCenter({ className }: { className?: string }) {
     ...Object.entries(pass.proxies ?? {}).map(([provider, said]) => ({ name: provider, said })),
   ];
   const asked = typeof pass.at === "number";
+  const lead = fromCenterLead({ asked, brought: entries.length, localMode });
 
   return (
     <Callout tone="neutral" compact icon={<Icon.Refresh size={13} {...ICON} />} className={className}>
       <div className="space-y-1">
         <p className="font-medium text-ink">From center.sabamobela.com</p>
-        {!asked ? (
-          <p>Looking for the Telegram and proxy accounts you connected on center…</p>
-        ) : entries.length === 0 ? (
-          <p>Everything you connected on center is connected here too.</p>
+        {lead !== null ? (
+          <p>{lead}</p>
         ) : (
           <ul className="space-y-0.5">
             {entries.map(({ name, said }) => {
@@ -146,9 +147,12 @@ export function FromCenter({ className }: { className?: string }) {
             onDone={refresh}
           />
         ))}
-        <Button variant="link" size="sm" loading={now.isPending} onClick={() => now.mutate()}>
-          Check center again
-        </Button>
+        {/* Not in local mode (D261): center is the server that is not answering. */}
+        {localMode ? null : (
+          <Button variant="link" size="sm" loading={now.isPending} onClick={() => now.mutate()}>
+            Check center again
+          </Button>
+        )}
       </div>
     </Callout>
   );

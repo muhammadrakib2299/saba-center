@@ -71,6 +71,7 @@ from . import (
     center,
     installation_vault,
     kept_sign_ins,
+    local_mode,
     login_history,
     passwords,
     permissions,
@@ -1195,8 +1196,9 @@ def _complete_login(
             "ip": ip,
             "device": parse_user_agent(user_agent).label,
             # How they were vouched for: the form through the sign-in server, the password
-            # this PC last saw it accept, or a hand-off from the website (**D128**).
-            "via": via or ("offline" if offline else "saba_center"),
+            # this PC last saw it accept, a hand-off from the website (**D128**), or this PC
+            # itself in local mode (**D261**).
+            "via": via or _vouched_for_by(offline),
         },
     )
     # A session is handed out only for a person the database already holds. The route's own
@@ -1583,6 +1585,12 @@ def _the_code_is_what_is_owed(refusal: gateway.CenterRefusal) -> bool | None:
     return None
 
 
+def _vouched_for_by(offline: bool) -> str:
+    if offline:
+        return "offline"
+    return local_mode.VIA if local_mode.active() else "saba_center"
+
+
 def _keep_if_asked(
     session: Session,
     user: User,
@@ -1664,6 +1672,7 @@ def _link_member(
             password=password,
             full_name=member.display_name,
             role=UserRole.OWNER if _nobody_linked_yet(session) else UserRole.MEMBER,
+            via=local_mode.VIA if local_mode.active() else "saba_center",
         )
         _note_account(user, member)
         _clear_failures(f"id:{identifier.strip().lower()}")
@@ -3384,7 +3393,10 @@ def status(
         "vault_pending_until": pending_until(pending_id) if vault_required else None,
         "handoff_offered": handoff_offered(),
         # The form's *Forgot password?*: the website's own page, made of this app's settings.
-        "password_reset_url": gateway.password_reset_url(),
+        # In local mode that page is on the closed server (D261), so it is not offered.
+        "password_reset_url": None if local_mode.active() else gateway.password_reset_url(),
+        # The sign-in is checked on this PC, not by the sign-in server (D261): the form says so.
+        "local_mode": local_mode.active(),
         # The copy on a server (D125): the screens leave the Windows-only parts out (V2b).
         "on_a_server": get_settings().server_mode,
         # The installed app (D237): the screens leave start.bat's parts out, its window first.

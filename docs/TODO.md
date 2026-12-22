@@ -1,8 +1,10 @@
 # TODO
 
 > **Current live checkpoint & active checklists live in root [`todo.md`](../todo.md)** (currently
-> **`2026-11-29`**, `origin/main` at `0029a7fb`, `v0.2.3` shipped, `0.2.4` on `dev` (D251 data
-> folder move), CI tests restored in `a648b248`; `§29`–`§30` open). Historical backlog items below remain as a reference archive.
+> **`2026-12-22`**: the server closed over a bill and the project run from source on a PC until a
+> new one stands, `origin/main` at `c807c6c0`, `v0.2.3` the last release, `0.2.4` on `main` and
+> `dev` and not tagged; `§41` is that day's). Historical backlog items below remain as a reference
+> archive: what they say of the server is as it was when written.
 
 The backlog and open operational notes below follow `ROADMAP.md` (*phases and why*) and `SESSION.md` (*history*).
 Status: `[ ]` open · `[~]` in progress · `[!]` blocked on the operator · `[x]` done

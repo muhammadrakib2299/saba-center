@@ -68,7 +68,10 @@ email, password and authenticator code to the Saba Center gateway (`TGSELL_CENTE
 and the project switch for this app (key `tg_sell`). There is no sign-up, no claim and no vault-key-only sign-in
 any more: the first person the gateway signs in on a PC is its owner. When the gateway cannot
 be reached, a person who has signed in here through it before may sign in for seven days after
-it last answered for them, with the password it last accepted and no code.
+it last answered for them, with the password it last accepted and no code. An app that
+`start.bat` started may check the sign-in itself while the gateway gives no answer — **local
+mode** (**D261**): `/auth/session` then says `local_mode: true`, `/auth/login` asks for no code,
+and on a PC with nobody on it the first sign-in makes its owner from the email and password sent.
 
 ### 2b. A program, not a person — API keys (D75)
 
@@ -184,7 +187,7 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    handoff_offered, password_known, screen_locked,
                                    screen_pin_set, recovery_key_unsaved, users_exist,
                                    login_required, claim_required, user,
-                                   on_a_server, installed_app,
+                                   on_a_server, installed_app, local_mode,
                                    client_ip, client_label, device} — `user` is the person
                                    behind the session (null for a passphrase-only one);
                                    `client_label` is "Local" for a loopback/private address
@@ -194,7 +197,10 @@ GET  /auth/session                 → {initialised, unlocked, authenticated, ro
                                    account* (D128); `password_known`: false only for a person
                                    made by a hand-off who has never used the form here;
                                    `on_a_server`: the screens leave the Windows-only
-                                   parts out (V2b); `installed_app`: the installed app's
+                                   parts out (V2b); `local_mode`: this PC checks its own
+                                   sign-ins while the sign-in server gives no answer (D261) —
+                                   no code is asked, and neither the browser's way in nor
+                                   the password-reset link is offered; `installed_app`: the installed app's
                                    server (`TGSELL_WINDOW_SHELL=electron`, which its shell
                                    sets), so the screens leave out what is `start.bat`'s —
                                    the window controls, *Start with Administrator rights* and

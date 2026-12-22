@@ -125,7 +125,7 @@ The UI handles dense multi-select Inventory filtering, Live Runs monitoring, pri
 |--------|---------|
 | **A Chromium window in application mode** (`--app=http://127.0.0.1:8765`) ✅ | What `start.bat` opens: portable Chromium or system Chrome/Edge/Brave, frameless, with single `×` control. |
 | **Electron wrappers (`desktop/` v0.2.3 shipped / 0.2.4 on `dev` & `client-desktop/` v0.1.0)** ✅ | Self-updating team installer (`desktop/`, **D247**, **D251** data-folder move on `0.2.4`, releases `v0.2.0`–`v0.2.3` shipped via `windows-desktop.yml`, `ci.yml` runs its 11 `node --test` files) + clients' Electron app (`client-desktop/`, DPAPI `safeStorage`, Electron fuses, 36 unit tests). |
-| **Hosted Web (`center.sabamobela.com` & `hub.sabamobela.com`)** ✅ | Live Docker deployment on Contabo serving server-only Hub, AI Assistant, Remote MCP, API keys, Account Lab, and client/hub APIs (local `tunnel.bat` removed in **D219**). |
+| **Hosted Web (`center.sabamobela.com` & `hub.sabamobela.com`)** ✅ | Docker deployment — live on Contabo until that server was switched off over a bill on 2026-12-22, and waiting for a server from another provider (`docs/OPERATIONS.md` §13) — serving server-only Hub, AI Assistant, Remote MCP, API keys, Account Lab, and client/hub APIs (local `tunnel.bat` removed in **D219**). |
 
 ## 5. Infrastructure
 

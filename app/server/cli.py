@@ -1030,7 +1030,8 @@ def _open_when_listening(
 def cmd_serve(args: argparse.Namespace) -> int:
     # Not ``uvicorn.run``: with a browser tab open it could not be stopped, and a second Ctrl+C
     # skipped the app's own shutdown (bugs.md §1, §2). ``serving`` owns the server that fixes both.
-    from . import serving
+    from . import console, serving
+    from .services import local_mode
 
     settings = get_settings()
     host = settings.host
@@ -1045,6 +1046,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
         if not active:
             return 0
         print(f"http://{host}:{settings.port}")
+        # Where people sign in for this run (D261), before the app answers anybody.
+        for line in local_mode.begin(args.local):
+            print(line, flush=True)
         # `--open` is the launcher's wish; TGSELL_OPEN_BROWSER / TGSELL_OPEN_DESKTOP_APP is the operator's answer to it.
         if args.open and (settings.open_browser or settings.open_desktop_app):
             _open_when_listening(
@@ -1053,7 +1057,9 @@ def cmd_serve(args: argparse.Namespace) -> int:
                 open_browser=settings.open_browser,
                 open_desktop_app=settings.open_desktop_app,
             )
-        serving.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
+        # start.bat's window: a click in it would hold the server at its next line of log.
+        with console.clicks_ignored() if args.open else contextlib.nullcontext():
+            serving.run("app.server.main:app", host=host, port=settings.port, reload=args.reload)
     return 0
 
 
@@ -1162,6 +1168,14 @@ def main(argv: list[str] | None = None) -> int:
     # wanting a browser is the launcher's intent -- only the timing had to move in here.
     p_serve.add_argument(
         "--open", action="store_true", help="open the UI in a browser once the port answers"
+    )
+    # Off by default too, and start.bat's to ask for (D261): signing in on this PC while the
+    # sign-in server is closed.
+    p_serve.add_argument(
+        "--local",
+        choices=["never", "when-closed", "always"],
+        default="never",
+        help="check sign-ins on this PC: never, when the sign-in server is closed, or always",
     )
     p_serve.set_defaults(func=cmd_serve)
 

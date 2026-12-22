@@ -1094,3 +1094,41 @@ assumed, and what to do differently next time.
   publishes. Pointing it at another name (`cdf1e8a`) would have sent updates from wherever that
   name led; a change to it is checked end to end (watcher, release, a PC that updates) before it
   is merged.
+
+## 55. A server that closed, and a start that looked dead (2026-12-22)
+
+- **Backups that share a bill with what they back up are not backups.** The server was switched
+  off over a bill, and every copy of its data was on its own disk; taking them off it (H-03) had
+  been open for a month. The first thing a new server gets is a backup that leaves it.
+- **Something that takes minutes says so, and keeps saying it.** *Starting project very soon*
+  over eleven silent minutes reads as a hang, and a person who thinks a window has hung clicks
+  it — which, in a console, is what hangs it.
+- **`cmd.exe` reads a batch file while it runs it.** Whatever comes after a command that runs for
+  hours is read hours later, from whatever file is there by then. The last thing a launcher
+  does is one statement.
+- **`call :x & exit /b` returns 0.** After `&`, a bare `exit /b` on a file's own level forgets
+  the code; `call exit /b %%errorlevel%%` keeps it. Measured, not reasoned: each of five endings
+  under each of four callers, against the real `cmd.exe`.
+- **"Something listens on the port" is not "the app is running".** Ask it the app's own question
+  and read what kind of answer comes back.
+- **Ask the thing, not the folder.** `.venv\Scripts\python.exe` being there said nothing about
+  pip; a file's presence is not the answer to *does it work*.
+- **One door out is one place to stand in.** Every call to the sign-in server went through one
+  function (`infra/center._client`), so answering in its place was one transport, with nothing
+  to hunt down. The same is why a sign-in in local mode keeps its lockout and its audit trail:
+  nothing above that door knows.
+- **Where a rule protects somebody, the easy way keeps it.** A click turns local mode on only
+  where the server has vouched for nobody; where it has, the seven days stand and the other way
+  must be asked for by name.
+- **A test of a child process sets the child's environment.** The test for unbuffered output
+  would have passed wherever the shell already had `PYTHONUNBUFFERED`; it takes the variable out
+  first.
+- **A sentence in a decision record is a test not yet written.** D261 said a token made in local
+  mode is *never shown to the server*. One call of seven kept that. The rule moved to the one
+  place a token leaves from, and the test asks every call.
+- **Run it as a stranger would.** The new `start.bat`, started for real on a fresh copy without
+  Administrator, failed in sixteen seconds on something no test had: a file the PC's first
+  start left in pip's cache. Three of today's nine defects were found by that one run.
+- **Two names that differ by a capital are one name on Windows.** `fromCenter.ts` beside
+  `FromCenter.tsx` was read in its place by the type checker here, and would have been two
+  files on the server that builds the release.

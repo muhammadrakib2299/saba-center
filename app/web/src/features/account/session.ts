@@ -42,6 +42,11 @@ export function useInstalledApp(): boolean {
   return useSession().data?.installed_app === true;
 }
 
+/** Local mode (D261): the sign-in server gives no answer, and this PC checks its own sign-ins. */
+export function useLocalMode(): boolean {
+  return useSession().data?.local_mode === true;
+}
+
 export function initialsOf(user: { username: string; full_name?: string }): string {
   const source = (user.full_name || "").trim() || user.username;
   const parts = source.split(/\s+/).filter(Boolean);

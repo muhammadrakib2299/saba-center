@@ -121,6 +121,8 @@ def _refreshed(user: User, *, timeout: float = gateway.TIMEOUT_SECONDS) -> str |
     token = center.refresh_token(user)
     if token is None:
         return None
+    # One kept while this PC checked its own sign-ins (D261) is refused before it leaves, once
+    # local mode is over (`infra/center._theirs`): it brings nobody back past the server.
     tokens = gateway.refresh(token, timeout=timeout)
     center.keep(user, tokens)
     return tokens.access_token

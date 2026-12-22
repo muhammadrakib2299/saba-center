@@ -2505,7 +2505,15 @@ sign-in draws no rail at all.
 **Sign-in is the same on every PC, the first run included** (**D115**, **D118**): the brand over
 a dark rule, then *Sign in* and *Email*, *Password*, *Authenticator code*, and a full-width *Sign in*
 bar. Who switches the app on is the help icon's tooltip, not a line on the page. A wrong code keeps
-the password and clears the code. The first sign-in on a new PC goes on to *Save your recovery
+the password and clears the code. **In local mode** (**D261**, while the sign-in server gives no
+answer) the same screen carries a note above the form — *The sign-in server is not answering, so
+this PC checks the sign-in itself: local mode* — its lead and its help speak of this PC's email and
+password, its foot says when local mode ends, no code screen follows, and neither *Forgot
+password?* nor the browser's button is drawn. On a PC nobody has signed in on, the lead is *Choose
+the email and password for this PC* and a *Repeat password* field stands under the password; what
+the second one lacks is said before anything is sent. In local mode the setup's *From center*
+panel says that nothing can be brought from center now and to connect the accounts on this PC, in
+place of *Looking…*, and draws no *Check center again*. The first sign-in on a new PC goes on to *Save your recovery
 key*: the key in the mono on the sunken paper, wrapping only between its groups, with *Copy*,
 *Download* and *Print* as icons, each saying in a line under the key what it did, one warning
 line, and *I saved it somewhere safe* to tick before *Continue* (**D112**). Until it is ticked

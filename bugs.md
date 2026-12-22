@@ -5406,7 +5406,7 @@ Summary of defects found and addressed on 2026-11-29 (full evidence in `SESSION.
 - **`reveal_secret` AAD mismatch & held 2FA blocking runs (`bbd2c4d5`, resolved):** Held cloud passwords (`twofa_held`) were treated as ready until buyers asked for 2FA mid-run, and `reveal_secret` mismatched AAD `"twofa"` vs `"twofa_password"`. *Fix:* fixed `reveal_secret` AAD fallback, added `remove_cloud_password` + `twofa_held` readiness/pre-flight guard + wrong-password fallback to 7-day reset + drawer **Remove 2FA** button.
 - **Cross-computer duplicate offers (`bbd2c4d5`, resolved):** Multiple PCs sharing the hub could offer the same number independently (`Number already exists`). *Fix:* hub `offer_marks` (`h014`) + local `hub_offer_marks` cache (`a8c4e9f1b2d3`) + `offered_elsewhere`/`sold_elsewhere` readiness & preview/pre-flight stops.
 - **Accidental deletion of `tests/` (`7a810199`, resolved in `7f22c555`):** Restored all 292 files under `tests/` and fixed hub-off delivery expectation.
-- **OPEN — CI test skip (`380aad73`, 2026-11-29):** `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` skipped Python `pytest`, `postgres:18`, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests to unblock server deploys. Tracked in `todo.md §29` to restore.
+- **CI test skip (`380aad73`, 2026-11-29) — open when this was written, RESOLVED that afternoon (`a648b248`, the next entry):** `.github/workflows/ci.yml` and `deploy/ci-on-server.sh` skipped Python `pytest`, `postgres:18`, `nsis`, `ruff` on `tests/`, and `client-desktop` unit tests to unblock server deploys. Tracked in `todo.md §29` to restore.
 
 ---
 
@@ -5475,4 +5475,78 @@ The refusal is D234's and right; the path to it was the bug.
   message say where the delivery goes (`to_the_hub`).
 - **For the owner's key now:** *API keys* → *Set client* on `tgs_9c8615fe796f_…` → choose the
   client → send again with the same key. Nothing on the site was changed by this session; the
-  fix ships with the next deploy of `main`.
+  fix ships with the next deploy of `main`. *(2026-12-22: it has shipped; center is closed since
+  that day, so the step waits for the new server.)*
+
+---
+
+## 2026-12-22 (evening) — a new PC, a closed server, and a start that looked dead (D261)
+
+A PC cloned from `dev` that day and started by its own `start.bat`, watched from the click to the
+sign-in screen: about 32 minutes. The server behind the sign-in was closed over a bill the same
+day. Nine defects, each found on that PC or in what was built to mend the one before it.
+
+- **RESOLVED — nobody could sign in on a new PC while the sign-in server was closed.** D115's
+  seven days are for somebody who signed in on that PC before; on a new one the screen said *the
+  sign-in server cannot be reached* and there was no way on. *Fix:* local mode (**D261**): a PC
+  started from source checks its own sign-ins while the server gives no answer.
+  `tests/test_local_mode_while_the_sign_in_server_is_closed.py`.
+- **RESOLVED — a first start said "starting project very soon" and then nothing, for most of
+  half an hour.** Every long step ran with its output thrown away. The window looked dead and
+  was clicked to see whether it was. *Fix:* each long step runs under `app.server.launch_step`:
+  what it is doing, how long that usually takes, the time counted, its newest line, a log in
+  `%TEMP%`, and the end of that log when it fails.
+  `tests/test_a_long_start_shows_it_is_alive.py`.
+- **RESOLVED — a click in the window stopped the start, with no word of it.** A console window
+  holds every program that writes to it while something in it is selected (the title read
+  *Select npm ci*), until Esc or Enter. *Fix:* the long steps, the tools' download and the app
+  switch that off for as long as they run (`app/server/console.py`), and put it back. `cmd.exe`
+  puts the mode back after every program it runs, so the batch file cannot do it once for all.
+- **RESOLVED — a start closed half-way could never start again.** It left `.venv` with a Python
+  and no pip: every later start said *check your internet connection* and stopped at `No module
+  named sqlalchemy`. Reproduced on a scratch copy. *Fix:* `:install_deps` asks the environment
+  for its pip first and `:remake_venv` makes it again, with another Python than its own.
+  Besides: an environment that works is used without the search for Python, which cost about
+  twenty seconds on every start. `tests/test_a_start_that_was_cut_short_is_mended.py`.
+- **RESOLVED — an update while the app ran left its window running the new file from the old
+  place.** `cmd.exe` reads a batch file as it goes, by a byte offset it remembers. With today's
+  lines and the real `cmd.exe`, a window whose file was replaced under it ran thousands of lines
+  it was never meant to when the app stopped. *Fix:* `:ready` and the serve line are one
+  statement each, read whole before the app starts. Found on the way: `call :engine & exit /b`
+  ends the file with 0 whatever the app's code was; `call exit /b %%errorlevel%%` keeps it (20
+  forms tried against the real `cmd.exe`). Same test file, with 0, 3 and -65536.
+- **RESOLVED — another program on port 8765 was taken for the app.** Seen live: a small web
+  server of another program held the port for a few minutes; `start.bat status` said *Saba Center
+  is running*, and a click would have opened the app's window onto that program's page. *Fix:* a
+  listener that gives the health route an HTTP answer of its own is another program
+  (`:whose_port`), said so by name and process id, and nothing is opened or stopped.
+  `tests/test_another_program_on_the_apps_port_is_not_the_app.py`.
+- **RESOLVED — a start with standard rights could not install after one as Administrator.**
+  Found by running the new `start.bat` on a fresh copy without the Administrator prompt: it
+  stopped after sixteen seconds at `[Errno 13] Permission denied` on a file in pip's own cache.
+  The PC's first start had run as Administrator and built the one package with no ready-made
+  build (`pyaes`); pip keeps such a build in the user's cache with rights for administrators
+  only. *Fix:* that failure, and no other, is tried once more with `--no-cache-dir`
+  (`launch_step --again-if`), in one line of the window, and both tries are kept in the log.
+  The scratch copy then installed in 2:55 and started. Six tests in
+  `tests/test_a_long_start_shows_it_is_alive.py`.
+- **RESOLVED — a token made in local mode could have been shown to the sign-in server.** D261
+  said *never*; the five-minute check kept that, and six other calls did not (signing out, the
+  update check and its download, the connections from center, `/me`). A test asking each of the
+  seven showed the stand-in server receiving it. *Fix:* the rule stands where a token leaves
+  from (`infra/center._theirs`): with local mode over, one of this PC's own making is refused
+  there as `LOCAL_MODE_ENDED`, whoever asks.
+  `tests/test_local_mode_while_the_sign_in_server_is_closed.py`.
+- **RESOLVED — after a sign-in in local mode the setup said *Looking for the Telegram and proxy
+  accounts you connected on center…* for as long as it was left open.** Seen in a browser on
+  the scratch copy. Center is the server that is closed. *Fix:* in local mode the panel says
+  that nothing can be brought from center now and to connect the accounts on this PC, and does
+  not offer *Check center again* (`features/profile/fromCenterLead.ts`, six tests beside it).
+- **OPEN, small — a program on the port that speaks no HTTP** is still taken for the app
+  starting, and the first question to the health route has no time limit (`todo.md` §41).
+- **OPEN, by its nature — a window opened by a `start.bat` older than today's** still reads the
+  new file from the old place, once. Nothing in the new file can reach back into it.
+- **NOT OURS, seen again —** `tests/test_stored_paths_follow_the_renamed_data_folder.py::
+  test_the_old_folder_is_matched_as_windows_matches_it` fails on this PC on the untouched code as
+  well (a path compared by its letters' case); it is the one failure the records name for another
+  PC on 2026-12-09.

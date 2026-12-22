@@ -40,6 +40,20 @@ REM kept in the app's database and changed in the app, and the one choice this f
 REM the app runs -- whether to ask for Administrator rights -- it asks of preflight, which reads
 REM that row (:resolve_run_as_admin). A .env still lying in this folder is said at every start,
 REM by the names of what is in it, and nothing is taken from it (docs/env.md).
+REM
+REM While the sign-in server is closed (since 2026-12-22, D261): people sign in through Saba
+REM MoBeLa's gateway, and on the day its server was switched off a new PC could not be signed in
+REM to at all. So the app asks, as it starts, whether that server answers. When it does not, and
+REM nobody on this PC was ever vouched for by it, the app checks the sign-in itself -- local mode
+REM -- and `start.bat local` asks for that on a PC where it does not happen by itself
+REM (:resolve_local_mode, app\server\services\local_mode.py).
+REM
+REM And a start that takes minutes shows that it is alive (the same day). The packages and the
+REM build ran silenced under "starting project very soon", for eleven minutes and then seven; the
+REM window looked dead, was clicked to see, and a click in a console window holds everything that
+REM writes to it until Esc is pressed. Each long step runs under app.server.launch_step now: it
+REM counts the time, shows the step's newest line, keeps all of it in a log under %TEMP%, and
+REM keeps a click from holding the window -- as the tools' download and the app itself do.
 setlocal
 cd /d "%~dp0"
 chcp 65001 >nul
@@ -97,12 +111,22 @@ if /i "%~1"=="restart" goto :restart_verb
 if /i "%~1"=="/restart" goto :restart_verb
 if /i "%~1"=="--restart" goto :restart_verb
 
+REM `start.bat local`: start it -- or start it again -- with the sign-in checked on this PC, for
+REM while the sign-in server is closed (D261, :local_verb).
+if /i "%~1"=="local" goto :local_verb
+if /i "%~1"=="/local" goto :local_verb
+if /i "%~1"=="--local" goto :local_verb
+
 goto :normal_running_check
 
 :elevated_restart
 REM The standard-user instance is stepping aside; wait for it to free the port, then fall
 REM through and start a fresh server -- this one with Administrator rights. If it never frees
 REM (operator cancelled something), give up after ~40s and continue anyway.
+REM
+REM An app that `start.bat local` started says so as it asks for this (`elevated local`): this
+REM window's environment is new, and the word would be lost with the old one (D261).
+if /i "%~2"=="local" set "TGSELL_LOCAL_MODE=always"
 echo.
 echo   Restarting Saba Center as Administrator...
 for /l %%i in (1,1,40) do (
@@ -119,6 +143,7 @@ REM always just opened: after an update that was the old version, new routes ans
 REM new screens never built, and the only way to the update was to stop the app by hand. A
 REM server that gives no clear answer -- still starting, or busy -- keeps that way: its window opens.
 call :is_running
+if defined NOT_OURS goto :not_ours
 if not defined SERVER_UP goto :ask_for_admin
 call :check_code
 if "%CODE_STATE%"=="update" goto :restart_for_update
@@ -148,8 +173,16 @@ echo.
 call :open_window
 exit /b 0
 
+:local_verb
+REM A TGSELL_ name, so that it travels to the Administrator window with the others
+REM (:run_as_admin) and :engine hands it to the app (:resolve_local_mode). An app that is running
+REM is started again: where people sign in is decided once, as it starts.
+set "TGSELL_LOCAL_MODE=always"
+goto :restart_verb
+
 :restart_verb
 call :is_running
+if defined NOT_OURS goto :not_ours
 if not defined SERVER_UP goto :ask_for_admin
 echo.
 echo   [●] Restarting Saba Center...
@@ -210,7 +243,11 @@ set "PYVER="
 set "PYNAME="
 set "PYSEEN="
 
-call :find_python
+REM The environment an earlier start made answers first (:take_venv). The PC is searched only
+REM when there is none or it no longer runs: on a PC whose PATH holds a newer Python than this
+REM project takes, that search was twenty seconds of every start.
+call :take_venv
+if not defined PYTHON call :find_python
 if not defined PYTHON call :offer_python
 if not defined PYTHON goto :no_python
 
@@ -265,14 +302,15 @@ echo       will recreate .venv with Python %PYNAME%; no system Python is modifie
 rmdir /s /q ".venv"
 
 :create_venv
-echo   [●] Preparing project environment for the first time...
-echo       Downloading dependencies, please wait, starting project very soon...
+echo   [●] Setting this PC up for the first time. It downloads the packages and builds the
+echo       interface: 10 to 30 minutes in all, most of it downloading. Each step below shows
+echo       its time as it runs. Leave this window open.
 echo.
-%PYTHON% -m venv .venv
+%PYTHON% -m app.server.launch_step --say "Making the Python environment" --usually "under a minute" --log "%TEMP%\tgsell-venv.log" -- %PYTHON% -m venv .venv
 if not exist ".venv\Scripts\python.exe" goto :venv_failed
 
-.venv\Scripts\python.exe -m pip install --upgrade pip --quiet --disable-pip-version-check
-.venv\Scripts\python.exe -m pip install -r requirements.txt --quiet
+.venv\Scripts\python.exe -m app.server.launch_step --say "Updating pip" --usually "under a minute" --log "%TEMP%\tgsell-pip.log" -- .venv\Scripts\python.exe -m pip install --upgrade pip --disable-pip-version-check --no-color --progress-bar off
+.venv\Scripts\python.exe -m app.server.launch_step --say "Installing the Python packages" --usually "2 to 12 minutes" --log "%TEMP%\tgsell-pip.log" --again-if "Permission denied" --again-with=--no-cache-dir --again-say "without pip's saved downloads" -- .venv\Scripts\python.exe -m pip install -r requirements.txt --disable-pip-version-check --no-color --progress-bar off
 if %errorlevel% NEQ 0 goto :pip_failed
 echo.
 
@@ -283,8 +321,12 @@ REM requirements.txt and node_modules to package-lock.json, the interface rebuil
 REM has moved past it, TG Lab's tools fetched, and serve. preflight is where each question is
 REM answered; :engine only acts on its answers. Any Node found off PATH was prepended to PATH by
 REM :take_node, so the `npm ci` and `npm run build` below find npm without searching.
-call :engine
-exit /b %errorlevel%
+REM
+REM One statement, so that nothing of this file is read after the app has run (:engine's end).
+REM `call exit /b %%errorlevel%%` and not a bare `exit /b`: after `&`, on the file's own level,
+REM that one ends the file with 0 whatever the app's exit code was (cmd.exe, tried 2026-12-22).
+REM `call` reads the code when it runs, not when the line was read.
+call :engine & call exit /b %%errorlevel%%
 
 
 :engine
@@ -305,6 +347,9 @@ REM dist/ is gitignored, so a fresh clone has none -- and a pull leaves an exist
 .venv\Scripts\python.exe -m app.server.preflight ui >nul 2>&1
 if %errorlevel% NEQ 0 call :build_ui
 
+REM npm names the window after itself ("npm ci") and leaves it so.
+title Saba Center
+
 REM A .env (or env, env.txt, .env.txt) left in this folder is not read. preflight says so in
 REM its own words -- which file, and the names of the settings in it, never a value -- and
 REM says nothing at all when there is no such file. Nothing is taken from it.
@@ -320,35 +365,73 @@ REM skips it all (docs/OPERATIONS.md section 11, docs/env.md).
 REM Every start opens the app in its own Chromium window (TGSELL_OPEN_DESKTOP_APP) -- the portable
 REM one in browser\ first -- and no browser tab: a tab opens only when no Chromium window can, or
 REM with TGSELL_OPEN_BROWSER=true set in this window (docs/env.md).
-echo   [●] Starting project services... Opening application window very soon...
+REM
 REM D115: there is no account of the app's own to make. People sign in with their Saba MoBeLa
-REM account, checked by Saba Center (TGSELL_CENTER_URL), so the first sign-in on a PC needs the
-REM internet; the first one also makes the vault and shows its recovery key once.
-echo       Sign in with your Saba MoBeLa account: email, password and the code from your
-echo       authenticator. The first sign-in on this PC needs the internet.
+REM account, checked by the sign-in server (TGSELL_CENTER_URL); the first sign-in on a PC also
+REM makes the vault and shows its recovery key once. The app says which way people sign in on
+REM this start, once it has asked whether that server answers (D261, :resolve_local_mode).
+call :resolve_local_mode
+echo   [●] Starting Saba Center. Its window opens in a moment...
 echo.
-.venv\Scripts\python.exe -m app.server.cli serve --open
-set "SERVE_STATUS=%errorlevel%"
-REM If serve exits with an error -- most often "another instance is already running", which
-REM would otherwise close this window before the message can be read -- keep it open.
-if not "%SERVE_STATUS%"=="0" (
+REM The app, and the last thing this file does -- in ONE statement, on purpose. cmd.exe reads a
+REM batch file as it goes, by its place in the file. A window stays here for as long as the app
+REM runs, and an update (a pull, a new copy of the folder) replaces this file meanwhile; when
+REM the app then stopped, the window went on reading the new file from the old place, and ran
+REM whatever stood there (proved on 2026-12-22: thousands of lines of it). A statement is read
+REM whole before any of it runs, so everything that follows the app is in this one, and each
+REM way out of it ends the file. No line may be added after it, in :engine or in :ready.
+REM
+REM If serve ends in an error -- most often "another instance is already running", which would
+REM otherwise close this window before the message can be read -- the window is kept open.
+REM `exit /b` with no number hands serve's own exit code back to :ready, which %errorlevel%
+REM could not: inside a block it is read before the app has run. Neither echo nor pause
+REM changes it.
+.venv\Scripts\python.exe -m app.server.cli serve --open --local "%LOCAL_MODE%" && exit /b 0 || (
   echo.
   echo Saba Center stopped. If the message above says another instance is already running,
   echo close that window ^(or stop that process^) first, then run this again.
   echo.
   pause
+  exit /b
 )
-exit /b %SERVE_STATUS%
 
 
 :install_deps
-echo   [●] Preparing system dependencies... Please wait, starting project very soon...
-.venv\Scripts\python.exe -m pip install -r requirements.txt --quiet --disable-pip-version-check
+REM An environment whose own pip does not run was cut short as it was made: the window of a
+REM first start closed half-way (2026-12-22). Installing into it failed on every start after,
+REM blamed on the internet, and the app then stopped at "No module named sqlalchemy". It is
+REM made again first (:remake_venv).
+REM
+REM A start as Administrator leaves in pip's cache a package it built that a start with
+REM standard rights may not read (pyaes, 2026-12-22): every install after it stopped at
+REM "Permission denied". That failure, and no other, is tried once more without the cache
+REM (--again-if); the cache stays what makes every other install quick.
+.venv\Scripts\python.exe -m pip --version >nul 2>&1
+if %errorlevel% NEQ 0 call :remake_venv
+.venv\Scripts\python.exe -m app.server.launch_step --say "Installing the Python packages" --usually "a few minutes" --log "%TEMP%\tgsell-pip.log" --again-if "Permission denied" --again-with=--no-cache-dir --again-say "without pip's saved downloads" -- .venv\Scripts\python.exe -m pip install -r requirements.txt --disable-pip-version-check --no-color --progress-bar off
 if %errorlevel% NEQ 0 (
   echo   [!] Could not update Python dependencies from requirements.txt.
-  echo       Check your internet connection and run start.bat again if startup fails.
+  echo       The lines above say why. If it is the connection, run start.bat again.
   echo.
 )
+goto :eof
+
+
+:remake_venv
+REM By another Python than .venv's own: Windows does not delete a program that is running, so
+REM that one cannot clear the folder it stands in. :take_venv may have taken exactly it.
+echo   [!] An earlier start was closed before the Python environment was finished.
+echo       Making .venv again. Nothing outside this folder changes.
+set "PYTHON="
+call :find_python
+if not defined PYTHON call :offer_python
+if not defined PYTHON (
+  echo   [!] No other Python was found to make it with. Delete the .venv folder and run
+  echo       start.bat again.
+  echo.
+  goto :eof
+)
+%PYTHON% -m app.server.launch_step --say "Making the Python environment again" --usually "under a minute" --log "%TEMP%\tgsell-venv.log" -- %PYTHON% -m venv --clear .venv
 goto :eof
 
 
@@ -358,11 +441,8 @@ if not defined NPM_EXEC (
   echo   [!] The interface packages need installing, but npm was not found. https://nodejs.org
   goto :eof
 )
-echo   [●] Preparing web components... Please wait, starting project very soon...
-pushd app\web
 call :npm_ci
 set "NPM_STATUS=%errorlevel%"
-popd
 if %NPM_STATUS% NEQ 0 (
   echo   [!] Could not install interface packages ^(npm exit %NPM_STATUS%^).
   echo       The app will still try to start with any existing build.
@@ -379,32 +459,27 @@ if not defined NPM_EXEC (
   echo.
   goto :eof
 )
-echo   [●] Preparing and optimizing web interface... Please wait, starting project very soon...
-pushd app\web
-if not exist "node_modules" call :npm_ci
-call %NPM_EXEC% run build >"%TEMP%\tgsell-web-build.log" 2>&1
+if not exist "app\web\node_modules" call :npm_ci
+.venv\Scripts\python.exe -m app.server.launch_step --say "Building the interface" --usually "1 to 5 minutes" --log "%TEMP%\tgsell-web-build.log" --in app\web -- %NPM_EXEC% run build
 set "BUILD_STATUS=%errorlevel%"
-popd
 if %BUILD_STATUS% neq 0 (
-  echo.
-  echo   [!] Build encountered an error. Build log:
-  type "%TEMP%\tgsell-web-build.log"
-  echo.
-  echo   The API still works -- its reference is at http://127.0.0.1:%PORT%/api/docs
+  echo   [!] The interface was not built, so the app starts with the screens it had -- on a
+  echo       new PC, none. The API still works: http://127.0.0.1:%PORT%/api/docs
   echo.
 )
 goto :eof
 
 
 :npm_ci
-REM The interface's packages exactly as package-lock.json says, run from app\web. `npm
+REM The interface's packages exactly as package-lock.json says, in app\web. `npm
 REM install` resolves the tree and writes the lockfile -- the npm 10 that ships with the
 REM portable Node drops fields Dependabot's npm 11 wrote, so a first start left it modified
 REM (docs/TODO.md, 2026-11-09). `npm ci` installs the lock as it is and never writes it.
 REM `install` is only the fallback, for a lock that no longer matches package.json, so a
 REM start is never stopped by it. The exit code is read as a number, as everywhere here.
-call %NPM_EXEC% ci --silent >nul 2>&1
-if %errorlevel% NEQ 0 call %NPM_EXEC% install --silent >nul 2>&1
+REM `--loglevel http` names each package as it is fetched, which is the line the step shows.
+.venv\Scripts\python.exe -m app.server.launch_step --say "Installing the interface's packages" --usually "2 to 8 minutes" --log "%TEMP%\tgsell-npm.log" --in app\web -- %NPM_EXEC% ci --no-fund --no-audit --loglevel http
+if %errorlevel% NEQ 0 .venv\Scripts\python.exe -m app.server.launch_step --say "Installing them again, the slower way" --usually "2 to 8 minutes" --log "%TEMP%\tgsell-npm.log" --in app\web -- %NPM_EXEC% install --no-fund --no-audit --loglevel http
 goto :eof
 
 
@@ -482,6 +557,7 @@ goto :eof
 REM `start.bat open`: the window of a server that is already running -- what desktop.bat asks
 REM for. It never starts one: a window onto nothing is not what was asked.
 call :is_running
+if defined NOT_OURS goto :not_ours
 if defined SERVER_UP (
     call :open_window
     exit /b 0
@@ -493,6 +569,7 @@ exit /b 1
 
 :status_verb
 call :is_running
+if defined NOT_OURS goto :not_ours
 echo.
 if not defined SERVER_UP goto :status_down
 echo   Saba Center is running: http://127.0.0.1:%PORT%
@@ -513,6 +590,7 @@ REM nothing running, or with the request refused -- the same promise the app's o
 REM stopped making on 2026-10-19.
 echo.
 call :is_running
+if defined NOT_OURS goto :not_ours
 if not defined SERVER_UP (
     echo   [i] Saba Center is not running on port %PORT% -- nothing to stop.
     echo.
@@ -555,6 +633,10 @@ echo   start.bat open       open the app window of the server that is running
 echo   start.bat status     say whether it is running, and where
 echo   start.bat stop       stop the server and its workers, and wait until it has
 echo   start.bat restart    stop it and start it again
+echo   start.bat local      start it, or start it again, with the sign-in checked on this
+echo                        PC: for while the sign-in server is closed. A PC nobody has
+echo                        signed in on does this by itself; it gives way to the server
+echo                        as soon as that answers again.
 echo   start.bat help       this list
 echo.
 echo   desktop.bat takes the same words. The port is 8765, or TGSELL_PORT when
@@ -565,10 +647,15 @@ exit /b 0
 :is_running
 REM The app's own health route, else anything listening on the port -- a server still starting,
 REM or one too busy to answer within curl's patience, is not a free port to start a second on.
+REM NOT_OURS is set beside SERVER_UP when what listens is another program (:whose_port): every
+REM caller that would act on the port goes to :not_ours first.
 set "SERVER_UP="
+set "NOT_OURS="
 curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
-if not defined SERVER_UP call :probe_port
+if defined SERVER_UP goto :eof
+call :probe_port
+if defined SERVER_UP call :whose_port
 goto :eof
 
 :probe_port
@@ -579,6 +666,48 @@ REM already up, opened a window onto a dead port, and did nothing else (2026-11-
 if not defined PS goto :eof
 %PS% -NoProfile -ExecutionPolicy Bypass -Command "$tcp = New-Object Net.Sockets.TcpClient; try { $tcp.Connect('127.0.0.1', %PORT%); $tcp.Close(); exit 0 } catch { exit 1 }" >nul 2>&1
 if %errorlevel% EQU 0 set "SERVER_UP=1"
+goto :eof
+
+:whose_port
+REM Something listens on the port and the app's health route did not answer. Saba Center gives
+REM that route 200, or -- while it starts, or when it is too busy -- no answer at all (000). A
+REM program that gives it an HTTP answer of its own, a 404 most often, is another program. Until
+REM 2026-12-22 that program was taken for the app: `status` said "running", `stop` asked it to
+REM stop, and a click opened the app's window onto its page. Three seconds at most, so that one
+REM which never answers cannot hold the start. A program that speaks no HTTP at all is still
+REM taken for the app starting: a second app on its port is what :is_running is there to prevent.
+set "HEALTH_HTTP="
+for /f %%H in ('curl.exe -s -o nul --max-time 3 -w "%%{http_code}" http://127.0.0.1:%PORT%/api/v1/health 2^>nul') do set "HEALTH_HTTP=%%H"
+if not defined HEALTH_HTTP goto :eof
+if "%HEALTH_HTTP%"=="000" goto :eof
+if "%HEALTH_HTTP%"=="200" goto :eof
+set "NOT_OURS=1"
+goto :eof
+
+:not_ours
+REM Said, and nothing done: no window onto another program's page, and no request to it to stop.
+REM A window that a click opened would close on the words, so it waits there; a word typed in a
+REM command window gets its prompt back.
+call :name_the_holder
+echo.
+echo   [!] Port %PORT% is in use by another program, not Saba Center.
+if defined PORT_HOLDER for %%H in ("%PORT_HOLDER%") do echo       It is %%~H.
+echo       Close that program, then run start.bat again. Or give Saba Center another
+echo       port: in a command window, set TGSELL_PORT=8766 and then run start.bat.
+echo.
+if "%~1"=="" pause
+if /i "%~1"=="admin" pause
+exit /b 1
+
+:name_the_holder
+REM The program's name and process id, where a PowerShell runs to ask Windows for them. Through a
+REM file, and echoed from a `for` variable: its name is never part of a line cmd.exe parses.
+set "PORT_HOLDER="
+if not defined PS goto :eof
+set "HOLDER_FILE=%TEMP%\tgsell-port-%RANDOM%.txt"
+%PS% -NoProfile -ExecutionPolicy Bypass -Command "$c = Get-NetTCPConnection -LocalPort %PORT% -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; if ($p) { '{0} (process {1})' -f $p.ProcessName, $p.Id } }" > "%HOLDER_FILE%" 2>nul
+if exist "%HOLDER_FILE%" for /f "usebackq delims=" %%L in ("%HOLDER_FILE%") do set "PORT_HOLDER=%%L"
+del /q "%HOLDER_FILE%" >nul 2>&1
 goto :eof
 
 :stop_and_wait
@@ -735,6 +864,21 @@ if defined TGSELL_AUTO_INSTALL (
 )
 goto :eof
 
+:resolve_local_mode
+REM Where people sign in on this start (D261), handed to `serve --local`, which decides:
+REM   when-closed  the default. The sign-in server is asked whether it answers. If not, and
+REM                nobody on this PC was ever vouched for by it -- a new PC, or one set up in
+REM                local mode -- this PC checks the sign-in itself. Where the server has vouched
+REM                for somebody, its seven offline days stand, and the app says so.
+REM   always       `start.bat local`: the same on any PC, whoever is on it, until the server
+REM                answers again.
+REM   never        TGSELL_LOCAL_MODE=never, set in this window: the sign-in server or nobody.
+REM This window's word, else the default -- :resolve_port's rule. Any other word is the default.
+set "LOCAL_MODE=when-closed"
+if not defined TGSELL_LOCAL_MODE goto :eof
+for %%V in (always never) do if /i "%TGSELL_LOCAL_MODE%"=="%%V" set "LOCAL_MODE=%%V"
+goto :eof
+
 :ask_to_continue
 REM Nothing is asked unless TGSELL_AUTO_INSTALL is off. Off, the question is the one this file
 REM always asked: Enter goes on, C stops this download and the caller says how to do it by hand.
@@ -760,6 +904,15 @@ goto :eof
 REM =========================================================================================
 REM   Finding Python
 REM =========================================================================================
+
+:take_venv
+REM The Python of the environment an earlier start made, asked what every other one is asked
+REM (:try_python): does it run, and is it 3.12 to 3.14? Half a second. One that no longer runs
+REM -- its Python was removed -- or is out of range leaves PYTHON unset, and the PC is searched
+REM as on a first start.
+if exist ".venv\Scripts\python.exe" call :try_python .venv\Scripts\python.exe
+goto :eof
+
 
 :find_python
 REM (1) PATH first, because a machine that was set up with the box ticked answers here and none

@@ -51,8 +51,12 @@ Sign-in log, or `GET /login-history?status=failed`): the reason says *wrong pass
 code*, *not switched on*, *suspended*, *no authenticator*, *switched off on this PC* or *too
 many attempts*; a lockout here clears itself after `login_lockout_minutes`. *The sign-in server
 cannot be reached* on a PC that has never signed in through it means the internet, or the
-gateway's address (`TGSELL_CENTER_URL`); a person who has signed in here before may sign in
-without it for seven days. After a password change on the website the vault asks once for the
+gateway's address (`TGSELL_CENTER_URL`), or the server itself being closed, as it is since
+2026-12-22 (§13); a person who has signed in here before may sign in without it for seven
+days. While it does not answer, a PC started with `start.bat` checks the sign-in itself —
+**local mode** (**D261**) — by itself where nobody has signed in yet, and with `start.bat local`
+anywhere else; the installed app never does. After a password change on the website the vault
+asks once for the
 recovery key or the previous password. **On this PC itself**: `tgsell users list`,
 `tgsell users deactivate|activate <email>` and `tgsell users make-owner <email>` — the last for
 when the only owner has gone. Nobody is created and no password is set from here.
@@ -575,8 +579,9 @@ Before `D:\Saba Mobela working` is switched off — the only chance:
 - **Starting**: Run `start.bat` (or `desktop.bat` for standalone desktop mode). This bootstraps virtual environment and Node dependencies if needed, applies schema migrations, and opens the app in its own Chromium window — the portable one in `browser\` first — with no browser tab (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` adds one; with no Chromium on the machine a tab opens instead).
 - **As Administrator, from the first click** (since 2026-10-21): before it starts anything, `start.bat` asks Windows for Administrator rights — Windows' own UAC prompt, naming *Windows Command Processor* — and continues in a new, elevated window, so Device Access shows every admin capability in effect without a trip to *Restart as Administrator*. *No* starts the app with standard rights as before. To stop being asked: **Settings → Site Settings → Security → Start with Administrator rights**, off — `start.bat` reads that choice at the next start (`preflight launcher`; it was a line in `.env` until 2026-11-12). The elevated window gets the first one's `TGSELL_` settings. What follows from it: everything the app starts — its Chromium window, Account Lab's Telegram, the emulator's installer — runs with the same rights.
 - **Re-Opening Active Instances**: If the project is already running, clicking `start.bat` or `desktop.bat` detects the active server through its health route and asks it one more question — **is it the code in this folder?** (`GET /system/code`, `services/code_freshness.py`). The same version: the server opens its own window (`POST /system/window/open`), so the window has the server's rights — a standard-rights Chromium could not join an elevated one — and nothing else happens; Windows is asked for nothing. A newer folder — a file the server runs changed after it started, or the interface's source moved past its build since then; a server too old to know the route counts too — is loaded: the launcher stops the server, waits for the port to close, and starts it again, the interface rebuilt on the way up. Until 2026-11-09 a click after an update reopened the old version, and the only way to the update was to stop the app by hand. A live sell run would end in that restart, so then the launcher asks (*Y/N*; No in 30 seconds, and with no console to answer in) and opens the running window when the answer is No. `start.bat open` only opens the window — it never starts or restarts a server.
-- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request (`start.bat tunnel` was removed in **D219**). `desktop.bat` takes the same words.
-- **The port** is `8765`, or `TGSELL_PORT` when the window sets it — in every launcher and in the app, the same two places and no third. No file is read.
+- **From a command line** (`start.bat help`): `start.bat status` says whether it is running, on which port, and whether this folder holds a newer version; `start.bat stop` stops the server and its workers and **waits until the port has closed** before saying so (until 2026-10-20 it printed *cleanly stopped* whether anything had stopped or not); `start.bat restart` stops it and starts it again on request; `start.bat local` starts it, or starts it again, with the sign-in checked on this PC, for while the sign-in server is closed (**D261**, §13) (`start.bat tunnel` was removed in **D219**). `desktop.bat` takes the same words.
+- **The port** is `8765`, or `TGSELL_PORT` when the window sets it — in every launcher and in the app, the same two places and no third. No file is read. **Another program on that port is said to be one** (since 2026-12-22), by its name and process id where Windows gives them: *Port 8765 is in use by another program, not Saba Center*. Until then anything that listened there was taken for the app — `status` said *running*, `stop` asked it to stop, and a click opened the app's window onto its page. Close that program, or set `TGSELL_PORT` to another port in a command window before `start.bat`. An app that is still starting, or too busy to answer, gives the health route no answer at all and is still taken for the app, so that a second one is never started on its port.
+- **The window that started the app stays open while it runs.** Since 2026-12-22 nothing of `start.bat` is read after the app has ended, and the app's own exit code is the file's. `cmd.exe` reads a batch file as it goes, from a place it remembers: a window left open across an update that replaced `start.bat` carried on from the old place in the new file when the app stopped. A window opened by a `start.bat` older than that still does so, once — close the app before updating a PC that was started by one.
 - **Close Confirmation Protection**: When closing the project by clicking the cross icon (`X`) in the top right corner of the window or in the in-app top-right header, a confirmation modal prompts the user before exit, preventing accidental termination of active background workers and Telegram sessions.
 
 ## 10. Account Lab — opening an account in a real Telegram *(server-only on `center.sabamobela.com` since D236)*
@@ -613,6 +618,12 @@ are no longer known — keep it.
 port: the server answered after **182 s** with the first-run screen. Account Lab's tools were added to the
 first start the same day — five of them downloaded for real into a scratch folder and checked.*
 
+*And on 2026-12-22, a fresh clone on another PC, with a slow line and little free memory: about
+**32 minutes** from the click to the sign-in screen — the Python packages done after about twelve,
+the web packages and the interface after twenty-seven, the tools after thirty. For most of it the
+window showed one line, "starting project very soon", and for part of it the window stood still
+because it had been clicked. What changed that day is marked below.*
+
 **Double-click `start.bat`. On the first start, by itself:**
 
 1. **Python 3.12** and **Node.js** — used if they are there; if not, **downloaded, checked and
@@ -629,7 +640,12 @@ first start the same day — five of them downloaded for real into a scratch fol
    prompt, the port probe and the installer's signature use PowerShell 7 when 5.1 cannot load
    (found on a machine on 2026-11-09). With neither PowerShell the app still starts, with
    standard rights, and says what it could not check.
-2. **The Python packages**, **the web packages**, **the interface**, **the database**.
+2. **The Python packages**, **the web packages**, **the interface**, **the database**. Each long
+   step says what it is doing and how long that usually takes, counts the time, and shows the
+   newest line of what it runs (`app/server/launch_step.py`, since 2026-12-22). All it wrote is kept
+   in `%TEMP%` — `tgsell-venv.log`, `tgsell-pip.log`, `tgsell-npm.log`, `tgsell-web-build.log` — and
+   the end of it is shown when a step fails. A first start says that it takes minutes and to leave
+   the window open.
 3. **Account Lab's tools** (`app/server/tools_setup.py`, run by `start.bat` before the server) — each from its
    maker, and **checked before it is used**:
 
@@ -653,8 +669,34 @@ first start the same day — five of them downloaded for real into a scratch fol
    *Run as Administrator*, each with its state in a few words (**D120**). What the steps above put
    here is still readable at `GET /system/permissions/workstation`, for support.
 
+5. **Signing in.** With the sign-in server answering: the Saba MoBeLa account — email, password
+   and the code from its authenticator. With it closed, as since 2026-12-22: the PC checks the
+   sign-in itself, and on a PC nobody has signed in on the first person chooses an email and a
+   password and becomes its owner (**local mode**, §13).
+
 **Nothing in the tool setup needs Administrator rights**: every tool unpacks into `tools\`. The one
 prompt a start shows is `start.bat`'s own request to run the app as Administrator (since 2026-10-21).
+
+**A start that was cut short mends itself** (since 2026-12-22). A window closed while the first
+start was still making `.venv` left a Python in it and no pip; every start after that said *check
+your internet connection* and stopped at `No module named sqlalchemy`, and only deleting `.venv` by
+hand helped. `start.bat` now asks the environment for its pip before it installs anything, and makes
+it again, with another Python than its own, when there is none. An environment that works is used
+without searching the PC for Python first: that search cost about twenty seconds on every start.
+
+**An install that may not read pip's cache is tried once more without it** (since 2026-12-22). A
+start as Administrator leaves in pip's cache the one package it has to build itself (`pyaes`), with
+rights for administrators only. A later start with standard rights — the prompt answered *No*, or
+`TGSELL_RUN_AS_ADMIN=false` — then stopped at `[Errno 13] Permission denied` whenever it had to
+install. The window now says *stopped … (Permission denied). Once more, without pip's saved
+downloads*, and the second try downloads what it needs; both tries are in `%TEMP%\tgsell-pip.log`.
+Any other failure is shown as it is and not tried again.
+
+**A click in the window no longer stops the start.** Windows' console holds every program that
+writes to a window while something in it is selected, and a click selects: the title turns to
+*Select …* and nothing moves until Esc or Enter. The long steps, the tools' download and the app
+itself now switch that off for as long as they run (`app/server/console.py`). In the few seconds
+between two steps a click can still hold the window: press Esc.
 
 **Afterwards, Account Lab needs nothing by hand either.** *Open on Android* installs Telegram on the attached
 device when missing or older, and switches its proxy to the account's exit.
@@ -672,6 +714,12 @@ Node is downloaded; `TGSELL_TOOLS_AUTOSETUP=false` leaves `tools\` alone. Chromi
 | *(nothing else)* | settings are rows in `data\app.db`, and the proxy account is sealed in it | — there is no `.env` (**D101**). One left over from before is not read; the start says so |
 
 ## 12. Deploying to center.sabamobela.com
+
+> **Closed since 2026-12-22.** The server these steps deploy to — 185.174.252.24, at Contabo — was
+> switched off over a bill, and `center`, `hub`, `www` and the bare `sabamobela.com` all point at
+> it. Until a new server stands (§13), none of this can be carried out: a merge to `main` that
+> changes the app starts a deploy that has no server to reach. What follows is how it worked until
+> that day, and how it works again once the address in it is a server that answers.
 
 *Since 2026-11-19. Before that, every deploy to the server was made by hand (D125), and on
 2026-11-18 — GitHub Actions starting no jobs on the account, and the server's key on another
@@ -732,3 +780,79 @@ Git Bash on Windows runs it as it is. In order, stopping at the first failure:
 
 **After a deploy** the vault is shut until somebody signs in (S10); on the hosted copy it opens
 for the first person the sign-in server vouches for (D129).
+
+## 13. While the server is closed (2026-12-22 →)
+
+One server carried everything that is not a PC: the sign-in gateway and the website
+(`sabamobela.com`, `www`), the app's copy for the browser (`center.sabamobela.com`) and the hub
+(`hub.sabamobela.com`). It was switched off over a bill on 2026-12-22. The owner means to buy one
+from another provider; there is no date yet.
+
+**What still works, on a PC started from source with `start.bat`:** everything that is the PC's
+own — Inventory, selling to the buyers, Account Lab, proxies, the PC's own backups (§5). Telegram
+and the proxy providers are not on that server.
+
+**What does not, anywhere, until a server answers again:**
+
+| | Why |
+|---|---|
+| Signing in with the Saba MoBeLa account, the authenticator code, *Sign in with Saba MoBeLa* in the browser, *Forgot password?* | the gateway is the website's |
+| Adding a person, or switching one on or off | the Admin Portal is the website's |
+| The installed app, seven days after the server last answered for its person | D115's bound; local mode is never the installed app's (D261) |
+| *Restart to update*, the download page, a new release reaching a PC | installed apps ask the website |
+| Imports and deliveries through the hub, upload links, API keys, the connections a PC takes from center | the hub and center were on it |
+| A deploy (§12), and a release, which needs a deploy run that passed on the tagged commit | no server to deploy to |
+
+**Starting a PC.** Double-click `start.bat`. As it starts, the app asks the sign-in server once
+whether it answers, and the window says what it found.
+
+- **A PC nobody has signed in on** goes into local mode by itself. The screen says so; choose the
+  email and the password you will use here, type the password twice, save the recovery key it
+  shows once, and choose a PIN. You are that PC's owner. Use the email of your Saba MoBeLa
+  account: when the server is back the same person signs in through it, and everything on the
+  PC stays theirs.
+- **A PC people have signed in on through the server** keeps D115's rule: for seven days after
+  the server last answered for them, their password alone signs them in. After that — or for
+  anybody at once — close the window and run `start.bat local`: whoever is on that PC's list
+  signs in with the password it last knew, and no code.
+- **`set TGSELL_LOCAL_MODE=never`** in the window before `start.bat` keeps local mode off.
+- Nobody new can be added to a PC in local mode, and what the server would have checked is not
+  checked: no code, and with `start.bat local` no seven days and no switch on the website. That
+  is the price, written down in **D261**.
+
+**When a server answers again** there is nothing to switch back. The next start finds it; people
+sign in with their Saba MoBeLa account, the code included; a sign-in kept in local mode asks to
+sign in again; a password that differs from the one chosen here has the vault ask once for the
+recovery key or the previous password.
+
+**What was on the closed server, and is not in git.** The records say every backup of the server
+was on its own disk; taking them off it was still open (`todo.md`, H-03). Before the old server is
+given up for good, ask the provider for these, or for the disk:
+
+| On the server | What it is | Without it |
+|---|---|---|
+| `/opt/saba-center/deploy/.env` | the pepper, the hub's keys and its master key | a new master key leaves every account stored in the hub unopenable (`docs/env.md`) |
+| the Docker volume `data` | center's database and vault, its backups and deliveries | center starts empty |
+| the volumes `hub-postgres-data`, `hub-intake`, `hub-files` | the hub's database, and clients' and accounts' files, sealed | the hub starts empty; what clients delivered is gone |
+| `/root/saba-center-snapshots/` | the last ten copies of center's database, one per deploy | — |
+| the website's own database and files | every account people sign in with, their authenticators and their switches | every account is made again there, each with a new authenticator |
+
+A PC's own `data\` folder was never on the server, and is as safe as that PC and its backups.
+
+**A new server: where the pieces are.** There is no single runbook for it yet; these are the parts.
+
+1. **The website's side first** — the reverse proxy (Caddy) and the server's first setup are in the
+   website's repository (`infrastructure/contabo/`, its `bootstrap-vps`), not here. This app's
+   compose file expects that proxy's Docker network to exist already, under the name `saba_edge`
+   (`deploy/docker-compose.yml`).
+2. **DNS** — `center`, `hub`, `www` and the bare name each have an A record to the old address;
+   all four move to the new one.
+3. **The pipeline's secrets** — `VPS_HOST` (the workflow falls back to the old address without
+   it), `VPS_SSH_KEY` and `VPS_SSH_KNOWN_HOSTS` for the new server (§12).
+4. **`deploy/.env`** — put the old one back before the first deploy. `deploy/deploy.sh` writes a
+   new one where it finds none, with new keys, and that is right only for a server that starts
+   with nothing.
+5. **The volumes** — restored before the first start, or the app and the hub start empty.
+6. **Then §12**, as written. What the hosted copy must have closed before it is reachable is in
+   `docs/superpowers/specs/2026-11-18-saba-center-on-the-server-design.md`, and the hub's
+   hardening in `docs/superpowers/specs/2026-11-20-saba-platform-design.md`.

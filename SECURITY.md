@@ -8,7 +8,8 @@ the tunnel/LAN delivery path and the launchers is §4 of
 **To report a vulnerability:** open a private security advisory on this repository (GitHub →
 Security → Report a vulnerability) rather than a public issue. Include the route or file, the
 steps, and what an attacker gains. The platform runs across hosted services (`center.sabamobela.com`,
-`hub.sabamobela.com`), team Windows installations, and `Saba MoBeLa Desktop`, handling Telegram
+`hub.sabamobela.com` — closed since 2026-12-22 until a new server stands,
+[`docs/OPERATIONS.md`](docs/OPERATIONS.md) §13), team Windows installations, and `Saba MoBeLa Desktop`, handling Telegram
 credentials and money; a report that names the credential at risk gets fixed first.
 
 **What never belongs in a commit:** a `.env`, a `.session`, a database, a sealed credential,

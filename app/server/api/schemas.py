@@ -1502,6 +1502,10 @@ class SessionOut(BaseModel):
     password_reset_url: str | None = None
     """Where the sign-in form's *Forgot password?* goes: the website's own page, made of the
     sign-in server's address this app was given. The password is reset there, never here."""
+    local_mode: bool = False
+    """This run checks its sign-ins on this PC, because the sign-in server is closed (**D261**):
+    a PC's only. The form says so, asks for no code, and lets the first person choose the
+    password they will use."""
     on_a_server: bool = False
     """This is the copy on a server (**D125**): the screens leave out what needs the Windows PC
     the app is installed on — device access, the window, showing a folder (`todo.md`, V2b). The

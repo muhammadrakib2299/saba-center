@@ -92,11 +92,13 @@ with Row-Level Security), team Windows desktops (`start.bat` or self-updating `v
 installers, **D247**), and `client-desktop/` (*Saba MoBeLa Desktop* v0.1.0, sealed client intake).
 A person signs in with their `sabamobela.com` account (two-step form **D207**, optional *Keep me
 signed in* PIN resume **D208**, or browser PKCE + DPoP **D210**), gated by the Saba Center
-gateway (**D115**). Roles and named permissions (`22` keys in `services/permissions.py`) remain:
+gateway (**D115**). Since **2026-12-22** the server behind `center`, `hub` and `sabamobela.com` is
+closed; until one answers again the project runs from source on a PC, which then checks the
+sign-in itself (**D261**, `docs/OPERATIONS.md` §13). Roles and named permissions (`22` keys in `services/permissions.py`) remain:
 
 | Role | When | Sees | Can do |
 |------|------|------|--------|
-| **Owner** | The first person the gateway signs in on this PC; may make others owners | Everything except raw secrets (revealed one at a time, audited) | Everything, including the three owner-only acts: grant a permission beyond a role, manage admins, turn a protection off |
+| **Owner** | The first person the gateway signs in on this PC — or, on a PC in local mode, the first to sign in there (**D261**); may make others owners | Everything except raw secrets (revealed one at a time, audited) | Everything, including the three owner-only acts: grant a permission beyond a role, manage admins, turn a protection off |
 | **Admin** | A member an owner raised | Everything an owner sees | Everything but the owner-only acts: manage members, reset passwords, change settings, sell, import, connect Telegram accounts, read everyone's history |
 | **Member** | Everybody else the gateway signs in here, at first | Every screen, without the People pages | Nothing consequential until granted — each of `sell.run`, `imports.run`, `inventory.write`, … is a named grant an owner can add |
 | **Operator** (vault key only) | Gone since D115: nobody signs in with the vault key alone | — | — |

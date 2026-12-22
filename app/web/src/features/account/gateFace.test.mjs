@@ -547,3 +547,67 @@ test("the form leaves the checking to the app, and moves the caret to what is mi
   assert.match(screen, /\(missing\.field === "password" \? passwordField : emailField\)\.current\?\.focus\(\)/);
   assert.match(screen, /inputRef=\{passwordField\}/);
 });
+
+/* ------------------------------- local mode: this PC checks its own sign-ins (D261) */
+
+import { localFace, repeatProblem } from "./gateFace.ts";
+
+test("in local mode the screen says who checks the sign-in, in none of the website's words", () => {
+  for (const face of [localFace(false), localFace(true)]) {
+    assert.match(face.note, /sign-in server is not answering/);
+    assert.match(face.note, /local mode/);
+    // No code comes, no team manager's switch decides, and the browser's way is not there.
+    assert.doesNotMatch(`${face.lead} ${face.help}`, /authenticator|Admin Portal|your browser/);
+    // The foot says when it ends, where the other says who switches access on.
+    assert.notEqual(face.foot, ACCESS_SWITCH);
+    assert.match(face.foot, /when the sign-in server answers again/);
+  }
+});
+
+test("on a PC nobody has signed in on, the email and the password are being chosen", () => {
+  const face = localFace(false);
+  assert.equal(face.choosing, true);
+  assert.match(face.lead, /^Choose the email and password/);
+  // Which email keeps this PC theirs once the server is back.
+  assert.match(face.note, /email of your Saba MoBeLa account/);
+  // What this first sign-in makes, as the other first sign-in's help says it.
+  assert.match(face.help, /recovery key/);
+});
+
+test("where somebody has, it is the email and password they use here, and no code", () => {
+  const face = localFace(true);
+  assert.equal(face.choosing, false);
+  assert.match(face.note, /email and password you use on this PC/);
+  assert.match(face.note, /No code is asked/);
+  assert.doesNotMatch(face.help, /recovery key/);
+});
+
+test("a password chosen with nobody to check it is typed twice", () => {
+  assert.equal(repeatProblem("Sunny-day-42", "Sunny-day-42"), null);
+  assert.deepEqual(repeatProblem("Sunny-day-42", ""), {
+    text: "Type the password again, so a slip of a key cannot lock you out.",
+    tone: "info",
+  });
+  assert.deepEqual(repeatProblem("Sunny-day-42", "Sunny-day-24"), {
+    text: "The two passwords are not the same.",
+    tone: "bad",
+  });
+});
+
+test("the sign-in screen draws local mode from those, and asks twice only of the first person", () => {
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  const screen = gate.split("function SignInScreen(")[1].split("\nfunction ")[0];
+  // Whether it is on is the server's word, and which of the two faces is `users_exist`.
+  assert.match(gate, /local=\{state\.local_mode === true \? localFace\(state\.users_exist\) : null\}/);
+  assert.match(screen, /lead=\{local \? local\.lead : "Use your Saba MoBeLa account"\}/);
+  assert.match(screen, /\{local\.note\}/);
+  assert.match(screen, /footer=\{local \? <span>\{local\.foot\}<\/span> : <AccessFooter \/>\}/);
+  // The second field, its check before anything is sent, and the caret sent to it.
+  assert.match(screen, /\{local\?\.choosing \? \(\s*<Field label="Repeat password">/);
+  assert.match(screen, /local\?\.choosing \? repeatProblem\(password, again\) : null/);
+  assert.match(screen, /againField\.current\?\.focus\(\)/);
+  // A password manager offers to make and keep one, where it would otherwise offer an old one.
+  assert.match(screen, /autoComplete=\{local\?\.choosing \? "new-password" : "current-password"\}/);
+  // The browser's way in is the website's: not promised for later while that is closed.
+  assert.match(screen, /keepOffered && !initialised && !local \? \(/);
+});

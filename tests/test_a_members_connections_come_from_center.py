@@ -68,6 +68,9 @@ def center(monkeypatch):
     monkeypatch.setenv("TGSELL_PUBLIC_URL", CENTER)
     monkeypatch.setenv("TGSELL_TRUSTED_PROXY", PROXY)
     monkeypatch.setenv("TGSELL_PEPPER", "a-pepper-for-the-tests-only-0123456789")
+    # No worker: with an account connected its price pass asks a buyer's own website, and which
+    # of these tests it reached was a matter of timing (`bugs.md`, 2026-12-23).
+    monkeypatch.setenv("TGSELL_WORKER_ENABLED", "false")
     get_settings.cache_clear()
     ensure_schema()
     website = Website()

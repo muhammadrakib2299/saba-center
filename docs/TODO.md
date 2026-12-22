@@ -20,7 +20,8 @@ tried again (`todo.md` → *Stuck accounts are fixed by the app*). Left:
       gateway's in-memory exit check). The first hourly pass on the operator's PC is the
       proof: `unreachable.sweep` and `reproxy.*` in `app.jsonl`, and `account.exit_moved`
       (`automatic`) on the trail of an account that changed provider.
-- [ ] **The hand move still asks the Bot API.** *Change proxy → From a proxy account*
+- [x] **The hand move asked the Bot API** (mended 2026-12-23: it asks the account's own data centre).
+      *Change proxy → From a proxy account*
       (`provider_exits.move_and_verify`) tests its fresh exits with `proxies.probe_many` — a
       TCP connect to `api.telegram.org` — where the re-proxy asks the account's own data
       centre (`exit_carries_telegram`; `bugs.md`, 2026-11-18). That is how the Iraqi number

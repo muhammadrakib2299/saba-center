@@ -42,9 +42,11 @@ from test_run_offers_end_to_end import (
 
 from app.server.api.schemas import NodeMavenIn
 from app.server.domain.sidecar import parse_sidecar
+from app.server.domain.telegram_hello import DataCentre
 from app.server.infra.models import Account, Proxy, SettingRow
 from app.server.infra.telegram.gateway import ProxySpec
 from app.server.infra.telegram.telethon_gateway import _proxy_tuple
+from app.server.infra.vault import Vault
 from app.server.services import provider_accounts, provider_exits, proxy_provider
 from app.server.services import proxies as proxy_service
 from app.server.services.proxies import ProxyProbe
@@ -54,6 +56,8 @@ NM_HOST = "gate.nodemaven.com"
 
 SHUT = ProxyProbe(False, "unreachable", "could not reach the exit: connection refused")
 REFUSED = ProxyProbe(False, "auth_failed", "the exit rejected the credentials: 407")
+#: The door is open and took the login; the address behind it did not carry Telegram.
+NO_TELEGRAM = ProxyProbe(False, "no_telegram", "it closed the connection")
 
 
 def _ok(ms: int) -> ProxyProbe:
@@ -247,6 +251,27 @@ def test_check_gateway_keeps_the_door_in_use_while_it_answers(env, monkeypatch):
     assert proxy_provider.nodemaven_gateway() == (NM_HOST, 8080, "http")
 
 
+def test_an_address_that_does_not_carry_telegram_is_no_reason_to_change_doors(env, monkeypatch):
+    """Both doors lead to one pool. The door answered; the next address behind it may carry it."""
+    _connect_nodemaven(env, port=1080, scheme="socks5")
+    _doors(monkeypatch, NO_TELEGRAM, _ok(400))
+
+    dials = proxy_provider.dial_nodemaven_doors("u", "p")
+    with env["sf"]() as session:
+        assert proxy_provider.remember_nodemaven_doors(session, dials) == ("socks5", 1080)
+
+
+def test_a_door_that_took_the_login_is_not_said_to_be_shut(monkeypatch):
+    _nodemaven_api(monkeypatch)
+    _doors(monkeypatch, NO_TELEGRAM, SHUT)
+
+    result = proxy_provider.try_nodemaven(None, api_key="nm-key")
+
+    assert result.ok and result.code == "reachable", result.detail
+    assert "did not answer: " not in result.detail
+    assert "SOCKS5 1080: it closed the connection" in result.detail
+
+
 def test_a_disconnect_while_the_doors_are_dialled_is_said_not_a_500(env, monkeypatch):
     """*Check gateway* dials for up to 8 s per door; a *Disconnect* can land in between.
 
@@ -329,6 +354,34 @@ async def test_a_move_through_an_open_door_to_a_dry_country_does_not_try_again(e
     assert report.outcome == "unreachable"
     assert rounds == [provider_exits.DEFAULT_TRIES, 2], "one round of exits, one look at the doors"
     assert proxy_provider.nodemaven_gateway() == (NM_HOST, 1080, "socks5")
+
+
+@pytest.mark.asyncio
+async def test_a_move_asks_the_accounts_own_data_centre_in_both_rounds(env, monkeypatch):
+    """An exit that carries another data centre says nothing about this account's: an Iraqi number
+    was put by hand on an exit that reset every connection (``bugs.md``, 2026-11-18)."""
+    _seed(env, scripts={A: []})
+    _connect_nodemaven(env, port=1080, scheme="socks5")
+    _put_on(env, A, "gate.kookeey.info")
+    home = DataCentre(5, "91.108.56.130")
+    its_file = Vault().session_path(A)
+    monkeypatch.setattr(
+        proxy_service, "data_centre", lambda path: home if path == its_file else None
+    )
+    asked: list[tuple[int, set[DataCentre | None]]] = []
+
+    def probe_many(values, *, centres=None, **_kwargs):
+        if not any("-country-any" in value.username for value in values):  # not the doors
+            named = {(centres or {}).get(value.identity) for value in values}
+            asked.append((values[0].port, named))
+        return _probes(lambda value: _ok(400) if value.port == 8080 else SHUT)(values)
+
+    monkeypatch.setattr(proxy_service, "probe_many", probe_many)
+
+    report = await provider_exits.move_and_verify(A, "nodemaven", owner="test")
+
+    assert report.outcome == "alive", report.detail
+    assert asked == [(1080, {home}), (8080, {home})]
 
 
 # --------------------------------------------------------------- imports (a guard)

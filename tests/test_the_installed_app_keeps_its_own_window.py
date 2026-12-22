@@ -239,6 +239,7 @@ def test_in_the_installed_app_the_screens_are_told(installed_app) -> None:
     assert (state["installed_app"], state["on_a_server"]) == (True, False)
 
 
+@pytest.mark.usefixtures("a_network")
 def test_in_the_installed_app_there_is_no_restart_as_administrator(
     installed_app, monkeypatch
 ) -> None:

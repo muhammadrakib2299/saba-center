@@ -33,6 +33,7 @@ import { ProviderBadge } from "../../components/provider";
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
 const EXIT_REASON: Record<string, string> = {
   reachable: "Dialled OK",
+  no_telegram: "Does not carry Telegram",
   auth_failed: "Credentials rejected",
   refused: "Connection refused",
   unreachable: "Not answering",

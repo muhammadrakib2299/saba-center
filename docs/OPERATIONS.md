@@ -221,7 +221,7 @@ waiting out a full period.
 | `hub_handoff` | Every 1 min (`ONLY_WHERE`: server w/ hub) | Hands off delivered/received batches sealed to `app/hub/` (**D234**). |
 | `hub_alerts_check` | Every 5 min (`ONLY_WHERE`: server w/ hub) | Polls `app/hub/` limit & intake alerts into the server bell (**D232**). |
 | `hub_anchor_copy` | Hourly (`ONLY_WHERE`: server w/ hub) | Copies daily hub event chain hashes to center (`hub_anchors`, **D231**). |
-| `hub_sync` | Every 1 min (`ONLY_WHERE`: desktop w/ hub turn or offer reports, `11f5e43e`/`bbd2c4d5`) | Leases assigned hub accounts, downloads sealed files, uploads desktop imports (`D229`/`D235`), and reports/refreshes cross-computer `offer_marks` (`h014`). |
+| `hub_sync` | Every 1 min (`ONLY_WHERE`: desktop w/ hub turn or offer reports, `11f5e43e`/`bbd2c4d5`; not in local mode, 2026-12-23) | Leases assigned hub accounts, downloads sealed files, uploads desktop imports (`D229`/`D235`), and reports/refreshes cross-computer `offer_marks` (`h014`). |
 | `check_for_update` | Every 6 h (installed desktop only) | Checks for newer stable Windows installers after 1h grace and stages verified SHA-256 downloads (**D247**). |
 
 *Note:* Three jobs (`verify_sweep`, `check_proxies`, `seller_health`) sit in `jobs.AUTO_DISABLED_JOBS` (`app/server/jobs.py`, D175) and remain paused unless re-enabled. Every active job writes a row the Dashboard reads, so a silently dead job shows as an ageing timestamp rather than an absence.
@@ -816,6 +816,8 @@ whether it answers, and the window says what it found.
   anybody at once — close the window and run `start.bat local`: whoever is on that PC's list
   signs in with the password it last knew, and no code.
 - **`set TGSELL_LOCAL_MODE=never`** in the window before `start.bat` keeps local mode off.
+- The jobs that need the server (`hub_sync`, `hub_lease_renew`, `bring_connections`) are not queued in
+  local mode, and start again when the server checks the sign-ins.
 - Nobody new can be added to a PC in local mode, and what the server would have checked is not
   checked: no code, and with `start.bat local` no seven days and no switch on the website. That
   is the price, written down in **D261**.

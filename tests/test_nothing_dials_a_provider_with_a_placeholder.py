@@ -33,6 +33,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from an_exit import res_pq
 from sqlalchemy import select
 from test_provider_exits import NM_PASS, _connect_kookeey, _connect_nodemaven
 from test_the_buyers_own_sign_in_is_never_ended import (
@@ -137,7 +138,7 @@ def _nothing_connected(monkeypatch):
 @pytest.fixture
 def sockets(monkeypatch) -> list[dict]:
     """PySocks' socket, as a double: every exit it is asked to dial is recorded, and the dial
-    reaches Telegram. Empty afterwards means nothing was sent to any provider."""
+    reaches Telegram, which answers. Empty afterwards means nothing was sent to any provider."""
     import socks
 
     dialled: list[dict] = []
@@ -151,6 +152,13 @@ def sockets(monkeypatch) -> list[dict]:
 
         def connect(self, _target) -> None:
             return None
+
+        def sendall(self, asked: bytes) -> None:
+            self.answer = res_pq(asked)
+
+        def recv(self, count: int) -> bytes:
+            some, self.answer = self.answer[:count], self.answer[count:]
+            return some
 
         def close(self) -> None:
             pass

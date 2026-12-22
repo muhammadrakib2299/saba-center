@@ -296,6 +296,13 @@ export const api = {
       "/accounts/unreachable:mark-dead",
       { method: "POST", body: JSON.stringify({ phones }) },
     ),
+  /** The numbers for sale that a buyer already has (D263). Nothing is moved by asking. */
+  withABuyerProposal: () => request<{ accounts: WithABuyerAccount[] }>("/accounts/with-a-buyer:proposal"),
+  /** The two answers. Each number is checked again when one is sent. */
+  setAsideWithABuyer: (phones: string[]) =>
+    request<WithABuyerAnswer>("/accounts/with-a-buyer:set-aside", { method: "POST", body: JSON.stringify({ phones }) }),
+  keepWithABuyer: (accounts: { phone: string; evidence: string }[]) =>
+    request<WithABuyerAnswer>("/accounts/with-a-buyer:keep", { method: "POST", body: JSON.stringify({ accounts }) }),
   verifyAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
   /** Sign every other device out of the account, from its own connection (D57). Queued: it
@@ -2277,6 +2284,21 @@ export type UnreachableAccount = {
   exit_health: string | null;
 };
 
+export type WithABuyerAccount = {
+  phone: string;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  buyer: string;
+  /** When the buyer got it: the sale, the receipt, or its own message. */
+  at: string | null;
+  why: string;
+  /** What the row was read from. *Keep for sale* sends it back: the answer is about this alone. */
+  evidence: string;
+};
+
+export type WithABuyerAnswer = { changed: string[]; skipped: { phone: string; reason: string }[] };
+
 export type UnreachableProposal = {
   days: number;
   min_attempts: number;
@@ -2574,6 +2596,8 @@ export type ManualSaleResult = {
 export type ProxyCode =
   | "ok"
   | "reachable"
+  // The exit opens a connection, and Telegram does not answer through it.
+  | "no_telegram"
   | "auth_failed"
   | "refused"
   | "unreachable"

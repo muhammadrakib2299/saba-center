@@ -568,7 +568,7 @@ sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, 
 | Concern | Single PC | Live Hosted & Fleet (`2026-11-29`) |
 |---|---|---|
 | Process model | FastAPI + worker + scheduler in one process | Docker `saba-center` + `hub` + `hub-staff` + `hub-worker` + `hub-postgres` |
-| Database | SQLite WAL (48 tables, 92 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
+| Database | SQLite WAL (48 tables, 93 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
 | Buyers & concurrency | 4 active buyers (`bot_chat` + `mini_app`); concurrent runs per free connected seller | Same core engine (`domain/`, ports, lanes) unchanged |
 | Auth | `center.sabamobela.com` gateway (**D115**) + PIN (**D80**); a PC started from source checks its own sign-ins while the gateway is closed (**D261**) | Two-step sign-in (**D207**), Keep me signed in (**D208**), browser PKCE + DPoP (**D210**), `sabamobela.com` IdP |
 

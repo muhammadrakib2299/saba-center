@@ -94,6 +94,7 @@ import { LIVE_RUN_STATES } from "./RunConsole";
 import { QueuedRunStrip, SellSelectionModal } from "./SellSelection";
 import { followTask } from "./sellQueue";
 import { UnreachableReview } from "./UnreachableReview";
+import { WithABuyerReview } from "./WithABuyerReview";
 import { Tooltip } from "../../components/tooltip";
 import { type PaidFigure, paidTotal, REFUSED_FIGURE_TIP } from "../sales/saleMoney";
 import {
@@ -2365,6 +2366,10 @@ export function InventoryPage() {
           put to a person once, with the evidence — where there used to be a hand-marked *dead*
           per account. The bell's notice opens it with `?review=unreachable`. */}
       <UnreachableReview />
+
+      {/* Numbers for sale that a buyer already has (D263): found by the app, moved by a person.
+          The bell's notice opens it with `?review=with-a-buyer`. */}
+      <WithABuyerReview />
 
       {/* 2FA Waiting: the reset, for exactly the rows `cloud_password.reset_eligibility` accepts. */}
       {twofaWaiting && resettable.length > 0 && (

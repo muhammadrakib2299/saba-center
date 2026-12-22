@@ -17,8 +17,14 @@ pass, also when only the buyer's chat says so, **unless it is for sale** (**D140
 connected account that Telegram signs out is shown as signed out, with a warning (§44). The paths
 stored under the old data folder are followed whichever separator they are written with (§43). The
 app on the owner's PC runs with it since 02:25 that day. **Before anything else, the owner's:** Contabo
-is asked in writing to keep the old server's disk (`docs/OPERATIONS.md` §13). Separate and open: the
-proxy check (§45), the log noise of local mode (§46), a test that asks the internet (§47).
+is asked in writing to keep the old server's disk (`docs/OPERATIONS.md` §13).
+
+**2026-12-23, later -- on `dev`, pushed, not merged (§49).** The numbers for sale that a buyer already
+has are put to a person on Inventory (**D263**); the proxy check asks Telegram itself; local mode queues
+nothing for the closed server; an index, a price pass that gives its account back, and two tests.
+**Next, the owner's:** close and start the app when no import is running (the database is updated then,
+and a copy is kept first), connect the Telegram account again, answer the list on Inventory before the
+next run, and watch what the stricter proxy check says of the exits.
 
 **Also 2026-12-22, later -- Claude Code is set up for the repository (D262, §42).** `CLAUDE.md`,
 `.claude/settings.json`, five skills and two review agents are tracked. Start a new Claude Code
@@ -2132,9 +2138,9 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
       (`tests/test_no_door_dials_a_number_a_buyer_has.py`)
 - [x] What the review of it found: the end of a waiting period, numbers not set aside but not for
       sale either, TG Lab, a fresh exit queued earlier, and a question that took 8.6 seconds
-- [ ] An index for *which buyer has this number* (`buyer_messages.event_phone`). It is a migration of
-      the live database, so it waits for the owner's word
-- [ ] `price_sync`: close an account whose *who are you* raises (`bugs.md`, 2026-12-23, OPEN, low)
+- [x] An index for *which buyer has this number* (`buyer_messages.event_phone`), on the owner's word
+      (§49). The live database gets it at the app's next start
+- [x] `price_sync`: close an account whose *who are you* raises (§49)
 - [!] **The owner, urgent:** the old server's disk, kept and copied whole (`docs/OPERATIONS.md` §13).
       No copy of it was found on this PC on 2026-12-23 (searched by file name), and GitHub holds
       only the pipeline's SSH access
@@ -2155,26 +2161,43 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
       what is for sale. Of 82 noted *sold before* and not held, 5 had signed in at the last count.
       Read the note before verifying or selling one: *took it* or *would not verify it* is a number
       the buyer has, *refused it* is not
-- [ ] Set those aside by the app instead of by eye: find them and ask a person before any is moved, and
-      do it when a receipt is read for a number in stock. It changes live rows, so it waits for the
-      owner's word
+- [x] Set those aside by the app instead of by eye: it finds them, as soon as a receipt is read, and
+      asks a person before any is moved (**D263**, §49)
 
-## 45. The proxy check asks what *Fresh exit* asks (`bugs.md`, 2026-12-23, OPEN, medium)
+## 45. The proxy check asks what *Fresh exit* asks (`bugs.md`, 2026-12-23; done, §49)
 
-- [ ] `proxies.probe` connects to `api.telegram.org:443`, not to a data centre, and passes exits that
+- [x] `proxies.probe` connects to `api.telegram.org:443`, not to a data centre, and passes exits that
       then fail to carry Telegram. Ask `exit_carries_telegram`, as *Fresh exit* has since 2026-11-18
 
-## 46. Jobs that cannot run in local mode are not queued (`bugs.md`, 2026-12-23, OPEN, low)
+## 46. Jobs that cannot run in local mode are not queued (`bugs.md`, 2026-12-23; done, §49)
 
-- [ ] `hub_sync` (once a minute) and `bring_connections`: skipped each time, with a warning each time
+- [x] `hub_sync` (once a minute) and `bring_connections`: skipped each time, with a warning each time
 
-## 47. A test asks the real internet (`bugs.md`, 2026-12-23, OPEN, low)
+## 47. A test asks the real internet (`bugs.md`, 2026-12-23; done, §49)
 
-- [ ] Stand in for the *Device access* page's internet check and for the look-up of this PC's own
+- [x] Stand in for the *Device access* page's internet check and for the look-up of this PC's own
       address, and keep every connection out of the PC blocked in `tests/conftest.py`, so that a new
       one fails
 
-## 48. A test waits for the launcher and not for the server (`bugs.md`, 2026-12-23, OPEN, low)
+## 48. A test waits for the launcher and not for the server (`bugs.md`, 2026-12-23; done, §49)
 
-- [ ] `tests/test_a_stale_lock_never_blocks_a_start.py`: after `kill()`, wait for the server's own
+- [x] `tests/test_a_stale_lock_never_blocks_a_start.py`: after `kill()`, wait for the server's own
       process (`server.pid`) before asking for its lock
+
+## 49. Numbers for sale that a buyer has, the proxy check, and what was open beside them (D263, 2026-12-23)
+
+- [x] `services/with_a_buyer.py`, its three calls, the banner, the list and the notice
+- [x] `proxies.probe` asks a data centre; `no_telegram`; the account's own data centre where it is known,
+      *Change proxy* among them
+- [x] Local mode: `hub_sync`, `hub_lease_renew` and `bring_connections` are not queued
+- [x] The index (`d1a6f3c8b047`), the price pass, no test out of the PC, two tests a busy PC failed
+- [x] Seen on a scratch copy in a browser: the banner, the bell, the list, both answers
+- [ ] The proxy check against the real Telegram: the first check on the owner's PC is the proof. If many
+      exits read *degraded* that then sign accounts in, the question is wrong, not the exits
+- [!] The owner: close and start the app when no import runs; the database is updated then
+- [!] The owner: answer the list on Inventory before the next run. Until then a run can offer them
+- [ ] A backup due during a long import holds every other job until the import ends (`bugs.md`,
+      2026-12-23, later): let the drain wait for an import as it waits for a run
+- [ ] *Device access* asks Windows for its version by a query that failed once under load, and the test
+      process ended after it (`bugs.md`): read it another way if it is seen again
+- [ ] A set-aside number whose own sale owes a sign-out and has no exit: released by hand only

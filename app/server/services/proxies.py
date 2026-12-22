@@ -11,17 +11,21 @@ The breaker exists to make that loud. Consecutive connection failures, or consec
 from __future__ import annotations
 
 import contextlib
+import os
 import socket
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain import telegram_hello
+from ..domain.credential import data_centre
 from ..domain.errors import AppError, LockedError, ProxyAccountMissing
 from ..domain.proxy_kind import clean_host, is_nodemaven_host, kind_for
 from ..domain.sidecar import (
@@ -30,10 +34,12 @@ from ..domain.sidecar import (
     placeholder_provider,
 )
 from ..domain.sidecar import Proxy as ProxyValue
+from ..domain.telegram_hello import DataCentre, NoAnswer
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy
 from ..infra.secrets import secret_box
+from ..infra.vault import Vault
 
 log = get_logger("proxies")
 
@@ -41,11 +47,11 @@ BREAKER_FAILURES = 3
 BREAKER_UNKNOWNS = 3
 DIAL_TIMEOUT_S = 8
 
-#: Where a probe dials *through* the exit. Telegram's own host, deliberately: reaching
-#: example.com proves the exit is up, which is not the question. The question is whether
-#: this exit can reach Telegram.
-PROBE_TARGET = ("api.telegram.org", 443)
 PROBE_TIMEOUT_S = 6
+
+#: The probe's word for an exit that opens connections and does not carry Telegram: it closed the
+#: line to the data centre, reset it, kept quiet, or answered with a page of its own.
+NO_TELEGRAM = "no_telegram"
 
 #: PySocks numeric proxy types, keyed by the sidecar's own spelling.
 _SOCKS_KIND = {"socks4": 1, "socks5": 2, "http": 3}
@@ -93,13 +99,14 @@ class ProxyProbe:
 
     ``check_one`` opens a bare TCP socket to the exit and can therefore say nothing about
     the SOCKS handshake — a dead exit that still accepts TCP passes it, and so does a wrong
-    password. This goes all the way through: handshake, authentication, and a connection to
+    password. This goes all the way through: handshake, authentication, and an answer from
     Telegram out the far side.
     """
 
     ok: bool
     code: str
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported ·
+    """reachable · no_telegram (the exit opens connections, and Telegram did not answer through
+    it) · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported ·
     tcp_only (the vault was locked, so only reachability could be tested) · not_connected (the
     password is a provider's placeholder and no account for it is connected here — not dialled)"""
     detail: str
@@ -146,8 +153,19 @@ def _is_auth_failure(exc: BaseException) -> bool:
     return "authentication" in text or "username/password" in text
 
 
-def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> ProxyProbe:
-    """Dial :data:`PROBE_TARGET` through ``proxy`` and report what happened.
+def probe(
+    proxy: ProxyValue | None,
+    *,
+    timeout_s: float = PROBE_TIMEOUT_S,
+    centre: DataCentre = telegram_hello.FIRST,
+) -> ProxyProbe:
+    """Ask a Telegram data centre one question through ``proxy``, and report what happened.
+
+    The question is a sign-in's first (``domain.telegram_hello``), the one *Fresh exit* asks: no
+    account and no key. It was a connection to ``api.telegram.org``, the Bot API's web front, which
+    exits reach while they close every connection to a data centre: 972 of 973 checks said *ok* on
+    a day when 48 dials through the same gateway failed (``bugs.md``, 2026-12-23). ``centre`` is
+    the account's own where the caller knows the account.
 
     Pure network, no database: it takes the parsed sidecar value so it can run at *preview*
     time, before a Proxy row exists. Every failure mode is mapped to a distinct code,
@@ -192,7 +210,8 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
             password=proxy.password,
         )
         try:
-            s.connect(PROBE_TARGET)
+            s.connect((centre.address, centre.port))
+            _ask(s, timeout)
             elapsed = int((time.monotonic() - t0) * 1000)
             return True, elapsed, None
         except Exception as exc:
@@ -210,9 +229,19 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
         return ProxyProbe(
             True,
             "reachable",
-            f"reached Telegram through the exit in {ms} ms",
+            f"Telegram's data centre {centre.id} answered through the exit in {ms} ms",
             ms,
             detected_kind=initial_kind_str,
+        )
+
+    if isinstance(exc, NoAnswer):
+        # The exit took the login and opened the connection, so its protocol is the right one and
+        # asking in the other cannot help.
+        return ProxyProbe(
+            False,
+            NO_TELEGRAM,
+            f"the exit opens a connection, and Telegram's data centre {centre.id} did not answer "
+            f"through it: {exc}",
         )
 
     # If DNS resolution failed, the host cannot be reached regardless of protocol.
@@ -250,7 +279,8 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
             return ProxyProbe(
                 True,
                 "reachable",
-                f"reached Telegram through the exit in {alt_ms} ms ({alt_kind_str})",
+                f"Telegram's data centre {centre.id} answered through the exit in {alt_ms} ms "
+                f"({alt_kind_str})",
                 alt_ms,
                 detected_kind=alt_kind_str,
             )
@@ -272,8 +302,42 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     return ProxyProbe(False, "unreachable", f"connection failed: {exc}")
 
 
+def _ask(s: socket.socket, timeout: float) -> None:
+    """Telegram's answer on an open connection, or :class:`NoAnswer` with what came instead."""
+    nonce = os.urandom(16)
+    ends = time.monotonic() + timeout
+
+    def receive(count: int) -> bytes:
+        s.settimeout(max(0.01, ends - time.monotonic()))
+        return s.recv(count)
+
+    try:
+        s.sendall(telegram_hello.question(nonce, now=time.time()))
+        telegram_hello.hear(receive, nonce)
+    except TimeoutError as exc:
+        raise NoAnswer(f"no answer within {timeout:g} s") from exc
+    except OSError as exc:
+        raise NoAnswer(f"the connection broke ({exc})") from exc
+
+
+def data_centres(accounts: Iterable[tuple[ProxyValue | None, Path | None]]) -> dict:
+    """``{exit's identity: data centre}``, from the session files of the accounts on those exits:
+    what :func:`probe_many` takes as ``centres``. The first account that names one speaks for an
+    exit that several share."""
+    out: dict[tuple, DataCentre] = {}
+    for proxy, session_path in accounts:
+        if proxy is None or session_path is None or proxy.identity in out:
+            continue
+        if (centre := data_centre(session_path)) is not None:
+            out[proxy.identity] = centre
+    return out
+
+
 def probe_many(
-    proxies: Sequence[ProxyValue | None], *, timeout_s: float = PROBE_TIMEOUT_S
+    proxies: Sequence[ProxyValue | None],
+    *,
+    timeout_s: float = PROBE_TIMEOUT_S,
+    centres: Mapping[tuple, DataCentre] | None = None,
 ) -> dict[tuple, ProxyProbe]:
     """Probe each *distinct* configuration once, concurrently, keyed by the full identity.
 
@@ -291,11 +355,17 @@ def probe_many(
     results: dict[tuple, ProxyProbe] = {}
     with ThreadPoolExecutor(max_workers=min(8, len(unique))) as pool:
         futures = {
-            pool.submit(probe, proxy, timeout_s=timeout_s): key for key, proxy in unique.items()
+            pool.submit(probe, proxy, timeout_s=timeout_s, **_at(centres, key)): key
+            for key, proxy in unique.items()
         }
         for future in as_completed(futures):
             results[futures[future]] = future.result()
     return results
+
+
+def _at(centres: Mapping[tuple, DataCentre] | None, key: tuple) -> dict:
+    """The data centre to ask through this exit, where one is known."""
+    return {"centre": centres[key]} if centres and key in centres else {}
 
 
 def probe_key(proxy: ProxyValue | None) -> tuple | None:
@@ -333,7 +403,7 @@ def _tcp_only(proxy: Proxy) -> ProxyProbe:
 
 
 def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
-    """A full SOCKS5 handshake and a connection to Telegram *through* the exit.
+    """A full SOCKS5 handshake and an answer from Telegram *through* the exit.
 
     This used to be a bare TCP connect, which could only answer "did something accept a
     socket on that port". It could not tell a working exit from one whose subscription had
@@ -347,17 +417,20 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     on a test that cannot see authentication is how the silent outage happened in the first
     place, and so is letting an older claim stand unchallenged.
     """
-    return _apply(session, proxy, _probe_row(proxy))
+    ((_, result),) = _probe_rows([proxy], _phones_on(session, [proxy]))
+    return _apply(session, proxy, result)
 
 
-def _probe_row(proxy: Proxy) -> ProxyProbe:
-    """Dial one stored exit. Pure network: no session is touched, so it can run for as long
-    as an unreachable exit takes without holding a lock anybody else needs."""
-    authenticated = secret_box.unlocked or proxy.password_enc is None
-    if not authenticated:
-        return _tcp_only(proxy)
-    value = _dialable(proxy)
-    return value if isinstance(value, ProxyProbe) else probe(value, timeout_s=DIAL_TIMEOUT_S)
+def _phones_on(session: Session, rows: list[Proxy]) -> dict[int, list[str]]:
+    """The accounts on each of these exits: one of them says which data centre to ask."""
+    out: dict[int, list[str]] = {}
+    for proxy_id, phone in session.execute(
+        select(Account.proxy_id, Account.phone)
+        .where(Account.proxy_id.in_([row.id for row in rows]), Account.deleted_at.is_(None))
+        .order_by(Account.id)
+    ):
+        out.setdefault(proxy_id, []).append(phone)
+    return out
 
 
 def _dialable(proxy: Proxy) -> ProxyValue | ProxyProbe:
@@ -372,7 +445,9 @@ def _dialable(proxy: Proxy) -> ProxyValue | ProxyProbe:
         return _tcp_only(proxy)
 
 
-def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
+def _probe_rows(
+    rows: list[Proxy], phones: Mapping[int, list[str]]
+) -> list[tuple[Proxy, ProxyProbe]]:
     """Dial every exit first, concurrently, and only then hand the results back to be written.
 
     The sweep used to dial one exit and write its verdict, dial the next and write, on one
@@ -395,7 +470,13 @@ def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
         else:
             values[row.id] = value
     if values:
-        probed = probe_many(list(values.values()), timeout_s=DIAL_TIMEOUT_S)
+        vault = Vault()
+        centres = data_centres(
+            (value, vault.session_path(phone))
+            for row_id, value in values.items()
+            for phone in phones.get(row_id, ())
+        )
+        probed = probe_many(list(values.values()), timeout_s=DIAL_TIMEOUT_S, centres=centres)
         for row_id, value in values.items():
             results[row_id] = probed.get(
                 probe_key(value), ProxyProbe(False, "unreachable", "the probe returned no result")
@@ -599,7 +680,8 @@ def check_all(session: Session) -> list[ProxyHealth]:
     every dial (§96).
     """
     rows = list(session.scalars(select(Proxy).where(IN_SERVICE)))
-    return [_apply(session, proxy, result) for proxy, result in _probe_rows(rows)]
+    probed = _probe_rows(rows, _phones_on(session, rows))
+    return [_apply(session, proxy, result) for proxy, result in probed]
 
 
 def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
@@ -611,8 +693,9 @@ def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
     """
     if not proxy_ids:
         return []
-    rows = session.scalars(select(Proxy).where(Proxy.id.in_(proxy_ids))).all()
-    return [_apply(session, proxy, result) for proxy, result in _probe_rows(list(rows))]
+    rows = list(session.scalars(select(Proxy).where(Proxy.id.in_(proxy_ids))))
+    probed = _probe_rows(rows, _phones_on(session, rows))
+    return [_apply(session, proxy, result) for proxy, result in probed]
 
 
 def breaker_open(session: Session) -> tuple[bool, str]:

@@ -340,6 +340,7 @@ def test_on_a_pc_the_guard_lets_everything_through() -> None:
         assert pc_only(what)() is None
 
 
+@pytest.mark.usefixtures("a_network")
 def test_on_a_pc_account_lab_and_device_access_still_answer(center_gateway) -> None:
     ensure_schema()
     client = _signed_in(_on_this_machine(), center_gateway)

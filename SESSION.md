@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` = `2d1d0945` (PR #163, merged 2026-12-22 15:43 UTC): local mode (**D261**) and the Claude Code set-up (**D262**). Its release gate passed (Python 3.12 and 3.14, web, desktop, container, secrets) and its deploy failed at *Release*, `ssh: connect to host … port 22: Connection timed out` (run `51099545601`): the server is closed. The last thing deployed is still `c807c6c0` (PR #162, 2026-12-09). `dev` was the same files as `main` at `1cde3cea`. **On top of it, one commit, pushed to `origin/dev` on the owner's word and not merged:** the fixes of 2026-12-23 with their records (`todo.md` §43, §44). Open on GitHub: three Dependabot pull requests (#167 electron 45.8.1, #168 web, #169 pip, with `cryptography` 50 to 51 in it). |
+| **Branch** | `main` = `2d1d0945` (PR #163, merged 2026-12-22 15:43 UTC): local mode (**D261**) and the Claude Code set-up (**D262**). Its release gate passed (Python 3.12 and 3.14, web, desktop, container, secrets) and its deploy failed at *Release*, `ssh: connect to host … port 22: Connection timed out` (run `51099545601`): the server is closed. The last thing deployed is still `c807c6c0` (PR #162, 2026-12-09). `dev` was the same files as `main` at `1cde3cea`. **On top of it, two commits, pushed to `origin/dev` on the owner's word and not merged:** `b859726e`, the fixes of 2026-12-23 (`todo.md` §43, §44), and the one with this line in it (**D263**, `todo.md` §49). Open on GitHub: three Dependabot pull requests (#167 electron 45.8.1, #168 web, #169 pip, with `cryptography` 50 to 51 in it). |
 | **Version** | **0.2.4** on `main` and `dev` in `app/server/__init__.py` and `desktop/package.json`, deployed on 2026-12-09 to the server that is closed since 2026-12-22, **not tagged**; its `RELEASE_NOTES` lines are written (`app/web/src/features/account/whatsNew.ts`). **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141); the website that offers it to installed apps is on the closed server too. 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0`. |
 | **Live hosts** | **None since 2026-12-22.** `center.sabamobela.com`, `hub.sabamobela.com`, `www.sabamobela.com` and `sabamobela.com` are one server (185.174.252.24, Contabo), switched off over a bill: all four time out (probed that day). The owner means to buy a server from another provider; no date. The last deploy was `c807c6c0` (run `48330333825`, 2026-12-09 15:11 UTC). A push to `main` that touches app or deploy files still starts `deploy.yml`, which has no server to reach: nothing goes to `main` until one stands. What was on the server and is not in git, and where the pieces of a new one are: `docs/OPERATIONS.md` §13. Until then the project runs from source on a PC (`start.bat`), signed in to through local mode (**D261**). |
-| **Schema** | Server SQLite: **92 revision files** (head `c9e4a7b2d5f1_bot_star_is_sent_the_login_code.py`, D256, 2026-12-09). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
+| **Schema** | Server SQLite: **93 revision files** (head `d1a6f3c8b047_which_buyer_has_a_number.py`, an index, D263, 2026-12-23; the server that is closed had `c9e4a7b2d5f1`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
-| **Tests** | On this PC (Windows 10, Python 3.12, 2026-12-23), with the day's fixes in place: 3,099 passed, 222 skipped, none failed, over 289 files, and five tests added after it. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). `ruff check` and `ruff format --check` clean on `app/` and `tests/`; **289** `tests/test_*.py` files; `desktop/datafolder.test.cjs` 35 passed. Nothing of `app/web` changed and its checks were not run again (2026-12-22: 484 tests, types, gates and build clean). On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without the two fixes. |
-| **Next up** | **Owner, first:** ask Contabo in writing to keep the old server's disk, and copy it whole (`docs/OPERATIONS.md` §13 — the hub's keys are nowhere else). Then connect the Telegram account again (*Profile*), if it is not yet; keep the recovery key somewhere that is not this PC; buy the new server. **Engineering, now:** numbers for sale that a buyer has (`todo.md` §44, waits for the owner's word), the proxy check (§45), the log noise of local mode (§46). **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
+| **Tests** | On this PC (Windows 10, Python 3.12, 2026-12-23, later), on the code of **D263**: 3,183 passed, 223 skipped and one failed over 295 files; that one gave a background thread 0.3 seconds beside a running import, was mended, and passes with the two tests written after the run. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here); `anthropic`, which only the server installs, was lent to the run from a scratch folder. `app/web`: 490 tests, types, gate, contrast and build clean. `ruff check` and `ruff format --check` clean on `app/` and `tests/`; **295** `tests/test_*.py` files; `desktop/datafolder.test.cjs` 35 passed earlier that day. On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without any of the day's fixes. |
+| **Next up** | **Owner, first:** ask Contabo in writing to keep the old server's disk, and copy it whole (`docs/OPERATIONS.md` §13 — the hub's keys are nowhere else). Then connect the Telegram account again (*Profile*), if it is not yet; keep the recovery key somewhere that is not this PC; buy the new server. Then close and start the app when no import runs (the database is updated then), and answer the list of numbers for sale that a buyer has, on Inventory, before the next run (**D263**). **Engineering, now:** see what the stricter proxy check says on the owner's PC (`todo.md` §49). **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
 
 ---
 
@@ -29202,3 +29202,47 @@ The *Branch* row above still names the commits as they were before this day's tw
 - **The old server.** Nothing was asked of it or of Contabo. §13 now names both settings files, the
   three keys without which the hub's data cannot be opened, and what proves a copy good. No
   copy was found on this PC, by file name; GitHub's secrets are the pipeline's SSH access only.
+
+## 2026-12-23 (later) — Numbers for sale that a buyer has are put to a person, the proxy check asks Telegram, and what was open beside them (D263, D140, D261)
+
+- **Asked.** Build the check for numbers for sale that a buyer already has, and the proxy check; quiet the
+  log in local mode; the index for the buyer question; the three small fixes, two of them in tests. Then
+  commit and push on `dev`. No merge, tag or deploy.
+- **Done, the numbers for sale.** `services/with_a_buyer.py` and three calls under `/accounts`; a banner and a
+  list on Inventory (`WithABuyerReview.tsx`), a notice in the bell. The app finds them and moves none:
+  *Set aside* or *Keep for sale* is a person's.
+- **Done, the proxy check.** `domain/telegram_hello.py` writes the first question of a sign-in and reads the
+  answer; `proxies.probe` asks it of a data centre through the exit, for the health check, the import's
+  review, *Test*, the connect and *Change proxy*. New verdict `no_telegram`.
+- **Done, the rest.** `jobs._the_server_is_closed`; migration `d1a6f3c8b047` (an index); `price_sync.sync_all`
+  gives back an account it could not ask; `tests/conftest.py` refuses every connection out of the PC
+  and fails the test that tried, which found one more; two tests that a busy PC could fail wait for the
+  thing itself and not for the clock.
+- **Seen in a browser,** on a scratch copy with made-up numbers and the in-memory Telegram: three of five
+  numbers found, the banner, the bell's link, *Keep* for one and *Set aside* for two, the notes and the
+  audit. Two faults of the list showed only there and were mended: a column squeezed to one word a line,
+  and the floating bar over a row (`DataTable`'s `selectionBar`). Looked at again on the final code: a
+  number that arrived while the list was open came in unticked, and *Keep* for two kept one and
+  refused the other, whose sale stands, with the reason.
+- **Reviewed before the commit,** by the project's `code-reviewer`, which found nine things; eight are
+  mended, tests first, and the ninth (the bell's cost on a stock ten times this one) is in D263. The
+  worst: an answer compared with the buyer's clock hid for good a receipt written before it and read
+  after it, which is how the owner's PC reads them. `bugs.md` has the list.
+- **Records.** D263, D140 (amended), `docs/API.md`, `docs/WORKFLOWS.md`, `docs/OPERATIONS.md`, `docs/DATABASE.md`,
+  `docs/ARCHITECTURE.md`, `docs/TODO.md`, the Kookeey and NodeMaven pages, README's counts, `bugs.md`,
+  `lessons.md` §57, `todo.md` §43 to §49.
+- **Checked.** The whole suite on the final code, in small groups beside the owner's import: 3,183 passed, 223
+  skipped, one failed (a timing test, mended after it and passing). Web: 490 tests, types, gate,
+  contrast, build. 63 conditions broken one at a time on a scratch copy: each is caught. Several were not
+  at first and have a test now; the first run of that check counted files that were red before
+  anything was broken, so it was repeated (`lessons.md` §57).
+- **Not checked.** The proxy question against the real Telegram: every exit of the tests is on this PC. No
+  number was dialled and nothing in the live data was read or changed.
+- **The app was running meanwhile,** from this folder, started by the owner at 02:25 with the code of
+  `b859726e`. An import ran from about 03:26 and was still running at 05:01: more than 14,000 accounts in stock by
+  04:53, 485 numbers held back because a buyer has them, and no error in the log. It has none of this until it is started again. The database is updated then, and
+  the app keeps a copy of it first.
+- **Leaves open.** Until the list is answered, a run can still offer a number known from a receipt or a chat.
+  A stricter check may call exits *degraded* or *dead* that read *ok* before. A backup that falls due
+  during a long import holds every other job until it ends (`bugs.md`). In the last rerun one test process
+  ended by itself after a Windows query failed; repeated, it passed (`bugs.md`, open). `todo.md` §49.

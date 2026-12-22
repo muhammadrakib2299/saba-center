@@ -111,9 +111,16 @@ carries Telegram — a plain `req_pq_multi` to the data centre named in the acco
 through the exit, never the account's key (`reproxy.py`, gateway `exit_carries_telegram`). An
 answer keeps the exit (a working exit is never changed); a line closed at once, a provider's web
 page, a reset or a timeout counts as the exit's miss, and the first fresh exit in the account's
-own country that answers the same question takes the account before it is verified. The proxy
-health check and the import preview still probe `api.telegram.org`, which says only that the
-exit opens a connection: two exits passed it on 2026-11-18 and could not carry Telegram.
+own country that answers the same question takes the account before it is verified.
+
+**Every other check of an exit asks the same question since 2026-12-23**: the health check (after an
+import and from its button; its hourly job is switched off, **D175**), the
+import preview, *Test*, the connect of a proxy account and *Change proxy*. Until then they opened a
+connection to `api.telegram.org`, which says only that the exit opens a connection: 972 of 973
+checks said *ok* on the owner's PC while 48 dials through the same gateway failed. The data centre is
+the one in the session of an account on that exit, or Telegram's first where there is none. An exit
+that connects and carries no answer reads `no_telegram`: *degraded*, and *dead* after three in a
+row, like any other miss. `domain/telegram_hello.py` has the question; no key and no account is in it.
 
 **The full pipeline is not optional.** These were three operator switches; they were removed
 from the screen and forced on in the backend (SESSION §58). A half-checked import is a
@@ -300,6 +307,16 @@ until 2026-11-18) turns the ladder off; the *Fresh exit* button stays either way
 2026-10-18 to 2026-11-18 the ladder was off whatever that switch said (**D175**). Each stuck row
 on Inventory says when it is tried again — *unreachable · retry in 2h 5m* — from the row's
 `retry_at`, or that nothing retries it and which two buttons are a person's.
+
+**A number for sale that a buyer already has is asked about too (D263).** The import holds such a
+number back; one that was in stock before the buyer's receipt was read stays for sale, and a run could
+offer it to somebody else. The app finds them in the books and moves none: a banner on Inventory and
+a notice in the bell open the list, with the buyer, the day and why. *Set aside* files the ticked
+numbers as the import does. *Keep for sale* is a person's word that the buyer does not have them,
+about what the row said; the number is asked about again when the books say something else. A release
+by hand is the same word, about what this PC had read by then. A number whose sale stands cannot be
+kept: no run offers it to anybody else before that sale is marked refused. **Until somebody answers,
+a run can still offer the ones known from a receipt or a chat.**
 
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,

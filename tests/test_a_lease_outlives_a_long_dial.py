@@ -66,9 +66,13 @@ def test_a_running_task_renews_its_own_lease_and_its_accounts(db, monkeypatch) -
     seen: list = []
 
     def handler(_payload: dict) -> dict:
-        time.sleep(0.3)
-        with session_scope() as session:
-            seen.append(session.get(Task, task_id).lease_until)
+        # A dial that lasts until the lease has moved. A fixed 0.3 s was too short for the
+        # heartbeat's thread on a busy PC (`bugs.md`, 2026-12-23).
+        until = time.monotonic() + 15
+        while not seen or (seen[-1] <= now + timedelta(seconds=60) and time.monotonic() < until):
+            time.sleep(0.05)
+            with session_scope() as session:
+                seen.append(session.get(Task, task_id).lease_until)
         return {"ok": True}
 
     monkeypatch.setattr(worker, "HEARTBEAT_SECONDS", 0.05)
@@ -77,7 +81,7 @@ def test_a_running_task_renews_its_own_lease_and_its_accounts(db, monkeypatch) -
     worker._execute(task_id, "probe_long_dial", {}, 1, 3, "verify", account_id, None)
 
     # Mid-run the task lease had moved well past the second it was claimed with...
-    assert seen and seen[0] > now + timedelta(seconds=60)
+    assert seen and seen[-1] > now + timedelta(seconds=60)
     with db() as session:
         done = session.get(Task, task_id)
         assert done.state is TaskState.DONE

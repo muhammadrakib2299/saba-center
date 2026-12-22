@@ -579,7 +579,7 @@ async def _iter_dialog_meta(client, limit: int) -> list[DialogMeta]:
     return metas
 
 
-def _who_stalled(credential, timeout: int) -> str:
+async def _who_stalled(credential, timeout: int) -> str:
     """Name what actually failed, instead of blaming the exit on no evidence.
 
     A dial that never completes used to report *"its exit did not answer"*. For three real
@@ -588,17 +588,22 @@ def _who_stalled(credential, timeout: int) -> str:
     finished the handshake. An operator reading that message goes hunting a proxy fault that
     does not exist — which is the exact trap that cost three sessions of this project.
 
-    So ask the exit before accusing it. The probe is one short connection and only runs on a
-    path that has already spent the full timeout, so it costs nothing that matters.
+    So ask the exit before accusing it, about the account's own data centre: one that carries
+    another says nothing about this one. The probe is one short connection and only runs on a
+    path that has already spent the full timeout, so it costs nothing that matters. In a thread
+    of its own, because a silent exit takes all of its seconds.
     """
-    from ...services.proxies import probe
+    from ...domain.credential import data_centre
+    from ...domain.telegram_hello import FIRST
+    from ...services.proxies import NO_TELEGRAM, probe
 
     if credential.proxy is None:
         return f"Telegram did not answer within {timeout}s (no exit configured; dialled direct)"
     spec = credential.proxy
     from ...domain.sidecar import Proxy as ProxyValue
 
-    verdict = probe(
+    verdict = await asyncio.to_thread(
+        probe,
         ProxyValue(
             kind=spec.kind,
             host=spec.host,
@@ -606,12 +611,18 @@ def _who_stalled(credential, timeout: int) -> str:
             rdns=spec.rdns,
             username=spec.username,
             password=spec.password,
-        )
+        ),
+        centre=data_centre(credential.session_path) or FIRST,
     )
     if verdict.ok:
         return (
             f"the exit is fine ({spec.host}:{spec.port} answered in {verdict.ms} ms) — "
             f"Telegram did not finish the sign-in within {timeout}s"
+        )
+    if verdict.code == NO_TELEGRAM:
+        return (
+            f"its exit ({spec.host}:{spec.port}) opens a connection, and Telegram did not answer "
+            f"through it within {timeout}s"
         )
     return f"its exit did not answer within {timeout}s ({verdict.code})"
 
@@ -2348,7 +2359,7 @@ class TelethonGateway:
                 return await self.account_session(credential, redial=redial)
             if isinstance(exc, TimeoutError):
                 raise TelegramError(
-                    f"{credential.phone}: {_who_stalled(credential, timeout)}"
+                    f"{credential.phone}: {await _who_stalled(credential, timeout)}"
                 ) from exc
             if isinstance(exc, asyncio.IncompleteReadError):
                 # The line was closed under the connect: what a connection that may not be

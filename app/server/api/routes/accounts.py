@@ -86,6 +86,11 @@ from ..schemas import (
     TwofaRecoveryBatchPreviewRequest,
     UnreachableAccountOut,
     UnreachableProposalOut,
+    WithABuyerAccountOut,
+    WithABuyerAnswerOut,
+    WithABuyerKeep,
+    WithABuyerProposalOut,
+    WithABuyerRequest,
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
@@ -747,6 +752,67 @@ def unreachable_mark_dead(
     from ...services import unreachable
 
     return unreachable.mark_dead(session, payload.phones, actor=actor)
+
+
+@router.get("/with-a-buyer:proposal", response_model=WithABuyerProposalOut)
+def with_a_buyer_proposal(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> WithABuyerProposalOut:
+    """The numbers for sale that a buyer already has, and which buyer (**D263**). Read from the
+    books: nothing is dialled and nothing is moved."""
+    from ...services import with_a_buyer
+
+    return WithABuyerProposalOut(
+        accounts=[
+            WithABuyerAccountOut(
+                phone=found.account.phone,
+                phone_masked=mask(found.account.phone),
+                country_iso=found.account.country_iso,
+                country_name=country_name(found.account.country_iso),
+                buyer=found.held.buyer_name,
+                at=found.held.at,
+                why=found.held.words,
+                evidence=with_a_buyer.evidence(found.held),
+            )
+            for found in with_a_buyer.proposal(session)
+        ]
+    )
+
+
+@router.post(
+    "/with-a-buyer:set-aside",
+    response_model=WithABuyerAnswerOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def with_a_buyer_set_aside(
+    payload: WithABuyerRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """The buyer has these: set aside, as the import sets such a number aside (**D140**)."""
+    from ...services import with_a_buyer
+
+    return with_a_buyer.set_aside(session, payload.phones, actor=actor)
+
+
+@router.post(
+    "/with-a-buyer:keep",
+    response_model=WithABuyerAnswerOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def with_a_buyer_keep(
+    payload: WithABuyerKeep,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """The buyer does not have these: a person's word, kept on the trail. They stay for sale and
+    are not asked about again until the books say something else than what was read. Refused for a
+    number whose sale stands: no run offers it before that sale is marked refused."""
+    from ...services import with_a_buyer
+
+    shown = {row.phone: row.evidence for row in payload.accounts}
+    return with_a_buyer.keep(session, shown, actor=actor)
 
 
 @router.post(

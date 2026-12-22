@@ -1164,3 +1164,30 @@ assumed, and what to do differently next time.
   showed another one, in our code.
 - **A test of Windows' paths gives them as text.** Built from `tmp_path`, both sides are written in
   the machine's own way, and Linux could not see what Windows failed on.
+
+## 57. A connection is not an answer, and a check with nobody to answer it (2026-12-23)
+
+- **Ask the thing you need, not its neighbour.** The proxy check connected to Telegram's web page and
+  said *ok* 972 times of 973, on a day when Telegram itself was not reached 48 times through the same
+  gateway. A connection that opens shows that something accepted it.
+- **Mend every caller of the wrong question.** It was found on 2026-11-18 and mended for one button. The
+  health check, the import's review, *Test*, the connect and *Change proxy* went on asking it for five
+  weeks. *Change proxy* was written down as open and forgotten; a search for the old address found it.
+- **When the app is not sure, it asks, and it keeps the answer.** A list that comes back every minute
+  after *no* is one people learn to close. The answer is a person's, with a name and a day, and only
+  something nobody had read opens the question again.
+- **A person answers what they were shown.** *Is it newer than the click?* was the wrong question: what
+  was written yesterday can arrive a minute after the answer. Send back what was shown and compare
+  that; no clock is in it.
+- **A test that fails by itself makes every sabotage look caught.** One flaky test stood in the file that
+  a dozen sabotages were judged by, and later a scratch copy without the web and hub files kept two
+  more files red. Run the unbroken copy first, and count nothing that a red file has caught.
+- **A refusal nobody sees is not a guard.** *No network* is an answer the app takes and goes on with, so
+  a test that asked a real host passed for months. The guard refuses, and also fails the test. In the
+  first full run it named a file nobody had suspected, whose app asked a buyer's website for prices.
+- **Look at the screen.** Types, tests and gates were green while the reason beside each number was
+  squeezed to one word a line and a floating bar covered a row.
+- **A sabotage that survives names the test that is missing.** Several of the 63 did. The code was right
+  each time, and nothing held it: a deleted account, a stock larger than one question, a note that was
+  already there, a person's other actions, a permission; then the column of an index (its name alone
+  was asked for), two of Telegram's answers, and that the guard fails a test and does not only refuse.

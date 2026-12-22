@@ -771,7 +771,8 @@ class ImportPreviewItemOut(BaseModel):
     proxy_label: str | None = None
     """``host:port`` only. The credentials exist; they are never sent to the UI (**I7**)."""
     proxy_code: str | None = None
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    """reachable · no_telegram · auth_failed · refused · unreachable · dns_failed · no_proxy ·
+    unsupported"""
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
@@ -3164,7 +3165,8 @@ class ProxyHealthOut(BaseModel):
     has_credentials: bool
     health: str
     last_code: str | None = None
-    """Why, not just whether: reachable · auth_failed · refused · unreachable · dns_failed."""
+    """Why, not just whether: reachable · no_telegram · auth_failed · refused · unreachable ·
+    dns_failed."""
     last_detail: str | None = None
     fail_count: int
     last_check_at: Utc | None
@@ -3189,8 +3191,8 @@ class ProxyIn(BaseModel):
 
 
 class ProxyTestOut(BaseModel):
-    """What Telegram's side of the exit answered: `reachable`, or why not — `auth_failed`,
-    `refused`, `unreachable`, `dns_failed`, `unsupported`."""
+    """What Telegram's side of the exit answered: `reachable`, or why not — `no_telegram` (the exit
+    opens a connection and does not carry Telegram), `auth_failed`, `refused`, `unreachable`, `dns_failed`, `unsupported`."""
 
     ok: bool
     code: str
@@ -3692,6 +3694,50 @@ class UnreachableProposalOut(BaseModel):
 
 class MarkDeadRequest(BaseModel):
     phones: list[str] = Field(min_length=1, max_length=2000)
+
+
+class WithABuyerAccountOut(BaseModel):
+    """One number for sale that a buyer already has, and how that is known (**D263**)."""
+
+    phone: str
+    phone_masked: str
+    country_iso: str | None
+    country_name: str | None = None
+    buyer: str
+    at: Utc | None = None
+    """When the buyer got it: the sale, the receipt, or its own message."""
+    why: str
+    """The reason in words: *sold to TG GET on 20 Dec 2026 (sale #12)*."""
+    evidence: str
+    """What this row was read from. *Keep for sale* sends it back, so that it is filed about what
+    the person read and about nothing the buyer has said since."""
+
+
+class WithABuyerProposalOut(BaseModel):
+    accounts: list[WithABuyerAccountOut]
+
+
+class WithABuyerRequest(BaseModel):
+    phones: list[str] = Field(min_length=1, max_length=2000)
+
+
+class WithABuyerKeep(BaseModel):
+    class Row(BaseModel):
+        phone: str
+        evidence: str
+
+    accounts: list[Row] = Field(min_length=1, max_length=2000)
+
+
+class WithABuyerAnswerOut(BaseModel):
+    """What the answer did. A number that is no longer on the list is skipped, with the reason."""
+
+    class Skipped(BaseModel):
+        phone: str
+        reason: str
+
+    changed: list[str]
+    skipped: list[Skipped]
 
 
 # --------------------------------------------------------------------------

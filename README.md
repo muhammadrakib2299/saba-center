@@ -270,14 +270,14 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 |-------|--------|-----|
 | Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. `ci.yml` lints, audits and tests on 3.12 & 3.14. |
 | API | **FastAPI** | Typed request/response, loopback on desktop / reverse-proxied on `center.sabamobela.com`, SSE streams (`/events`, `/prices/realtime/stream`, `/ai/ask/stream`). |
-| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 92 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
+| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 93 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
 | Database | **SQLite (WAL)** + **PostgreSQL 18 (Hub RLS)** | File-local SQLite per installation (**48** tables); PostgreSQL 18 for `app/hub/` fleet/intake/leases/offer marks (**16** tables). |
 | Telegram | **Telethon 1.46.0** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). While that server does not answer, `start.bat` may have the PC check the sign-in itself (**D261**). |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 49 `@handler` task kinds, 30 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
-| Tests | **pytest** — **289** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
+| Tests | **pytest** — **295** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
 
 **Frontend**
 
@@ -507,7 +507,7 @@ python scripts/check.py            # full local gate (secret scan, ruff, pytest,
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest` (**289** `test_*.py` files), then
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**295** `test_*.py` files), then
 `npm test` (**484** tests across 63 files), `npm run typecheck`, `npm run gate`, and `npm run build`
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
@@ -605,7 +605,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # full suite (~289 test files)
+.venv/Scripts/python.exe -m pytest                    # full suite (~295 test files)
 .venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
 python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
@@ -635,7 +635,7 @@ a historical kookeey security pass.
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
 │   │   ├── infra/            # db (48 SQLite models), vault, secrets, Telethon/mini-app/hub clients, logging
 │   │   ├── services/         # 93 modules (incl. 5 under services/ai/): imports, inventory, selling, hub, AI, …
-│   │   └── migrations/       # alembic — 92 revisions (head: c9e4a7b2d5f1), run at startup
+│   │   └── migrations/       # alembic — 93 revisions (head: d1a6f3c8b047), run at startup
 │   ├── hub/                  # PostgreSQL 18 multi-tenant hub (16 RLS tables, migrations h001–h014, worker & staff)
 │   ├── mcp/                  # `python -m app.mcp`: local stdio read-only MCP bridge (docs/MCP.md)
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
@@ -643,7 +643,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 289 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 295 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault

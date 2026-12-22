@@ -26,6 +26,7 @@ No network: the provider's API and the gateway probe are stubbed.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 
 import pytest
@@ -39,9 +40,9 @@ from test_run_offers_end_to_end import (
 
 from app.server.api.routes import ops
 from app.server.config import get_settings
-from app.server.domain.errors import ConflictError
+from app.server.domain.errors import ConflictError, ValidationError
 from app.server.domain.states import Availability
-from app.server.infra.models import Account, Proxy, Task
+from app.server.infra.models import Account, Proxy, SettingRow, Task
 from app.server.infra.secrets import secret_box
 from app.server.services import provider_accounts, proxy_provider
 from app.server.services import proxies as proxy_service
@@ -256,3 +257,25 @@ def test_a_provider_that_cannot_fill_an_exit_in_is_refused_in_words(env):
         "accounts are checked again."
     )
     assert _queued(env) == []
+
+
+@pytest.mark.parametrize(("code", "kept"), [("no_telegram", True), ("auth_failed", False)])
+def test_only_an_identity_the_gateway_took_is_kept(env, monkeypatch, code, kept):
+    """An exit that took the login and then carried no Telegram says nothing against the login
+    (`bugs.md`, 2026-12-23): refused for it, a good account could not be connected at all."""
+    monkeypatch.setattr(
+        proxy_provider,
+        "try_identity",
+        lambda *_a, **_k: ProxyProbe(ok=False, code=code, detail="x"),
+    )
+    refused = contextlib.nullcontext() if kept else pytest.raises(ValidationError, match="Not conn")
+    with env["sf"]() as session:
+        with refused:
+            proxy_provider.connect(
+                session,
+                security_name="secName01",
+                security_pass="secPass0123",
+                developer_id="8851089",
+                actor="test",
+            )
+        assert (session.get(SettingRow, proxy_provider.KEY) is not None) is kept

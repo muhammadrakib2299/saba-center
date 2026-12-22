@@ -237,7 +237,8 @@ class PreviewItem:
     proxy_label: str | None = None
     """``host:port`` of the exit this pair dials through. Credentials are never shown (**I7**)."""
     proxy_code: str | None = None
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    """reachable · no_telegram · auth_failed · refused · unreachable · dns_failed · no_proxy ·
+    unsupported"""
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """``kookeey`` · ``other`` · ``none``. Which provider this pair's exit belongs to.
@@ -328,6 +329,7 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
     report = ImportPreview(source_path=str(source), warnings=list(warnings))
     counts: Counter[str] = Counter()
     sidecars: dict[str, Sidecar] = {}
+    session_files: dict[str, Path | None] = {}
 
     with session_scope() as session:
         for cand in candidates:
@@ -354,6 +356,7 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
             item, sidecar = _preview_one(session, cand, borrowed)
             if sidecar is not None:
                 sidecars[item.stem] = sidecar
+                session_files[item.stem] = cand.session
             report.items.append(item)
             report.found += 1
             if item.status in ("new", "resolves_orphan", "reimport"):
@@ -390,7 +393,7 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
                 report.unreadable += 1
 
     if check_proxies and sidecars:
-        _attach_proxy_health(report, sidecars)
+        _attach_proxy_health(report, sidecars, session_files)
     if sidecars:
         _say_proxy_accounts(report, sidecars)
 
@@ -458,8 +461,11 @@ def _accounts(count: int) -> str:
     return f"{count} account dials" if count == 1 else f"{count} accounts dial"
 
 
-def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) -> None:
-    """Probe each distinct exit once and hang the verdict on every pair that uses it.
+def _attach_proxy_health(
+    report: ImportPreview, sidecars: dict[str, Sidecar], session_files: dict[str, Path | None]
+) -> None:
+    """Probe each distinct exit once and hang the verdict on every pair that uses it. Each is
+    asked about the data centre that its account's own session file names.
 
     A failing exit is reported, never a blocker: an expired proxy subscription is a fact
     about the exit, not about the account, and the pair is still worth taking custody of
@@ -483,7 +489,12 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
             refused[stem] = proxy_service.ProxyProbe(
                 False, proxy_service.NOT_CONNECTED, exc.message
             )
-    results = proxy_service.probe_many(list(resolved.values()))
+    results = proxy_service.probe_many(
+        list(resolved.values()),
+        centres=proxy_service.data_centres(
+            (value, session_files.get(stem)) for stem, value in resolved.items()
+        ),
+    )
     for item in report.items:
         sidecar = sidecars.get(item.stem)
         if sidecar is None:

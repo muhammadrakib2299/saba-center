@@ -113,6 +113,9 @@ class SoldBefore:
     offer_id: int | None = None
     in_the_chat: bool = False
     """Known from the buyer's own chat alone: no run of this app handed the number over."""
+    learned_at: datetime | None = None
+    """When this PC wrote it down. A chat is read long after it was written, so ``at`` can be
+    days before anybody here could know of it (**D263**)."""
 
     @property
     def words(self) -> str:
@@ -173,6 +176,7 @@ def _newest_words(*only):
             BuyerMessage.buyer_id,
             BuyerMessage.event_phone.label("phone"),
             BuyerMessage.sent_at,
+            BuyerMessage.created_at,
             BuyerMessage.event_kind,
             newest_first.label("place"),
         )
@@ -313,14 +317,13 @@ def sold_before(
             out[held.phone] = held
 
     others = [] if besides_buyer is None else [Sale.buyer_id != besides_buyer]
-    for phone, buyer_id, at, sale_id in session.execute(
-        select(Sale.account_phone, Sale.buyer_id, Sale.sold_at, Sale.id)
+    for phone, buyer_id, at, sale_id, learned in session.execute(
+        select(Sale.account_phone, Sale.buyer_id, Sale.sold_at, Sale.id, Sale.created_at)
         .where(Sale.account_phone.in_(phones), *_a_standing_sale(), *others)
         .order_by(Sale.sold_at, Sale.id)
     ).all():
-        keep_the_newest(
-            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, sale_id=sale_id)
-        )
+        buyer = names.get(buyer_id, "a buyer")
+        keep_the_newest(SoldBefore(phone, buyer_id, buyer, at, sale_id=sale_id, learned_at=learned))
     if not receipts:
         return out
     waiting = [] if besides_buyer is None else [Offer.buyer_id != besides_buyer]
@@ -329,19 +332,18 @@ def sold_before(
         .where(Offer.account_phone.in_(phones), *_an_open_receipt(), *waiting)
         .order_by(Offer.handover_ack_at, Offer.id)
     ).all():
-        keep_the_newest(
-            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, offer_id=offer_id)
-        )
+        buyer = names.get(buyer_id, "a buyer")
+        keep_the_newest(SoldBefore(phone, buyer_id, buyer, at, offer_id=offer_id, learned_at=at))
     about_these = BuyerMessage.event_phone.in_(phones)
     word = _newest_words(about_these)
     elsewhere = [] if besides_buyer is None else [word.c.buyer_id != besides_buyer]
     in_the_chats = session.execute(
-        select(word.c.phone, word.c.buyer_id, word.c.sent_at)
+        select(word.c.phone, word.c.buyer_id, word.c.sent_at, word.c.created_at)
         .where(*_a_receipt_in_the_chat(word), *elsewhere)
         .order_by(word.c.sent_at)
     ).all()
     chats_gone = session.execute(
-        select(Offer.account_phone, Offer.buyer_id, Offer.queued_at)
+        select(Offer.account_phone, Offer.buyer_id, Offer.queued_at, Offer.queued_at)
         .where(
             Offer.account_phone.in_(phones),
             *_a_receipt_whose_chat_is_gone(about_these),
@@ -349,9 +351,10 @@ def sold_before(
         )
         .order_by(Offer.queued_at, Offer.id)
     ).all()
-    for phone, buyer_id, at in (*in_the_chats, *chats_gone):
+    for phone, buyer_id, at, learned in (*in_the_chats, *chats_gone):
+        buyer = names.get(buyer_id, "a buyer")
         keep_the_newest(
-            SoldBefore(phone, buyer_id, names.get(buyer_id, "a buyer"), at, in_the_chat=True)
+            SoldBefore(phone, buyer_id, buyer, at, in_the_chat=True, learned_at=learned)
         )
     return out
 

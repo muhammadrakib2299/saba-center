@@ -708,6 +708,21 @@ POST   /accounts/unreachable:mark-dead  {phones[]} → {marked, skipped[{phone, 
                                  minute old. Marked ones are set aside as `dead` with the
                                  evidence in `notes` — reversed like any fate, or by a later
                                  sign-in (**D69**). Needs `inventory.write`
+GET    /accounts/with-a-buyer:proposal  the numbers **for sale** that a buyer already has
+                                 (**D263**), read from the books: nothing is dialled. →
+                                 {accounts[{phone, phone_masked, country_iso, country_name,
+                                 buyer, at, why, evidence}]}. Not listed: a number a person
+                                 released, or kept for sale, knowing what the books say now
+POST   /accounts/with-a-buyer:set-aside  {phones[]} → {changed[], skipped[{phone, reason}]}.
+                                 *The buyer has these*: set aside with no fate and a dated line
+                                 naming the buyer, as the import does (**D140**). Each number is
+                                 checked against the proposal again now. Needs `inventory.write`
+POST   /accounts/with-a-buyer:keep  {accounts[{phone, evidence}]} → the same answer. *The buyer
+                                 does not have these*: they stay for sale, and are not asked about
+                                 again until the books say something else. `evidence` is the row's
+                                 own, sent back. Skipped: a number the books say something else of
+                                 by now, and one whose sale stands (no run offers it to anybody
+                                 else before that sale is marked refused). Needs `inventory.write`
 GET    /accounts/stats           {total, by_availability, by_liveness, by_disposition, ready,
                                  by_country, twofa_gap, stale, country_ambiguous, unreachable,
                                  sellers_ready, open_quarantine, imports}. `by_liveness` is the
@@ -890,7 +905,10 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  {found, new, duplicates, resolves_orphans, orphans,
                                   unreadable, legacy, by_country, items[{status, detail…}]}
                                  `check_proxies=false` skips the synchronous exit probe —
-                                 the probe is the slow part of a preview. Either way,
+                                 the probe is the slow part of a preview. It asks each account's
+                                 own data centre through its exit; `proxy_code` `no_telegram` is
+                                 an exit that opens a connection and carries no answer from
+                                 Telegram (2026-12-23). Either way,
                                  `warnings[]` names each proxy account the folder's exits go
                                  through that has **no balance left**, is running low (under
                                  200 MB), or is not connected here when they need it — with

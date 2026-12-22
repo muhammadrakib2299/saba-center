@@ -3,11 +3,11 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D262 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D263 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
-operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 92 migrations, schema head
-`c9e4a7b2d5f1` (2026-12-09); the test count is in `README.md`.
+operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 93 migrations, schema head
+`d1a6f3c8b047` (2026-12-23); the test count is in `README.md`.
 
 ---
 
@@ -4647,6 +4647,8 @@ what a re-imported sold number should be asked; this is the answer.
   has been marked refused since. It is read from the messages and written nowhere, because
   `handover_ack_at` is what makes an offer owe a sign-out. It holds a number at import; one that
   was in stock already is not moved by it, and is refused at a dial unless it is for sale.
+- *Amended 2026-12-23 (**D263**):* one that **is** for sale is found by the app and put to a person,
+  who sets it aside or keeps it.
 
 **What does not change.** Nothing already `sold`. Nothing is signed out, sent or priced. The
 rule reads the books alone and never `imported_at`, which a re-import over a dead row does not
@@ -8487,3 +8489,49 @@ pre-commit hook, CI on `main`, and the owner's word for a push, a merge or a tag
 
 **Overturned by** a team that stops using Claude Code (delete the files; nothing else reads
 them), or by Claude Code changing where it looks for them.
+
+### D263 — A number for sale that a buyer already has is put to a person (2026-12-23)
+
+**D140** holds back a number a buyer has when it is imported, and no door dials one that is not for
+sale. One that was in stock and *sellable* before its receipt was read was left: a run dials what is
+for sale, and could offer it to somebody else. On the owner's PC, whose books are rebuilt from the
+buyers' chats, the receipts are read after the stock. The owner asked for the check, and for a
+question before any number is moved.
+
+**Decided.**
+- **The app finds them and moves none.** `with_a_buyer.proposal` asks the books
+  (`ledger.sold_before`, the import's own question) about every number for sale. Read at each ask,
+  so a receipt read a minute ago is in it and a number the buyer refused is not. Nothing is dialled.
+- **Two answers, on Inventory** (a banner, and a notice in the bell). *Set aside* files the ticked
+  numbers as the import does: no fate, and a dated line naming the buyer. *Keep for sale* is that
+  person's word that the buyer does not have them. All are ticked when the list opens. Every number
+  is asked about again at the moment the button is pressed.
+- **A person's word is about what they could know, not about a time.** *Keep* is filed with what the
+  row said (which buyer, which sale, when), and the number is asked about again as soon as the books
+  say something else. If they do by the time the button is pressed, nothing is filed. A release by
+  hand is the same word, about everything this PC had read by then, so a number released before this
+  check existed is not asked about, and one whose receipt is read after the release is, however old
+  the receipt. The first form compared the buyer's clock with the click, and hid for good a receipt
+  written before the answer and read after it. A release by the app
+  (a waiting period that ended, a run that put a number back) is nobody's word. Nor is the drawer
+  of a hand sale being closed: that ends the sale, and says nothing about who has the number.
+- **A number whose sale stands cannot be kept.** A run does not offer it to anybody else whatever is
+  answered here (D140), so *kept for sale* would be untrue and would take its only notice away. The
+  answer says to mark that sale refused, which frees it.
+- **It is kept on the account's trail** (`released`, for sale to for sale) and in the audit
+  (`account.kept_for_sale`), with the name of the person and what the books said. No new column.
+
+**Rejected.**
+- *Set them aside by itself.* The owner asked for a question, and the books can be behind: a buyer
+  that gave a number back in another chat still has it here.
+- *Refuse them in the run instead.* The run would skip a number without a word to anybody, and a
+  person's release would have no effect.
+- *Ask Telegram who has it.* That is the dial D140 forbids.
+
+**Cost.** Until somebody answers, a run can still offer a number known from a receipt or a chat: the
+notice is a warning, not a lock. (One with a sale it skips by itself, D140.) A Telegram account
+connected again has its chats read anew, and a number released by hand before that may be asked about
+once more. The bell and Inventory read the books each time they are drawn: 0.05 seconds for 2,000
+numbers for sale and 40,000 messages, 0.5 for 20,000 and 200,000. An index serves it
+(`ix_buyer_messages_event_phone`, migration `d1a6f3c8b047`).
+**Reconsider if** the list is always answered *Set aside*: then the app may do it, and say so.

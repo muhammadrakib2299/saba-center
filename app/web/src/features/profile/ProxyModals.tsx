@@ -41,6 +41,7 @@ import { VENDOR_NAME, recheckedWords, waitingWords } from "./providerCardState";
 
 /** What a failed dial means, in the words the operator acts on. */
 const REASON: Record<string, string> = {
+  no_telegram: "The exit does not carry Telegram",
   auth_failed: "The credentials were refused",
   refused: "The exit refused the connection",
   unreachable: "The exit is not answering",

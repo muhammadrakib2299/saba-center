@@ -5616,12 +5616,12 @@ that had been red on this PC and another since 2026-12-09.
     seconds for the count behind *Fresh exit · N*, which Inventory asks for every few seconds (1,500
     accounts and 20,000 messages, made up). It reads them once now: 0.3 seconds, on a busy PC.
     Never in a running app.
-- **OPEN, medium — a number that is for sale is not asked about.** A run dials what is for sale, and a
+- **RESOLVED later the same day (the next entry), medium — a number that is for sale is not asked about.** A run dials what is for sale, and a
   person's release puts a number there, so the guard leaves that state alone. So a number that was
   in stock and *sellable* before its receipt was read is dialled, and can be offered to another
   buyer: the run's own check reads sales, not receipts (`sold_before(..., receipts=False)`).
   `todo.md` §44; it waits for the owner's word.
-- **OPEN, low — three smaller ones from the same review.** No index serves *which buyer has this
+- **Two of the three RESOLVED later the same day (the next entry), low — three smaller ones from the same review.** No index serves *which buyer has this
   number* (about 0.1 seconds a question over 20,000 messages); one is a migration of the live
   database. `price_sync` does not close an account whose *who are you* raises, so it reads *in use*
   until a restart (older than this change). A set-aside number whose own sale still owes a sign-out
@@ -5661,23 +5661,96 @@ The two high ones are fixed, the other two are open.**
   changes nothing, and a database that is busy does not become the reader's answer. The bell
   names the account and the way back (`seller_signed_out`), also while another account still
   works. `tests/test_a_signed_out_account_does_not_read_connected.py` (24 tests).
-- **OPEN, medium — the proxy check passes an exit that cannot carry Telegram.** 972 of 973 checks said
+- **RESOLVED later the same day (the next entry), medium — the proxy check passes an exit that cannot carry Telegram.** 972 of 973 checks said
   *ok*, and dials through the same gateway failed 48 times in the two sessions, nearly all with a
   reset (`[WinError 64]`) or a web page (*HTTP 400*). `proxies.probe` asks `api.telegram.org:443`,
   not the account's data centre. The same was found on 2026-11-18 and mended for *Fresh exit*
   alone (`exit_carries_telegram`). Most of those accounts were reached on a later try.
-- **OPEN, low — a test asks the real internet.** `tests/test_device_permissions.py` runs the *Device
+- **RESOLVED later the same day (the next entry), low — a test asks the real internet.** `tests/test_device_permissions.py` runs the *Device
   access* page's own check (`device_permissions._v_api_access`), which opens a bare connection to
   `api.telegram.org:443`, then to `8.8.8.8`, and closes it. No account and no data. Four other
   files point a socket at `8.8.8.8` to learn this PC's own address. All pass with both blocked, but
   no test should reach a real host. Seen by running the suite with every outside connection
   written down.
-- **OPEN, low — a test that can fail on a busy Windows PC.**
+- **RESOLVED later the same day (the next entry), low — a test that can fail on a busy Windows PC.**
   `test_a_server_ended_outright_leaves_nothing_that_blocks` failed once in a rerun with three test
   runs side by side, and passed in the whole suite and three times alone. From a virtualenv it
   kills the launcher, and the server behind it lives 1 to 3 ms longer (8 of 8 measured), lock
   and all. The test starts the next one inside that gap. The app is not at fault.
-- **OPEN, low — jobs that cannot run in local mode are queued all the same.** `hub_sync` was queued
+- **RESOLVED later the same day (the next entry), low — jobs that cannot run in local mode are queued all the same.** `hub_sync` was queued
   and skipped 76 times, about once a minute, with a warning each time, and `bring_connections` 11
   times: *nobody here is signed in with this computer's key*. Nothing breaks; the log's real
   warnings are lost among them.
+
+## 2026-12-23 (later) — the open ones of that day: numbers for sale that a buyer has, the proxy check, local mode's log, and four small ones
+
+- **RESOLVED, medium — a number for sale that a buyer already has was put to nobody (D140, D263).** The
+  app finds them now and asks: a banner on Inventory and a notice in the bell, *Set aside* or *Keep
+  for sale*. It moves none by itself, and **until somebody answers a run can still offer those known
+  from a receipt or a chat**.
+  `tests/test_a_number_for_sale_that_a_buyer_has_is_put_to_a_person.py` (32 tests).
+- **RESOLVED, medium — the proxy check passed an exit that cannot carry Telegram.** *Cause:*
+  `proxies.probe` opened a connection to `api.telegram.org`, the Bot API's web front. *Fix:* it asks a
+  data centre the first question of any sign-in (`req_pq_multi`, `domain/telegram_hello.py`) and takes
+  only Telegram's answer. The data centre is the one in the session of an account on that exit, or
+  Telegram's first. A new verdict, `no_telegram`: the exit connects and Telegram does not answer
+  through it; *degraded*, and *dead* after three in a row. A proxy account whose login was taken is
+  still connected when that one exit says `no_telegram`. *Change proxy* asks the account's own data
+  centre too, open since 2026-11-18 in `docs/TODO.md`. The question is held to Telethon's own bytes by a
+  test. **It was not tried against the real Telegram:** the exits of the tests are a SOCKS5 server on
+  this PC. `tests/test_an_exit_is_healthy_only_when_telegram_answers_through_it.py`.
+- **RESOLVED, low — jobs that cannot run in local mode were queued all the same.** `hub_sync`,
+  `hub_lease_renew` and `bring_connections` are not queued while local mode is on, and are due again as
+  soon as the server checks the sign-ins (`jobs._the_server_is_closed`). In the log of the owner's PC,
+  60 of the 122 warnings of the hour after 02:25 were these.
+  `tests/test_local_mode_queues_nothing_for_the_closed_server.py`.
+- **RESOLVED, low — which buyer has a number was read out of every message.** A partial index on
+  `buyer_messages.event_phone` (migration `d1a6f3c8b047`). Over 40,000 made-up messages: one number
+  62 ms before and 5 after, 500 numbers 108 and 28.
+  `tests/test_which_buyer_has_a_number_is_found_by_an_index.py` reads SQLite's plan, not a clock.
+- **RESOLVED, low — a price pass kept an account it could not ask.** `price_sync.sync_all` gives back
+  every account it opened and does not use, also when *who are you* raised. It read *in use* to
+  everything until a restart. `tests/test_a_price_pass_gives_back_an_account_it_could_not_ask.py`.
+- **RESOLVED, low — a test asked the real internet.** Every connection and name look-up out of the PC is
+  refused in `tests/conftest.py`, and the test that tried fails, with the address. The five files
+  known use a stand-in now (`a_network`). **It found a sixth nobody knew of:**
+  `tests/test_a_members_connections_come_from_center.py` starts the whole app with an account
+  connected, and the worker's price pass asked NewOne's own website. Which of its tests it reached was
+  a matter of timing: two in one run, four in the next. No worker runs in that file now.
+  `tests/test_no_test_reaches_a_real_host.py`.
+- **RESOLVED, low — a test that could fail on a busy Windows PC.** It waits for the server's own process
+  and not only for the launcher (`tests/test_a_stale_lock_never_blocks_a_start.py`). A second one
+  failed once in the full run beside the owner's import: `tests/test_a_lease_outlives_a_long_dial.py`
+  gave a background thread 0.3 seconds to renew a lease. It waits for the renewal now, 15 at most.
+- **RESOLVED before the commit — what a review of these found.** Each was made a failing test first.
+  - *High: an answer hid what nobody had read.* A person's word was compared with the time the buyer
+    wrote. A receipt written before the answer and read after it never came back, and the owner's PC
+    reads its receipts after its stock. *Keep* is filed with what the row said now, and a release is
+    compared with when this PC learned of the receipt.
+  - *Keep for sale* did nothing for a number held by a sale, which no run offers to anybody else, and
+    took its notice away. It is refused, and says to mark the sale refused.
+  - *Set aside* could overwrite a run's claim made in that moment. The row is taken for the write first.
+  - *A dial that never finished* was explained by Telegram's first data centre and not the account's
+    own, and a silent exit held that task for six seconds (`telethon_gateway._who_stalled`).
+  - *One NodeMaven address without Telegram* moved the account to the other door. The door had
+    answered, so it stays.
+  - *A session file with no address, or an IPv6 one,* was asked about as it stood. Telethon replaces
+    both, and the check does now.
+  - *A new test failed on this PC 7 times of 8:* its exit reset the line before Windows had handed
+    over what it had said. The exit reads first now.
+- **OPEN, medium — a backup that falls due during a long import holds every other job until the import
+  ends.** Seen in the log of the owner's PC: a backup was queued at 03:26 while an import ran, and no
+  other task had run by 03:50, with 14 waiting. It is the drain of `worker._fill`, which is meant
+  (nothing new starts, so that the backup finds the app quiet), and its comment takes an import for
+  twenty minutes at most. This one brought more than 2,000 accounts and took longer. Nothing is lost
+  and a login code and a sale's sign-out still pass, but checks, prices and buyers' chats wait. A drain
+  already waits for a run and does not begin under one; the same for an import is the likely mend.
+- **OPEN, seen once, cause not proved — a test process ended by itself after a Windows query failed.** In
+  `tests/test_the_installed_app_keeps_its_own_window.py`, beside the owner's import: *Windows fatal
+  exception: code 0xc0020043* inside Python 3.12.16's own `platform.platform()` (`_wmi_query`),
+  which `device_permissions.get_real_device_info` calls for the *Device access* page. That test still
+  passed, and the process was gone before the next one or two ended, with nothing in Windows' event
+  log. Run again, and in both full runs, it did not happen. If the app ever closes by itself when that
+  page is opened, look here first: the version can be read without the query (`sys.getwindowsversion`).
+- **OPEN, low — a set-aside number whose own sale still owes a sign-out, and has no exit, can only be
+  released by hand.** Left from the review above; a decision, not a slip.

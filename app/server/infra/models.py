@@ -329,7 +329,8 @@ class Proxy(Base):
     rdns: Mapped[bool] = mapped_column(Boolean, default=True)
     health: Mapped[str] = mapped_column(String(16), default="unknown", index=True)
     last_code: Mapped[str | None] = mapped_column(String(24))
-    """The probe's verdict: reachable · auth_failed · refused · unreachable · dns_failed.
+    """The probe's verdict: reachable · no_telegram · auth_failed · refused · unreachable ·
+    dns_failed.
     ``health`` says whether to trust the exit; this says *why*, and they need different fixes."""
     last_detail: Mapped[str | None] = mapped_column(String(300))
     last_check_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
@@ -1216,6 +1217,12 @@ class BuyerMessage(Base):
             name="uq_buyer_messages_seller_peer_message",
         ),
         Index("ix_buyer_messages_buyer_sent", "buyer_id", "sent_at"),
+        #: *Which buyer has this number?* (``ledger.sold_before``), asked before every dial.
+        Index(
+            "ix_buyer_messages_event_phone",
+            "event_phone",
+            sqlite_where=sql_text("event_phone IS NOT NULL"),
+        ),
         #: The reconciler's own query: unapplied, classified, for one buyer.
         Index("ix_buyer_messages_unreconciled", "buyer_id", "reconciled_at"),
         #: …and the same question as it is really asked: *classified* and unapplied. The index

@@ -80,10 +80,11 @@ export const PREVIEW_GROUPS = [
 /** What the exit answered when the preview dialled Telegram through it.
  *
  *  A bare TCP connect proves almost nothing — a dead exit accepts TCP and so does a wrong
- *  password — so the preview runs a real SOCKS5 handshake. "gone" and "rejected our
+ *  password — so the preview runs a real SOCKS5 handshake and waits for Telegram's answer. "gone" and "rejected our
  *  credentials" need different fixes, and the second is invisible to every cheaper check. */
 export const EXIT_LABEL: Record<string, string> = {
   reachable: "reachable",
+  no_telegram: "does not carry Telegram",
   auth_failed: "credentials rejected",
   refused: "refused",
   unreachable: "not answering",

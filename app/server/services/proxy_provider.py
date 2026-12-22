@@ -242,9 +242,19 @@ def dial_nodemaven_doors(
     return dials
 
 
+def _opened(dial: dict[str, Any]) -> bool:
+    """The door took the login. That the address behind it did not carry Telegram says nothing
+    against the door: both lead to one pool, and the next address may carry it."""
+    from . import proxies
+
+    return bool(dial["ok"]) or dial["code"] == proxies.NO_TELEGRAM
+
+
 def door_answered(dials: list[dict[str, Any]]) -> tuple[str, int] | None:
-    """``(scheme, port)`` of the first door that answered, in the order doors are used."""
-    return next(((d["scheme"], d["port"]) for d in dials if d["ok"]), None)
+    """``(scheme, port)`` of the first door Telegram answered through, in the order doors are used,
+    or of the first that only took the login."""
+    doors = [*(d for d in dials if d["ok"]), *(d for d in dials if _opened(d))]
+    return next(((d["scheme"], d["port"]) for d in doors), None)
 
 
 def doors_said(dials: list[dict[str, Any]]) -> str:
@@ -311,7 +321,7 @@ def remember_nodemaven_doors(
         str(sealed.get("gateway_scheme") or NODEMAVEN_DOORS[0][0]),
         int(sealed.get("gateway_port") or NODEMAVEN_DOORS[0][1]),
     )
-    answered = {(d["scheme"], d["port"]) for d in dials if d["ok"]}
+    answered = {(d["scheme"], d["port"]) for d in dials if _opened(d)}
     door = door_answered(dials) if answered and current not in answered else current
     if row is None or door is None:
         return door
@@ -729,7 +739,7 @@ def try_nodemaven(
                     refused = next((d for d in dials if d["code"] == "auth_failed"), None)
                     if door_answered(dials) is not None:
                         gw_desc = f"; {doors_said(dials)}"
-                        gw_ms = next(d["ms"] for d in dials if d["ok"])
+                        gw_ms = next((d["ms"] for d in dials if d["ok"]), 0)
                     elif refused is not None:
                         return ProxyProbe(
                             ok=False,
@@ -1089,7 +1099,7 @@ def connect(
     """
     global _sealed
     from ..domain.errors import LockedError, ValidationError
-    from . import audit
+    from . import audit, proxies
 
     name, password, developer, token = _validated(
         security_name, security_pass, developer_id, developer_token
@@ -1106,7 +1116,9 @@ def connect(
         developer_id=developer,
         developer_token=token,
     )
-    if not result.ok:
+    # An exit that took the login and then did not carry Telegram says nothing against the
+    # identity, and the next exit drawn with it may carry it.
+    if not result.ok and result.code != proxies.NO_TELEGRAM:
         raise ValidationError(f"Not connected: {result.detail}.")
 
     replaced = session.get(SettingRow, KEY) is not None

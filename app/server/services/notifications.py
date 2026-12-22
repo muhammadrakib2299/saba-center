@@ -401,6 +401,29 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # A number for sale that a buyer already has (**D263**): a run could offer it again. Found by
+    # the app, and moved only by a person.
+    from . import with_a_buyer
+
+    theirs = with_a_buyer.proposal(session)
+    if theirs:
+        out.append(
+            Notice(
+                key="for_sale_with_a_buyer",
+                severity="warning",
+                title="A buyer already has a number that is for sale"
+                if len(theirs) == 1
+                else f"Buyers already have {len(theirs)} numbers that are for sale",
+                detail=(
+                    "The books say so, by a sale or by the buyer's own chat. Set them aside, or "
+                    "say that the buyer does not have them. Nothing is moved without you."
+                ),
+                to="/inventory?review=with-a-buyer",
+                count=len(theirs),
+                phones=_unique(found.account.phone for found in theirs),
+            )
+        )
+
     flagged = session.execute(
         select(Offer.account_phone, Offer.run_id)
         .where(Offer.state == OfferState.NEEDS_ATTENTION)

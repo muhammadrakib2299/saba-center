@@ -27,6 +27,7 @@ from ..infra import center
 from ..infra.db import utcnow
 from ..infra.models import SettingRow, User
 from ..infra.secrets import secret_box
+from . import local_mode
 
 #: The settings row holding this PC's reference at the gateway.
 DEVICE_KEY = "center_device"
@@ -74,12 +75,14 @@ def keep(user: User, tokens: center.Tokens) -> None:
     )
     renew = utcnow() + timedelta(seconds=max(0, tokens.expires_in - 60))
     _access[user.id] = (tokens.access_token, renew)
-    user.center_contact_at = utcnow()
+    contacted(user)
 
 
 def contacted(user: User) -> None:
-    """The gateway answered *may they still?* with yes."""
-    user.center_contact_at = utcnow()
+    """The gateway answered *may they still?* with yes. Local mode's yes is not the gateway's: the
+    seven offline days are counted from the server's own last word (**D261**)."""
+    if not local_mode.active():
+        user.center_contact_at = utcnow()
 
 
 def refresh_token(user: User) -> str | None:

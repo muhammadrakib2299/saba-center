@@ -32,6 +32,7 @@ import base64
 import hashlib
 import ipaddress
 import os
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -72,6 +73,9 @@ CODE_MISSING = "missing"
 INSTALLATION_REVOKED = "INSTALLATION_REVOKED"
 
 _transport: httpx.BaseTransport | None = None
+
+#: Local mode's answers (**D261**), in the network's place while it is on.
+_here: httpx.BaseTransport | None = None
 
 
 class CenterUnreachable(Exception):
@@ -173,6 +177,28 @@ def use_transport_for_tests(transport: httpx.BaseTransport | None) -> None:
     _transport = transport
 
 
+def answer_here(transport: httpx.BaseTransport | None) -> None:
+    """Local mode (**D261**): every call of this module is answered by ``transport``, in this
+    process, and none leaves the PC. ``None`` asks the sign-in server again."""
+    global _here
+    _here = transport
+
+
+#: A token this PC made for itself in local mode (``services/local_mode``): how it begins, and
+#: whose it is on this PC.
+MADE_HERE = re.compile(r"^local-(\d+)-")
+
+
+def _theirs(token: str) -> str:
+    """``token``, on its way to the sign-in server -- unless this PC made it for itself in local
+    mode and local mode is over (**D261**). The server never gave that one: it is not shown to
+    it, by any call, and the sign-in it stood for ends as a refusal of the server's ends one.
+    While local mode is on, every call is answered here and the token goes nowhere."""
+    if _here is None and MADE_HERE.match(token or ""):
+        raise CenterRefusal(401, "LOCAL_MODE_ENDED", "Local mode has ended.")
+    return token
+
+
 def _on_this_pc(host: str) -> bool:
     if host == "localhost":
         return True
@@ -201,7 +227,7 @@ def base_url() -> str:
 def _client(timeout: float = TIMEOUT_SECONDS) -> httpx.Client:
     return httpx.Client(
         base_url=base_url(),
-        transport=_transport,
+        transport=_here or _transport,
         trust_env=False,
         follow_redirects=False,
         timeout=timeout,
@@ -382,12 +408,26 @@ def _proof_header(method: str, path: str, *, access_token: str | None = None) ->
 def _authorization(method: str, path: str, access_token: str) -> dict[str, str]:
     """How an access token is presented: a bound one as ``DPoP`` with a proof of its key, an
     unbound one as ``Bearer`` — the gateway refuses each the other way round."""
+    access_token = _theirs(access_token)
     if is_bound(access_token) and not get_settings().server_mode:
         return {
             "Authorization": f"DPoP {access_token}",
             **_proof_header(method, path, access_token=access_token),
         }
     return {"Authorization": f"Bearer {access_token}"}
+
+
+def answers(*, timeout: float = TIMEOUT_SECONDS) -> bool:
+    """Whether the sign-in server is there at all (**D261**): asked for its published keys, which
+    need no sign-in and tell it nothing about who asks. A refusal in the gateway's own words is an
+    answer too. A page that is not the gateway -- a parked name, a server with no website on it
+    yet -- is none."""
+    try:
+        return isinstance(_call("GET", "/jwks", timeout=timeout).get("keys"), list)
+    except CenterRefusal:
+        return True
+    except CenterUnreachable:
+        return False
 
 
 def sign_in(*, email: str, password: str, code: str, device: Device) -> SignedIn:
@@ -570,7 +610,7 @@ def refresh(refresh_token: str, *, timeout: float = TIMEOUT_SECONDS) -> Tokens:
             "POST",
             "/token/refresh",
             timeout=timeout,
-            json={"project": PROJECT, "refresh_token": refresh_token},
+            json={"project": PROJECT, "refresh_token": _theirs(refresh_token)},
             sign=lambda: _proof_header("POST", "/token/refresh"),
         )
     )
@@ -782,7 +822,7 @@ def _to_center(method: str, path: str, access_token: str, **kwargs: object) -> d
     shape (``detail``, ``code``)."""
     address = _center_address(path)
     headers = {
-        "Authorization": f"DPoP {access_token}",
+        "Authorization": f"DPoP {_theirs(access_token)}",
         "DPoP": dpop_proof(htm=method, htu=address, access_token=access_token),
     }
     response = _send(method, address, TIMEOUT_SECONDS, None, {"headers": headers, **kwargs})

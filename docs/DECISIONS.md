@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D260 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D261 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 92 migrations, schema head
@@ -8366,3 +8366,73 @@ in top right of the table".
   the Sales book (verify, refuse, adjust) still answer: they end or record, they do not sell.
 - **In the exe nothing changes** except the page controls: *Rows* and the page stepper sit on
   the table's toolbar, at the top right; center keeps them in the footer.
+
+### D261 — Local mode: a PC checks its own sign-ins while the sign-in server is closed (2026-12-22)
+
+On 2026-12-22 the one server behind `center.sabamobela.com`, `hub.sabamobela.com` and
+`sabamobela.com` was switched off over a bill; a server from another provider is planned, with
+no date. A PC cloned that day started, and nobody could sign in: D115's seven days are for
+somebody who has signed in on that PC before, and on a new one nobody has. The owner: *"we need
+to start project and run proejct locally untill we update and the billing issues"*.
+
+- **Local mode** (`services/local_mode.py`). The app answers its own questions to the sign-in
+  server, in its own process (`infra.center.answer_here`: a transport in the network's place,
+  and no port for another program to ask). Nothing else about a sign-in changes: the lockout,
+  the vault, the recovery key, the PIN and the audit trail are what they always are.
+- **Only while the server does not answer.** The app asks as it starts: one anonymous
+  `GET /api/v1/center/jwks`, a route the website serves to anybody — twice, four seconds and
+  then six, on a PC with nobody on it, where the answer decides who becomes its owner. An
+  answer from the gateway, a refusal included, and local mode stays off whatever was asked for.
+  A 502, or a page that is not the gateway's, is no answer.
+- **By itself only where the server has vouched for nobody** (`when-closed`, what a click on
+  `start.bat` asks): a PC nobody has signed in on, or one whose people were all made in local
+  mode and for none of whom the server has answered since. Where it has vouched for somebody,
+  D115's seven days stand — whom a team manager switches off must not come back by pulling a
+  cable out — and the window says how to ask for more.
+- **`start.bat local`** (`always`) asks for it on any PC started from source: whoever is on its
+  list signs in with the password this PC last knew. The in-app *Restart as Administrator*
+  carries the word to the new window (`device_permissions.launcher_words`).
+- **On a PC with nobody yet, the first person becomes its owner**, with the email and the
+  password they choose — the app's own password rule, typed twice on the screen. With the email
+  of their Saba MoBeLa account the row is theirs when the server is back: they sign in through
+  it, with the code, and keep the role. A different password on the website has the vault ask
+  once for the recovery key or the previous password, as after any password change (D115).
+- **Nobody else is added.** People come from the website; a stranger's email is refused in the
+  words a wrong password gets, and counted towards the lockout the same way.
+- **It vouches for nobody.** `users.center_contact_at` stays the server's word alone, so the
+  seven days are still counted from its own last answer. A sign-in kept in local mode ends when
+  the server is back (`LOCAL_MODE_ENDED`, said as *sign in again*), and its token is never shown
+  to the server: with local mode over, the one place tokens leave from refuses one of this PC's
+  own making, whichever call carries it (`infra/center._theirs`).
+- **Never in the installed app, the packed program, or on a server.** `start.bat` passes the
+  word (`serve --local never|when-closed|always`, `never` when it is not given) and `begin`
+  refuses it in those three places besides. `TGSELL_LOCAL_MODE=never` in the window switches it
+  off for a source checkout.
+- **Said where it is seen.** The window says which way the start chose. `GET /auth/session`
+  carries `local_mode`: the sign-in screen says why it is not the usual one, asks for no code,
+  and offers neither the browser's way in nor *Forgot password?*. The audit trail writes
+  `via: local_mode` on the person it made and on each sign-in.
+
+**Rejected.**
+- *A stand-in gateway on a port of this PC*, with `TGSELL_CENTER_URL` pointed at it: a second
+  program to start and keep running, a door any other program on the PC can knock on, and the
+  website's own database to stand up beside it.
+- *Lifting the seven days while the server is closed.* It helps only a PC somebody had signed
+  in on, and the bound is the team manager's, not a start's to lift.
+- *The app's own accounts again* (what D115 removed): a second list of people to keep in step
+  with the website's.
+- *In the installed app too.* That is the team's copy, on PCs nobody watches; D115's bound is
+  the right one there even now.
+
+**Cost.** No authenticator code in local mode: the website holds the secret, so a password is
+enough. With `start.bat local`, on a PC that runs from source, whoever is on its list comes in
+with a password alone for as long as the server does not answer — somebody a team manager has
+switched off since as well, and with the network unplugged as well. That is the off switch D115
+rejected, kept to the one place where whoever sits at the PC can already change the code that
+checks. The team's installed apps are not helped: each stops signing in seven days after the
+server last answered for its person. And every start from source now sends one anonymous
+request to the sign-in server.
+
+**Overturned by** nothing that needs doing: when a server answers again, the next start signs
+people in through it. If a server that is paid for should end the option itself, remove the
+`local` word from `start.bat` and leave `serve --local` at `never`.

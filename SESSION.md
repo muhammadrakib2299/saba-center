@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-12-10
+## Where this stands · 2026-12-22
 
 *Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` = `c807c6c0` (PR #162, merged 2026-12-09 14:57 UTC); `dev` = `234c7c39`, level with it. PR #162 carried D256 (BOT - STAR), D257 (every import to the hub), D258 (update screen, what changed), D259 (connections from center), D260 (selling only in the exe), the review gaps of `todo.md`, item 4 (no source maps, `/robots.txt`, 404 for file-like paths) and H-INTAKE-10 (`hub_leases` lane). Open: three Dependabot branches (electron 45.6.0, a pip group, a web npm group). |
-| **Version** | **0.2.4** on `main` in `app/server/__init__.py` and `desktop/package.json` (`electron` `45.5.0`, `electron-builder` `26.5.0`), deployed to the server, **not yet tagged**; its `RELEASE_NOTES` lines are written (`app/web/src/features/account/whatsNew.ts`). **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141), auto-published on `sabamobela.com` and installed with self-update (D247); 55 commits on `main` since it. 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0` (`electron` `45.4.1`). |
-| **Live hosts** | center.sabamobela.com runs `c807c6c0` (deploy run `48330333825`, 2026-12-09 15:11 UTC: release gate green, app/hub/hub-staff/hub-worker healthy, `/api/v1/health` 200). Every push to `main` touching app/deploy files triggers `deploy.yml` -> `ci.yml` (`release: true`) -> `deploy/release.sh` (`center.sabamobela.com` + `hub.sabamobela.com`: `hub`, `hub-staff`, `hub-worker`, `hub-postgres`, `hub-migrate`). Installers rebuild on `v*` tag or manual `windows-desktop.yml` dispatch (D242). |
+| **Branch** | `main` = `c807c6c0` (PR #162, merged 2026-12-09 14:57 UTC), the last thing deployed. `origin/dev` = `2e2ece1d`: two records commits past `main` (`SESSION.md`, `todo.md`), no code. This session's work (2026-12-22: `start.bat`, local mode **D261**, the records) is on `dev` in the working folder — the owner asked for `dev` and no other branch — and is committed and pushed when the owner says so. Open on GitHub: three Dependabot branches (electron 45.8.1, a pip group, a web npm group). |
+| **Version** | **0.2.4** on `main` and `dev` in `app/server/__init__.py` and `desktop/package.json`, deployed on 2026-12-09 to the server that is closed since 2026-12-22, **not tagged**; its `RELEASE_NOTES` lines are written (`app/web/src/features/account/whatsNew.ts`). **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141); the website that offers it to installed apps is on the closed server too. 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0`. |
+| **Live hosts** | **None since 2026-12-22.** `center.sabamobela.com`, `hub.sabamobela.com`, `www.sabamobela.com` and `sabamobela.com` are one server (185.174.252.24, Contabo), switched off over a bill: all four time out (probed that day). The owner means to buy a server from another provider; no date. The last deploy was `c807c6c0` (run `48330333825`, 2026-12-09 15:11 UTC). A push to `main` that touches app or deploy files still starts `deploy.yml`, which has no server to reach: nothing goes to `main` until one stands. What was on the server and is not in git, and where the pieces of a new one are: `docs/OPERATIONS.md` §13. Until then the project runs from source on a PC (`start.bat`), signed in to through local mode (**D261**). |
 | **Schema** | Server SQLite: **92 revision files** (head `c9e4a7b2d5f1_bot_star_is_sent_the_login_code.py`, D256, 2026-12-09). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
-| **Tests** | `pytest -n logical` 2964 passed, 6 skipped (Linux, PostgreSQL 16, 2026-11-30); **463** passing `app/web` `node --test` tests; **276** `tests/test_*.py` files; **11** `desktop/*.test.cjs` files (159 tests, all passing on Linux with `desktop: npm ci`); **6** `client-desktop/test/**/*.test.cjs` files (36 tests). **CI:** `a648b248` reverted `380aad73` whole — `ci.yml` and `deploy/ci-on-server.sh` run `pytest` (with `postgres:18` + `nsis`), `ruff` on `tests/`, and the `client-desktop` tests again. |
-| **Next up** | **Engineering:** `todo.md` §32's order before tagging `v0.2.4`: the watcher check on sabamobela.com (step 1), a by-hand *Windows desktop installer* run on `main` (step 3), then the tag (step 6). **Owner:** the 617-accounts checks and a real 0.2.3 PC updated by hand (§32 steps 4–5); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). |
+| **Tests** | On this PC (Windows 11, Python 3.12, 2026-12-22): `pytest -n 3 --dist loadfile`: **2944 passed, 222 skipped, 1 failed** — `tests/test_stored_paths_follow_the_renamed_data_folder.py::test_the_old_folder_is_matched_as_windows_matches_it`, which fails on the untouched code on this PC as well (a path compared by its letters' case); the skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). **484** passing `app/web` `node --test` tests in **63** files; `tsc -b --noEmit`, `npm run gate`, `npm run contrast` (52 text pairs, 4 focus pairs) and `npm run build` clean; `ruff check` and `ruff format --check` clean on `app/` and `tests/`; **285** `tests/test_*.py` files. Not run this session: `desktop/` (11 test files) and `client-desktop/` (6), untouched. The last Linux and PostgreSQL record is 2964 passed, 6 skipped (2026-11-30); CI runs on `main` only, and its release gate needs the server. |
+| **Next up** | **Owner:** sign in on this PC in local mode and keep the recovery key somewhere that is not this PC; ask Contabo for what was on the old server before it is given up (`docs/OPERATIONS.md` §13 — the hub's master key is nowhere else); buy the new server. **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41. |
 
 ---
 
@@ -29051,3 +29051,58 @@ updated look from 2026-11-29 with Rows and the page stepper on the table's toolb
   failing on this PC before today), ruff, `tsc`, 478 web tests, the style and contrast gates.
 - **Pushed to `dev`** for the owner to merge to `main`; merging deploys center, which D259 and
   D260 need.
+
+## 2026-12-22 — The server closed: `start.bat` mended, and local mode (D261)
+
+- **Asked.** A PC cloned from `dev` that day; the server behind the sign-in switched off over a
+  bill the same day. First: watch `start.bat`'s own first run and say what it lacks. Then: mend
+  all of it, and let the project be started and used on a PC until a new server stands, all on
+  `dev`. Last: bring every record to where the project stands, and remove what it does not need.
+- **Watched.** The first start took about 32 minutes from the click to the sign-in screen, most
+  of it under one line that said *starting project very soon*: eleven silent minutes for the
+  Python packages, seven for npm. A click in the window froze it (*Select npm ci* in the title).
+  Then the sign-in screen: *the sign-in server cannot be reached*, and no way on.
+- **`start.bat`, mended.** Every long step says what it does and how long that usually takes,
+  counts the time, shows its newest line and keeps a log (`app/server/launch_step.py`); a click
+  holds nothing (`app/server/console.py`); a `.venv` left without its pip is made again, and one
+  that works is used without the twenty-second search for Python; `:ready` and the serve line
+  are one statement each, so an update leaves an open window nothing to misread, and the app's
+  exit code is the file's; another program on the port is named and left alone; an install that
+  may not read pip's cache is tried once more without it.
+- **Local mode (D261).** While the sign-in server gives no answer, a PC started by `start.bat`
+  checks its own sign-ins (`services/local_mode.py`, behind the one function every call to the
+  server goes through). By itself only where the server has vouched for nobody; `start.bat local`
+  where it has; never in the installed app, the packed program or on a server. The first person
+  on an empty PC chooses an email and a password, typed twice, and is its owner. It adds nobody
+  else, moves nobody's seven days, and its tokens go to no server.
+- **Found by running the result for real** (a fresh copy, its own port and data folder, no
+  Administrator), three more: pip's cache held a package only administrators may read; six calls
+  of seven would have carried a local-mode token to the server once it is back; the setup's
+  *From center* panel said *Looking…* without end. Each has its test and its fix.
+- **Removed.** `app/web/src/features/setup/setupModel.ts` and its test: read by nothing since
+  D120 took the panel that drew them. Five other files nothing in the app reads were kept on
+  purpose in November and are listed for the owner in `todo.md` §41.
+- **Records.** D261; `docs/OPERATIONS.md` §3, §9, §11, §12 and a new §13, *While the server is
+  closed*: what works and what does not, how a PC is started, what was on the server and is not
+  in git, where the pieces of a new one are. README, `docs/env.md`, `SECURITY.md`, `API.md`,
+  `WORKFLOWS.md`, `UI-UX.md`, the status lines of the rest, `bugs.md`, `lessons.md` §55,
+  `todo.md` §41 and *Where this stands* above.
+- **Checked.** The real run, as the window said it:
+
+      [!] Installing the Python packages stopped after 0:09 (Permission denied). Once more, without pip's saved downloads.
+      [✓] Installing the Python packages: done in 2:55.
+      [✓] Installing the interface's packages: done in 0:37.
+      [✓] Building the interface: done in 0:08.
+      [i] The sign-in server does not answer, so this PC checks the sign-in itself: local mode.
+
+  then, in a browser: two passwords that differ refused, the recovery key, the PIN, the app;
+  `status` and `stop` on that port; a second start that rebuilt the changed interface in 43
+  seconds; a wrong password refused, the right one let in. The whole suite on the final
+  code: 2944 passed, 222 skipped, 1 failed — `test_the_old_folder_is_matched_as_windows_matches_it`,
+  which fails on the untouched code on this PC as well. 484
+  web tests, the type check, both gates, the build and ruff: clean.
+- **Leaves open.** Nothing here is committed until the owner says so. The owner's: the first
+  sign-in on this PC, the old server's data, the new server (`todo.md` §41). A window opened by
+  an older `start.bat` still misreads the new file once; a program on the port that speaks no
+  HTTP is still taken for the app starting. The installed apps of the team stop signing in seven
+  days after the server last answered for them, and local mode is not theirs.

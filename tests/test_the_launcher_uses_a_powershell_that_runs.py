@@ -123,8 +123,12 @@ def test_the_engine_reads_npm_and_serve_exit_codes_as_numbers() -> None:
     assert block.count('if %errorlevel% EQU 0 set "NPM_EXEC=') == 2
     assert "if not errorlevel 1" not in block
     engine = _code(_section(text, "engine"))
-    assert 'set "SERVE_STATUS=%errorlevel%"' in engine
-    assert "exit /b %SERVE_STATUS%" in engine
+    # Still so, in one statement since 2026-12-22 -- nothing of the file is read after the app
+    # has run. `||` takes every code but 0, a negative one too, and the bare `exit /b` inside
+    # hands serve's own code on. test_a_start_that_was_cut_short_is_mended.py asks the real
+    # cmd.exe, with 0, 3 and -65536.
+    assert "SERVE_STATUS" not in engine
+    assert 'serve --open --local "%LOCAL_MODE%" && exit /b 0 || (' in engine
 
 
 def test_every_launcher_is_still_a_windows_batch_file() -> None:

@@ -10,7 +10,22 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-11-29 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
+## Now — 2026-12-22 (`C:\Projects\SBPro\saba-center`, a PC cloned that day; `dev`, version 0.2.4)
+
+**Now, 2026-12-22, evening -- the server is closed, and the project runs from source on a PC.**
+The one server behind center.sabamobela.com, hub.sabamobela.com and sabamobela.com
+(185.174.252.24, Contabo) was switched off over a bill; all four names time out. The owner means to
+buy a server from another provider; no date. `main` = `c807c6c0` (PR #162) is the last thing
+deployed; `dev` is ahead of it and takes all of today's work (the owner: no other branch). Done
+today, §41: `start.bat` mended (the list is there), and **local mode** (**D261**), so that a PC can be
+signed in to while the sign-in server gives no answer. **Next, the owner's:** sign in on this PC in
+local mode (an email and a password chosen there, the recovery key saved somewhere that is not this
+PC, a PIN); ask Contabo for what was on the old server before it is given up
+(`docs/OPERATIONS.md` §13 lists it — the hub's master key exists nowhere else); buy the new
+server. What needs center, the hub or the website waits for it — §32's steps 1, 5 and 6 among
+them: the watcher, a real PC's update, the tag.
+
+## Before — 2026-11-29 to 2026-12-10 (`F:\Saba\Saba Center`, `dev` = `origin/dev`, version 0.2.4 on `dev`)
 
 **Now, 2026-11-30, night -- live:** `main` = `d7623c08` (PR #156: **D254**, §33), deployed by
 run `46472380458` (release gate on GitHub Actions all green, py3.12 and py3.14): center.sabamobela.com
@@ -1787,6 +1802,10 @@ Waiting, by the owner's word (2026-11-30: *"keep todo the item 4, 5 we will do l
   repository the website takes builds from is part of every installed PC's trust chain, so a change
   to it is checked end to end before it is merged.
 
+*2026-12-22: the server is closed (§41). Steps 1, 5 and 6 wait for the new one. The watcher is
+the website's; a real PC has no website to ask for an update; and a tag on `c807c6c0`, whose run is
+green, would still publish a GitHub Release that no PC is offered.*
+
 Before `v0.2.4` is tagged — in this order:
 
 1. [ ] On sabamobela.com *Admin → Desktop apps*, the watcher reads *Polling
@@ -2011,3 +2030,63 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
 - [x] The exe's Inventory keeps Rows and the page stepper at the top right of the table.
 - [x] **Deploy:** center must run this version for the site to stop offering selling.
   *Live: PR #162, `c807c6c0`, deploy run `48330333825` (2026-12-09 15:11 UTC).*
+
+## 41. The server closed: `start.bat` mended, and local mode (D261, 2026-12-22)
+
+- [x] **A first start shows that it is alive.** The packages and the build ran silenced under one
+  line for most of half an hour. Each long step now says what it is doing and how long that
+  usually takes, counts the time, shows its newest line, and keeps all it wrote in `%TEMP%`
+  (`app/server/launch_step.py`; `tests/test_a_long_start_shows_it_is_alive.py`).
+- [x] **A click in the window does not hold the start.** The long steps, the tools' download and
+  the app switch the console's selecting off while they run (`app/server/console.py`).
+- [x] **A start that was cut short is mended.** A `.venv` left without its pip is made again
+  before anything is installed, and one that works is used without searching the PC for Python
+  (`tests/test_a_start_that_was_cut_short_is_mended.py`).
+- [x] **An update while the app runs leaves the old window nothing to misread**, and the app's
+  own exit code is the file's: `:ready` and the serve line are one statement each (same file,
+  run by the real `cmd.exe` with 0, 3 and -65536).
+- [x] **Another program on the app's port is not the app.** `status`, `stop`, `open`, both restarts
+  and a click say so and act on nothing
+  (`tests/test_another_program_on_the_apps_port_is_not_the_app.py`).
+- [x] **Local mode** (D261): `services/local_mode.py`, `serve --local`, `start.bat local`,
+  `TGSELL_LOCAL_MODE`, `Session.local_mode` and the sign-in screen's own words for it
+  (`tests/test_local_mode_while_the_sign_in_server_is_closed.py`, `gateFace.test.mjs`).
+- [x] **An install that may not read pip's cache is tried once more without it**
+  (`launch_step --again-if "Permission denied"`): a start with standard rights after one as
+  Administrator. Found by the real run below, mended, and run again.
+- [x] **A token made in local mode is shown to the sign-in server by no call**
+  (`infra/center._theirs`; seven calls asked, one test each).
+- [x] **The setup's *From center* panel** says in local mode that nothing can be brought now,
+  and offers no check that cannot work (`fromCenterLead.ts`).
+- [x] **Run for real, on a fresh copy with its own port and data folder:** install, build,
+  local mode, the first sign-in in a browser (two passwords that differ are refused, recovery
+  key, PIN), `status`, `stop`, a second start that rebuilt the changed interface, a wrong
+  password refused, the right one and the PIN let in.
+- [x] **The records:** D261; `docs/OPERATIONS.md` §3, §9, §11, §12 and the new §13 (*While the
+  server is closed*); `docs/env.md`; README; `docs/SECURITY.md`, `API.md`, `WORKFLOWS.md`,
+  `UI-UX.md`; the status lines of the rest.
+- [x] Two files nothing read, removed: `app/web/src/features/setup/setupModel.ts` and its test.
+  The panel that drew it went with D120.
+- [!] **The owner: sign in on this PC in local mode.** The email of the Saba MoBeLa account, a
+  password of ten characters or more with a letter and a digit, typed twice; then the recovery
+  key, saved somewhere that is not this PC.
+- [!] **The owner: the old server's data, before it is given up.** `deploy/.env`, the four Docker
+  volumes, the snapshots folder and the website's database (`docs/OPERATIONS.md` §13). Every backup
+  of the server was on the server (H-03).
+- [!] **The owner: the new server.** Then DNS, the pipeline's secrets, the old `.env` and volumes
+  put back, §12's deploy — and H-03, backups off the server, before anything else goes on it.
+- [ ] When a server answers again: sign in through it on this PC with the same email, the code
+  included, and see the role and the data kept; a sign-in kept in local mode asks to sign in again.
+- [ ] A window opened by a `start.bat` older than 2026-12-22 still reads the new file from the old
+  place, once, when its app stops after an update. Close the app before pulling on such a PC.
+- [ ] `start.bat`: a program on the port that speaks no HTTP is still taken for the app starting,
+  and the first question to the health route has no time limit.
+- [ ] The team's installed apps stop signing in seven days after the server last answered for
+  their person, and local mode is not theirs (D261). If the server is away longer than that, the
+  choice is the owner's: run those PCs from source, or change D261.
+- [!] **The owner's word, on files nothing in the app reads** (kept on purpose on 2026-11-01 and
+  2026-11-09, so not removed today): `docs/design/2026-10-24-tglab-operations-pitch-script.md`
+  (a speech for a proposal that has shipped since),
+  `docs/design/2026-10-24-tglab-restricted-account-api-review-and-batch-2fa-design.md`,
+  `docs/nodemaven/PROJECT_INTEGRATION.md` and `PROXY_WORKFLOW.md` (about the registrator's code,
+  not this app's), `scripts/bench_import.py` (a benchmark run by hand).

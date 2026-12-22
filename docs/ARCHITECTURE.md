@@ -568,11 +568,15 @@ sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, 
 | Concern | Single PC | Live Hosted & Fleet (`2026-11-29`) |
 |---|---|---|
 | Process model | FastAPI + worker + scheduler in one process | Docker `saba-center` + `hub` + `hub-staff` + `hub-worker` + `hub-postgres` |
-| Database | SQLite WAL (48 tables, 90 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
+| Database | SQLite WAL (48 tables, 92 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
 | Buyers & concurrency | 4 active buyers (`bot_chat` + `mini_app`); concurrent runs per free connected seller | Same core engine (`domain/`, ports, lanes) unchanged |
-| Auth | `center.sabamobela.com` gateway (**D115**) + PIN (**D80**) | Two-step sign-in (**D207**), Keep me signed in (**D208**), browser PKCE + DPoP (**D210**), `sabamobela.com` IdP |
+| Auth | `center.sabamobela.com` gateway (**D115**) + PIN (**D80**); a PC started from source checks its own sign-ins while the gateway is closed (**D261**) | Two-step sign-in (**D207**), Keep me signed in (**D208**), browser PKCE + DPoP (**D210**), `sabamobela.com` IdP |
 
 ## 13. The platform: `center`, `hub`, `desktop`, and `client-desktop` (live 2026-11-29)
+
+*Since 2026-12-22 the server that carried `center`, `hub` and the website is closed, and a new one
+is planned. What runs meanwhile, and what was on the old one, is `docs/OPERATIONS.md` §13; how a PC
+signs in without the gateway is **D261**. The section below is the platform as built.*
 
 Designed on 2026-11-20 (**D181–D196**) and shipped across **D197–D247** + 2026-11-29 updates:
 

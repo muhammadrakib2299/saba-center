@@ -724,7 +724,7 @@ permission, no scope, **D60**; it replaced the `teams` / `team_members` tables o
 sealed TOTP secret of the app's own second factor, AAD `users:twofa:<id>` — written by nothing
 since **D115**) · `center_linked_at` (the first sign-in through the gateway on this PC) ·
 `center_contact_at` (the last time the gateway answered for this person: the start of their
-seven offline days) · `center_refresh_enc` (the gateway's refresh token, sealed, AAD
+seven offline days; local mode never moves it, **D261**) · `center_refresh_enc` (the gateway's refresh token, sealed, AAD
 `users:center_refresh:<id>`) · `avatar_at`
 (the file lives in `data/avatars/<id>.img`) · `login_count` · `failed_login_count` ·
 `first_login_at` · `last_login_at` · `last_login_ip` · `last_failed_at` · `locked_until` (a

@@ -292,7 +292,11 @@ folder has been moved aside, so the first run is a first run:
 
 ## Build an installer from GitHub
 
-**A release.** Set the new version in both files, the app's and the window's (currently `0.2.4` on `dev`, not yet tagged; `v0.2.3` is the last release), and merge that
+> **While the server is closed (2026-12-22 →)** no release can be published: the deploy run a
+> tag waits for has no server to reach, and installed copies have no website to ask for what is
+> new (`docs/OPERATIONS.md` §13). The steps below are for when a server answers again.
+
+**A release.** Set the new version in both files, the app's and the window's (currently `0.2.4` on `dev` and on `main`, not yet tagged; `v0.2.3` is the last release), and merge that
 into main:
 
 ```powershell

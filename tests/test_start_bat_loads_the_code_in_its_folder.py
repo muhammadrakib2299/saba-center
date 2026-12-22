@@ -213,9 +213,11 @@ def test_start_bat_runs_the_engine_itself() -> None:
     assert not (ROOT / "run.cmd").exists()
     text = _text(START_BAT)
     assert "run.cmd" not in _code(text)
+    # One statement since 2026-12-22. cmd.exe reads a batch file as it goes: with two lines,
+    # the second was read after the app had run, from a file an update had replaced meanwhile
+    # (test_a_start_that_was_cut_short_is_mended.py runs it).
     assert _code(_section(text, "ready")).strip().splitlines() == [
-        "call :engine",
-        "exit /b %errorlevel%",
+        "call :engine & call exit /b %%errorlevel%%",
     ]
     engine = _code(_section(text, "engine"))
     for step in (

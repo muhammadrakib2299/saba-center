@@ -539,8 +539,13 @@ def main(argv: list[str] | None = None) -> int:
         pass
     layout = Layout(args.tools_dir) if args.tools_dir else None
     only = {key.strip() for key in args.only.split(",")} if args.only else None
+    from . import console
+
     try:
-        setup(layout, only=only, look_elsewhere=args.tools_dir is None)
+        # A first start downloads for minutes here, in start.bat's window: a click in it must
+        # not hold the download (`console`).
+        with console.clicks_ignored():
+            setup(layout, only=only, look_elsewhere=args.tools_dir is None)
     except Exception as exc:  # never the reason a start fails
         _say(f"[!] TG Lab's tools could not be checked: {exc}")
     return 0

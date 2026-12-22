@@ -1386,6 +1386,14 @@ gateway              signed in here through it before, and within 7 days of its 
                      for this person? → the password it last accepted, no code → a session
                      marked `signed_in_offline` until `offline_until`, said in amber in the status strip (D119)
                      never through it here, or longer ago → 503 auth.center_unreachable
+Local mode         `start.bat` only, and only while the gateway gives no answer as the app
+(D261)               starts (one GET /center/jwks): the app plays the gateway's part itself
+                     nobody on this PC yet → the email and password sent make its owner, the
+                     vault and its recovery key, as a first run does · somebody already → the
+                     password this PC last knew, and no code · a stranger → what a wrong
+                     password gets · by itself only where the gateway never vouched for anybody
+                     here, `start.bat local` anywhere · never the installed app or a server ·
+                     the session says `local_mode`; `center_contact_at` is not moved
 Every request      ActorContext middleware names the person from the cookie (audit actor)
                      require_operator → the session, checked against the user row every time
                      require_permission(key) → 403 auth.forbidden without it
@@ -1759,7 +1767,7 @@ The import worker scans once, commits each account pair atomically, and publishe
 ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
 
 `start.bat` validates the project virtual environment before using it (the one launcher
-since 2026-11-09; `desktop.bat` hands to it, and `tunnel.bat` was removed in **D219**). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter.
+since 2026-11-09; `desktop.bat` hands to it, and `tunnel.bat` was removed in **D219**). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter. One that a first start, cut short, left without its pip is made again before anything is installed into it (2026-12-22).
 
 ---
 

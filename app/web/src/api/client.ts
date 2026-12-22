@@ -1627,6 +1627,9 @@ export type Session = {
   browser_sign_in_ready?: boolean;
   /** the website's own page for a forgotten password; the password is reset there, never here */
   password_reset_url?: string | null;
+  /** this PC checks its own sign-ins while the sign-in server is closed (D261): the sign-in
+   *  screen says so, asks for no code, and has the first person type their password twice */
+  local_mode?: boolean;
   /** a second factor is set up; a fresh unlock will require a code */
   twofa_enrolled: boolean;
   /** the vault is open but this browser has not passed the code step yet */

@@ -80,9 +80,12 @@ import {
   keptSignInEnded,
   keptUntil,
   keyAskedNext,
+  type LocalFace,
+  localFace,
   PIN_LEAD,
   pinMissing,
   pinStep,
+  repeatProblem,
   RESET_TIP,
   resetNote,
   signinHelp,
@@ -389,6 +392,7 @@ export function Gate({ children }: { children: ReactNode }) {
           place={thisPlace(state.on_a_server)}
           keepOffered={state.on_a_server !== true}
           resetUrl={state.password_reset_url ?? null}
+          local={state.local_mode === true ? localFace(state.users_exist) : null}
           initialEmail={ended?.email ?? ""}
           notice={
             ended
@@ -521,6 +525,7 @@ function SignInScreen({
   place,
   keepOffered,
   resetUrl,
+  local = null,
   initialEmail = "",
   notice = null,
 }: {
@@ -541,6 +546,9 @@ function SignInScreen({
   keepOffered: boolean;
   /** The website's page for a forgotten password, when the server knows it. */
   resetUrl: string | null;
+  /** This PC checks the sign-in itself while the sign-in server is closed (D261): what the
+   *  screen says then, in place of the website's words. Null everywhere else. */
+  local?: LocalFace | null;
   initialEmail?: string;
   notice?: SigninNotice | null;
 }) {
@@ -558,6 +566,11 @@ function SignInScreen({
   const [missingNow, setMissingNow] = useState<SigninMissing | null>(null);
   const emailField = useRef<HTMLInputElement | null>(null);
   const passwordField = useRef<HTMLInputElement | null>(null);
+  // A first sign-in in local mode chooses its password, with nothing to check it against: it is
+  // typed twice, and what the second one lacks is said here (`repeatProblem`).
+  const [again, setAgain] = useState("");
+  const [repeatNow, setRepeatNow] = useState<ReturnType<typeof repeatProblem>>(null);
+  const againField = useRef<HTMLInputElement | null>(null);
   // How the code screen says its last refusal (`codeRefusal`, the sign-in review's SI2): a wrong
   // code in red cells, and anything another code cannot change above neutral ones.
   const [codeProblem, setCodeProblem] = useState<(CodeRefusal & { text: string }) | null>(null);
@@ -592,6 +605,7 @@ function SignInScreen({
     },
     onError: (err) => {
       setPassword("");
+      setAgain("");
       setError(problemOf(err)?.detail ?? "That did not work.");
     },
   });
@@ -722,10 +736,24 @@ function SignInScreen({
       step="signin"
       view="account"
       title="Sign in"
-      lead="Use your Saba MoBeLa account"
-      actions={<JourneyHelp tip={browser ? BROWSER_HELP : signinHelp(initialised)} />}
-      footer={<AccessFooter />}
+      lead={local ? local.lead : "Use your Saba MoBeLa account"}
+      actions={
+        local ? (
+          <JourneyHelp tip={local.help} />
+        ) : (
+          <JourneyHelp tip={browser ? BROWSER_HELP : signinHelp(initialised)} />
+        )
+      }
+      footer={local ? <span>{local.foot}</span> : <AccessFooter />}
     >
+      {local ? (
+        // Why this is not the usual screen, before anything is typed into it (D261).
+        <div role="status" className="mb-4">
+          <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+            {local.note}
+          </Callout>
+        </div>
+      ) : null}
       {notice ? (
         <div role={notice.tone === "bad" ? "alert" : "status"} className="mb-4">
           <Callout
@@ -795,10 +823,18 @@ function SignInScreen({
           if (missing) {
             setError(null);
             setMissingNow(missing);
+            setRepeatNow(null);
             (missing.field === "password" ? passwordField : emailField).current?.focus();
             return;
           }
           setMissingNow(null);
+          const repeat = local?.choosing ? repeatProblem(password, again) : null;
+          setRepeatNow(repeat);
+          if (repeat) {
+            setError(null);
+            againField.current?.focus();
+            return;
+          }
           if (keepOffered) keepChoice(keep);
           checkPassword.mutate();
         }}
@@ -826,17 +862,33 @@ function SignInScreen({
           <SecretInput
             autoFocus={!handoffOffered && !browser && !!initialEmail}
             capsHint
-            autoComplete="current-password"
+            autoComplete={local?.choosing ? "new-password" : "current-password"}
             className={FIELD}
             inputRef={passwordField}
             value={password}
             onChange={(next) => {
               setError(null);
               setMissingNow(null);
+              setRepeatNow(null);
               setPassword(next);
             }}
           />
         </Field>
+        {local?.choosing ? (
+          <Field label="Repeat password">
+            <SecretInput
+              autoComplete="new-password"
+              className={FIELD}
+              inputRef={againField}
+              value={again}
+              onChange={(next) => {
+                setError(null);
+                setRepeatNow(null);
+                setAgain(next);
+              }}
+            />
+          </Field>
+        ) : null}
         {keepOffered || resetUrl ? (
           <div className="flex items-start justify-between gap-4">
             {keepOffered ? (
@@ -874,6 +926,13 @@ function SignInScreen({
             </Callout>
           </div>
         ) : null}
+        {repeatNow?.tone === "info" ? (
+          <div role="status">
+            <Callout tone="info" compact icon={<Icon.SignIn size={13} {...ICON} />}>
+              {repeatNow.text}
+            </Callout>
+          </div>
+        ) : null}
         {resetOpened ? (
           <div role="status">
             <Callout tone="info" compact icon={<Icon.ExternalLink size={13} {...ICON} />}>
@@ -881,7 +940,13 @@ function SignInScreen({
             </Callout>
           </div>
         ) : null}
-        <GateError error={error ?? (missingNow?.tone === "bad" ? missingNow.text : null)} />
+        <GateError
+          error={
+            error ??
+            (missingNow?.tone === "bad" ? missingNow.text : null) ??
+            (repeatNow?.tone === "bad" ? repeatNow.text : null)
+          }
+        />
         <Button
           // One primary button to a screen: where the hand-off or the browser is offered it is
           // that one.
@@ -895,9 +960,10 @@ function SignInScreen({
           Continue
           <Icon.ArrowRight size={16} {...ICON} />
         </Button>
-        {keepOffered && !initialised ? (
+        {keepOffered && !initialised && !local ? (
           // A first sign-in on a PC is the password's: it makes the vault (D210). Said, so the
-          // browser's button, missing here, is not a mystery the next time.
+          // browser's button, missing here, is not a mystery the next time. Not in local mode:
+          // the browser's way is the website's, and that is what is closed (D261).
           <p className="text-center text-sm leading-relaxed text-muted">
             The first sign-in on this PC uses your password. After it, you can also sign in with
             Saba MoBeLa in your browser.

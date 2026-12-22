@@ -34,7 +34,7 @@ from ...config import get_settings
 from ...domain.errors import ConflictError, NotFoundError
 from ...infra.models import User
 from ...infra.secrets import secret_box
-from ...services import auth, installation_vault, kept_sign_ins
+from ...services import auth, installation_vault, kept_sign_ins, local_mode
 from ..deps import (
     CSRF_HEADER,
     CSRF_VALUE,
@@ -206,6 +206,7 @@ def _state(
     # (**D210**). Said to anyone who can reach the page: it is a button, not a secret.
     answer.browser_sign_in_ready = (
         not get_settings().server_mode
+        and not local_mode.active()  # the browser's way in is on the closed server (D261)
         and auth.is_initialised(session)
         and (secret_box.unlocked or installation_vault.ready(session))
     )

@@ -4,6 +4,10 @@ The clients' own program (H-23, D225): a client signs in with their sabamobela.c
 chooses a folder of account files, and sends them to the hub. Nothing of the team's program is in
 it (D187) — no account is opened here, no Telegram is spoken; it checks, seals and sends.
 
+> **Since 2026-12-22** the server this program signs in at and sends to is closed over a bill,
+> with a new one planned ([`docs/OPERATIONS.md`](../docs/OPERATIONS.md) §13). Until a server
+> answers again it can neither sign in nor deliver.
+
 ## What it does
 
 1. **Sign in, in the browser** (D185). The program opens `center.sabamobela.com/api/v1/center/device/authorize`

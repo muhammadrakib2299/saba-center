@@ -162,12 +162,27 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   (`TGSELL_CENTER_URL`, HTTPS unless it is this PC), directly — no proxy from the environment
   is given the password, and no redirect is followed with it. The gateway checks the password,
   the code (each once) and the project switch for this app (key `tg_sell`); a team manager turns that off on the
-  website. There is no sign-up, claim or second factor of this app's own, and no setting that
-  turns the gateway off. The gateway's refresh token is sealed with the vault key on the
+  website. There is no sign-up, claim or second factor of this app's own, and no setting of
+  the app turns the gateway off (local mode, below, is `start.bat`'s and not a setting). The gateway's refresh token is sealed with the vault key on the
   person's row, its access token held in memory only. **Offline:** with the gateway
   unreachable, a person it has signed in here before may sign in for seven days after it last
-  answered for them, on the password it last accepted, with no code — the operator's bound,
-  and the one place a code is not asked.
+  answered for them, on the password it last accepted, with no code — the operator's bound.
+  A code is not asked there, nor in local mode, and nowhere else.
+- **Local mode: a PC started from source checks its own sign-ins while the gateway does not
+  answer** (**D261**, 2026-12-22, the day the gateway's server was closed). `start.bat` passes
+  the word (`serve --local`); the app asks the gateway once as it starts — one anonymous request
+  for its public keys — and, with no answer, plays the gateway's part of a sign-in itself, in
+  its own process. No port is opened for it, and the lockout, the vault, the PIN and the audit
+  trail (`via: local_mode`) are what they were. It happens by itself only where the gateway has
+  vouched for nobody on that PC: the first person there chooses an email and a password, under
+  the app's password rule, and becomes its owner. `start.bat local` asks for it on any PC: then
+  whoever is on that PC's list signs in on the password it last knew. Nobody is added either way.
+  **What is given up, in the open:** the code — the website holds its secret — and, under
+  `start.bat local`, the seven days and the team manager's switch as well, for as long as the
+  gateway is silent, a pulled cable included. It is kept to the one place where whoever sits at
+  the PC can already change the code that checks: never the installed app, the packed program or
+  a server. A gateway that answers is always the one that checks; the offline days above are
+  still counted from its own last answer; and a sign-in kept in local mode ends when it is back.
 - **The form asks for the password first and the code second** (**D207**, 2026-11-23). A
   sign-in sent with no code is the first half: the gateway checks the password, through the same
   throttles, and answers that the code is next; nothing is signed in, written down, counted or

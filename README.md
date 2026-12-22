@@ -16,9 +16,21 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 > it (**D119**); device access in two boxes (**D120**); the app's own motion for loading and welcome
 > (**D121**); *TG Lab* is **Account Lab** and *Settings* is **App settings** (**D123**); one close
 > button (**D124**). The repository is `muhammadrakib2299/saba-center`. The sign-in gateway,
-> `center.sabamobela.com`, is live.
+> `center.sabamobela.com`, went live in November 2026 and is **closed since 2026-12-22**.
 >
-> **Status (2026-12-09, `origin/main` at `aff8907f` (PR #158); `dev` ahead of it, version `0.2.4` not yet tagged, desktop `v0.2.3` shipped):** The
+> **Status (2026-12-22): the server is closed, and the project runs from source on a PC.** The one
+> server behind `center.sabamobela.com`, `hub.sabamobela.com` and `sabamobela.com` was switched
+> off over a bill that day; a server from another provider is planned, with no date. Until one
+> answers, `start.bat` on a PC is how the project runs. Where nobody has signed in on that PC yet
+> it checks the sign-in itself — **local mode** (**D261**) — and `start.bat local` asks for that
+> on any other PC. The installed apps sign in for seven days after the server last answered for
+> their person, and no longer; center's copy, the hub, deliveries, updates, releases and deploys
+> wait for the new server. `docs/OPERATIONS.md` §13 has what works meanwhile, what was on the old
+> server and is not in git, and where the pieces of a new one are. `origin/main` is `c807c6c0`
+> (PR #162, the last deploy, 2026-12-09) and `dev` is ahead of it; version `0.2.4` is on both
+> and not tagged; desktop `v0.2.3` is the newest release.
+>
+> **As it ran until that day (state of 2026-12-09):** The
 > platform runs across `center.sabamobela.com` (Docker, FastAPI, server-only Hub, AI Assistant,
 > Remote MCP, API keys, Account Lab), `hub.sabamobela.com` (`app/hub/` PostgreSQL 18 multi-tenant
 > fleet & sealed intake with RLS), team Windows desktops (`desktop/`, `v0.2.3` with **D247**
@@ -214,7 +226,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
       the account's authenticator, checked by the Saba Center gateway (`center.sabamobela.com`) with the
       project switch for this app a team manager turns on. No sign-up here: the first person signed
       in on a new PC owns it, later ones arrive as members. Seven days offline for somebody who
-      signed in here before. Three roles (owner · admin · member) and named grants on top,
+      signed in here before. While the sign-in server is closed, a PC started with `start.bat`
+      checks the sign-in itself — **local mode**, never the installed app's (**D261**). Three roles (owner · admin · member) and named grants on top,
       enforced on the server for every consequential route; an account page with the picture,
       the screen PIN and *where you are signed in*
 - [x] **The password opens the vault** (**D112**) — the first sign-in on a PC makes the vault
@@ -257,14 +270,14 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 |-------|--------|-----|
 | Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. `ci.yml` lints, audits and tests on 3.12 & 3.14. |
 | API | **FastAPI** | Typed request/response, loopback on desktop / reverse-proxied on `center.sabamobela.com`, SSE streams (`/events`, `/prices/realtime/stream`, `/ai/ask/stream`). |
-| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 90 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
+| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 92 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
 | Database | **SQLite (WAL)** + **PostgreSQL 18 (Hub RLS)** | File-local SQLite per installation (**48** tables); PostgreSQL 18 for `app/hub/` fleet/intake/leases/offer marks (**16** tables). |
 | Telegram | **Telethon 1.46.0** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
-| Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). |
+| Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). While that server does not answer, `start.bat` may have the PC check the sign-in itself (**D261**). |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 49 `@handler` task kinds, 30 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
-| Tests | **pytest** — **276** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
+| Tests | **pytest** — **285** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
 
 **Frontend**
 
@@ -275,7 +288,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** (`7.0.2`) | Strict API types in `api/client.ts`. |
 | Server state | **TanStack Query v5** (`5.108.0`) | Caching, refetch-on-focus, live tickers & SSE streams. |
 | Styling | **Tailwind 4** on neutral tokens + **Archivo** / **IBM Plex** | Opaque fills, red accent (**D117**), IBM Plex Mono figures, states as stamps; contrast & style gates (`npm run gate`, `npm run contrast`, allow-list empty, **D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — **459** tests (61 files) · `check-contrast.mjs` · `style-gate.mjs` | Pure helpers beside components, 52 text pairs + 4 focus pairs per theme, and zero raw hex/palette escapes. |
+| Tests and gates | **node --test** — **484** tests (63 files) · `check-contrast.mjs` · `style-gate.mjs` | Pure helpers beside components, 52 text pairs + 4 focus pairs per theme, and zero raw hex/palette escapes. |
 | Desktop | **Electron 45** (`desktop/` v0.2.3 shipped / 0.2.4 on `dev` & `client-desktop/` v0.1.0) + `start.bat` Chromium | Self-updating team installer (`v0.2.0`–`v0.2.3`, **D247**; `0.2.4` moves data folder to `%LOCALAPPDATA%\Saba Center`, **D251**) + clients' sealed-delivery Electron app (**D225**). |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
@@ -408,10 +421,10 @@ existing registrator; this app starts at a finished `.session` + `.json` pair. S
 | 9 | [`docs/API.md`](docs/API.md) | Endpoints, conventions, errors — and what is specified but not built. |
 | 10 | [`docs/UI-UX.md`](docs/UI-UX.md) | Navigation, screens, tables, forms, and every state. |
 | 11 | [`docs/SECURITY.md`](docs/SECURITY.md) | Threat model, the vault, secrets, audit trail. |
-| 12 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | The runbook: rituals, incidents, jobs, backups. |
+| 12 | [`docs/OPERATIONS.md`](docs/OPERATIONS.md) | The runbook: rituals, incidents, jobs, backups, a new PC, deploying, and what to do while the server is closed (§13). |
 | 13 | [`docs/MIGRATION.md`](docs/MIGRATION.md) | Legacy folders and ledgers → this database, with acceptance numbers. |
 | 14 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | Eight phases (P0–P7, shipped), what came after them, and what must not be built. |
-| 15 | [`docs/TODO.md`](docs/TODO.md) | The live worklist: what is open right now, in order. |
+| 15 | [`docs/TODO.md`](docs/TODO.md) | The long backlog up to 2026-11-29, kept for reference. The live worklist is [`todo.md`](todo.md) at the root. |
 | 16 | [`docs/env.md`](docs/env.md) | Every setting the app has, its default, where it is changed, and the two that are secret. There is no `.env` and no template for one (**D101**). |
 | 17 | [`docs/ASSESSMENT.md`](docs/ASSESSMENT.md) | The 2026-09-15 whole-project assessment, every recommendation classified. |
 | 18 | [`docs/REVIEW-2026-11-01.md`](docs/REVIEW-2026-11-01.md) · [`docs/REVIEW-2026-11-11.md`](docs/REVIEW-2026-11-11.md) | The 2026-11-01 repository review: git and CI, security, worker, frontend, hygiene, a better workflow, and what it fixed. The 2026-11-11 backend review: gaps in selling, the Telegram and proxy layer, import, prices and the platform, with improvements, AI-friendly ideas and features; nothing in it is fixed yet. |
@@ -452,7 +465,21 @@ allow*, *Cancel*) is D210's open task. Until it is made, the form is the way kno
 internet, for seven days after the last time the gateway answered, the form's password alone
 signs you in. Restarting applies any pending database migrations at startup.
 
+**While the sign-in server is closed** (since 2026-12-22) there is no Saba MoBeLa account to
+check a sign-in against. The app asks the server once as it starts, and the window says what it
+found. On a PC nobody has signed in on, the PC then checks the sign-in itself — **local mode**
+(**D261**) — and the screen says so: you choose an email and a password, type the password
+twice, save the recovery key, pick the PIN, and are that PC's owner. No code is asked. Use the
+email of your Saba MoBeLa account, and the same person signs in through the server once it
+answers again. On a PC people have signed in on through the server, the seven days above apply;
+`start.bat local` asks for local mode beyond them. `docs/OPERATIONS.md` §13 says what works
+meanwhile and what does not.
+
 ### Windows desktop installer & self-update
+
+> While the server is closed (since 2026-12-22): a release cannot be published, because the
+> publish step needs a deploy run that passed on the tagged commit, and installed copies have no
+> website to ask for an update. The rest of this section is how it works with a server.
 
 The installer is built by one command on a Windows PC (`python scripts/build_installer.py`) or
 by GitHub Actions: a run of the
@@ -479,8 +506,8 @@ python scripts/check.py            # full local gate (secret scan, ruff, pytest,
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest` (**274** `test_*.py` files), then
-`npm test` (**459** tests across 61 files), `npm run typecheck`, `npm run gate`, and `npm run build`
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**285** `test_*.py` files), then
+`npm test` (**484** tests across 63 files), `npm run typecheck`, `npm run gate`, and `npm run build`
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
 configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
@@ -514,7 +541,9 @@ the folders they install into. That matters more than it sounds. python.org's in
 `py` and `python3` all still resolve — to the zero-byte App Execution Aliases in `WindowsApps`
 that advertise the Microsoft Store and exit. The first version of this file asked PATH alone, read
 that silence as *Python is not installed*, and so told a machine with a working Python 3.12 in
-`%LOCALAPPDATA%\Programs\Python\Python312` to go and install Python.
+`%LOCALAPPDATA%\Programs\Python\Python312` to go and install Python. An environment an
+earlier start made is asked first: when the Python in `.venv` runs, nothing else is searched for
+(since 2026-12-22 — the search cost about twenty seconds on every start).
 
 When one of them is genuinely absent it fetches it — without asking, since 2026-11-03
 (`TGSELL_AUTO_INSTALL=false` restores the question). Python 3.12 comes from python.org, is run
@@ -528,7 +557,10 @@ download that fails its check is deleted, never run.
 Everything after that is automatic: the virtualenv, the pinned packages, the UI build (including
 the Imports drag-and-drop workflow and the upload link on Settings → API keys), the `data/`
 directory and the schema. There is no `.env` and nothing to fill in: the code has a default for
-every setting, and what you change later you change in the app.
+every setting, and what you change later you change in the app. Each long step says what it is
+doing and counts the time; a first start took three minutes on one PC and half an hour on
+another, by the line and the machine (`docs/OPERATIONS.md` §11). A start that was cut short
+half-way is mended by the next one.
 
 **A clone brings the code, not the data.** The stock, the sessions, the prices and the sales are
 in `data/`, which git never holds, so a new PC opens at the first-run screens with nothing in it.
@@ -572,7 +604,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # full suite (~274 test files)
+.venv/Scripts/python.exe -m pytest                    # full suite (~285 test files)
 .venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
 python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
@@ -586,7 +618,7 @@ The database and vault live in `data/` (gitignored — never commit a `.session`
 Since **D209** (2026-11-23), CI no longer runs on `dev` pushes or pull requests; `.github/workflows/deploy.yml`
 calls `ci.yml` as the release gate when changes merge to `main` (`push` to `main` touching
 `app/**`, `requirements*.txt`, `alembic.ini`, `Dockerfile`, `.dockerignore`, `deploy/**`, or workflows),
-or when dispatched manually. Therefore run `python scripts/check.py`, `npm run gate`, and
+or when dispatched manually. While the server is closed (2026-12-22 →) the deploy that follows the gate has no server to reach (`docs/OPERATIONS.md` §12, §13). Therefore run `python scripts/check.py`, `npm run gate`, and
 `npm run contrast` locally before opening or merging a PR. `scripts/merge_when_green.py` remains for
 polling PR checks when workflows are triggered on a ref. Making the repository public would enable
 branch protection and **must not be done**: `3de426f` is an ancestor of both branches and carries
@@ -602,7 +634,7 @@ a historical kookeey security pass.
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
 │   │   ├── infra/            # db (48 SQLite models), vault, secrets, Telethon/mini-app/hub clients, logging
 │   │   ├── services/         # 93 modules (incl. 5 under services/ai/): imports, inventory, selling, hub, AI, …
-│   │   └── migrations/       # alembic — 90 revisions (head: a8c4e9f1b2d3), run at startup
+│   │   └── migrations/       # alembic — 92 revisions (head: c9e4a7b2d5f1), run at startup
 │   ├── hub/                  # PostgreSQL 18 multi-tenant hub (16 RLS tables, migrations h001–h014, worker & staff)
 │   ├── mcp/                  # `python -m app.mcp`: local stdio read-only MCP bridge (docs/MCP.md)
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
@@ -610,7 +642,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 281 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 285 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault
@@ -625,10 +657,10 @@ a historical kookeey security pass.
 
 ### Running the application
 
-* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up Account Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in the process environment adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run.
+* **`start.bat`**: Needs nothing installed — not Python, not Node, not even a working Windows PowerShell: since 2026-11-09 it uses PowerShell 7 when Windows PowerShell cannot load, checks the Node archive with `certutil`, and takes only a Node the interface build can use (20.19+ or 22.12+). Asks Windows for Administrator rights first — its own UAC prompt, one *Yes* — so the app runs in full access mode from the first click (since 2026-10-21; *No* starts it with standard rights, and *Start with Administrator rights* on Site Settings, switched off, never asks — `start.bat` reads that choice from the app's database). Then — on a machine with no Python or no Node, after downloading, checking and installing them by itself (since 2026-11-03: Python 3.12 from python.org, installed for this user with *Add python.exe to PATH* ticked and run only with the Python Software Foundation's signature on it; a portable Node from nodejs.org unpacked into `.tools\node` only when it matches the published checksum; nothing asked, `TGSELL_AUTO_INSTALL=false` asks before each download) — starts the Python backend server, checks virtual environment and Node dependencies, builds the frontend if source moved, sets up Account Lab's tools the first time — Chromium, Telegram Portable and its APK, ADB and scrcpy, each downloaded from its maker and checked before use (`docs/OPERATIONS.md` §11) — and opens the app in its own frameless **Chromium window** (`--app=http://127.0.0.1:8765`) — the portable Chromium in `browser\` first — and **no browser tab** (since 2026-10-20; `TGSELL_OPEN_BROWSER=true` in the process environment adds one, and a machine with no Chromium gets a tab instead). If the project is **already running**, `start.bat` asks it whether it is the code in this folder (`GET /system/code`): the same version just gets its window opened; a folder with newer code — after a pull, or files changed in place — has the running app stopped and started again, so a click always gives the project as it is on disk (since 2026-11-09; before, the click reopened the old version). A live sell run would end in that restart, so then it asks first, and No keeps the run. While the sign-in server does not answer it may start the app in **local mode** (**D261**): by itself on a PC nobody has signed in on, and on any PC as `start.bat local`. Since 2026-12-22 its long steps show what they are doing and for how long, a click in the window no longer holds them, a `.venv` that a start cut short left half-made is made again, another program on the app's port is said to be one, and nothing of the file is read after the app has ended.
 * **`desktop.bat`**: Opens the Chromium Desktop Application window of a running server, or starts the server first — it is `start.bat` under another name since 2026-10-20, so the browser lookup and the port live in one file.
-* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), and `restart` (stop it and start it again). `desktop.bat` hands each one to `start.bat`. (`tunnel.bat` and `start.bat tunnel` were removed in **D219**.)
-* **The port** every launcher checks is the app's own: `8765`, or `TGSELL_PORT` when the window sets it. No launcher reads a file: until 2026-11-12 they read the port from a `.env` the server had stopped reading, and would have called a running app *not running* and started a second one.
+* **The words every launcher takes** (`start.bat help`): `open` (the window of a running server), `status` (running or not, where, and whether this folder holds a newer version), `stop` (stops the server and its workers, and says *stopped* only once the port has closed), `restart` (stop it and start it again), and `local` (start it, or start it again, with the sign-in checked on this PC, for while the sign-in server is closed — **D261**). `desktop.bat` hands each one to `start.bat`. (`tunnel.bat` and `start.bat tunnel` were removed in **D219**.)
+* **The port** every launcher checks is the app's own: `8765`, or `TGSELL_PORT` when the window sets it. No launcher reads a file: until 2026-11-12 they read the port from a `.env` the server had stopped reading, and would have called a running app *not running* and started a second one. A program on that port that is not Saba Center is said to be one, by name, and no window is opened onto it (since 2026-12-22).
 * **Frameless Chromium Desktop Mode & Win32 Chrome Stripping**: The application window automatically strips native browser caption chrome (`WS_CAPTION`) via Windows Win32 API calls (`ctypes.windll.user32`), removing external browser buttons and URL bars while retaining resizing borders (`WS_THICKFRAME`). This is the window `start.bat` opens: the installed app's window keeps Windows' own title bar and buttons (**D237**).
 * **One close button, behind a question**: Where that frame came off, the top bar draws one × of its own, *Stop Saba Center*, and nothing else (**D124**): it asks *Stop Saba Center?* first, since it ends the worker, the Telegram sessions and the server, and is drawn only where the window has no other close. The installed app draws none: Windows' own close is the way out there, and asks *Exit Saba Center?* (**D237**).
 
@@ -654,4 +686,4 @@ record-keeping is built to outlive both.
 
 The file-copy phase is intentionally atomic per account pair and normally completes quickly; the longer phase is Telegram verification and proxy health checking. Imports therefore keep `lane_import_width=1` to prevent overlapping deliveries from racing on phone uniqueness. Verification is independently bounded by `verify_concurrency` (4 by default) so it can be tuned gradually without weakening duplicate or Telegram-rate safeguards.
 
-ZIP previews and accepted imports reuse the same validated extraction tree when the archive path, size, and modification time are unchanged. A changed archive is extracted again, and archives with the same filename from different folders receive separate staging directories. If a copied virtual environment points to a Python installation that no longer exists, `start.bat` removes and rebuilds it instead of reporting a misleading missing-path error.
+ZIP previews and accepted imports reuse the same validated extraction tree when the archive path, size, and modification time are unchanged. A changed archive is extracted again, and archives with the same filename from different folders receive separate staging directories. If a copied virtual environment points to a Python installation that no longer exists, `start.bat` removes and rebuilds it instead of reporting a misleading missing-path error. One that a first start, cut short, left without its pip is made again as well (2026-12-22).

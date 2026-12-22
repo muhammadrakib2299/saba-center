@@ -622,6 +622,15 @@ def can_elevate() -> bool:
     return sys.platform == "win32" and not _is_admin() and not get_settings().installed_app
 
 
+def launcher_words() -> str:
+    """What the elevated ``start.bat`` is told. Its window starts with a new environment, so an
+    app that ``start.bat local`` started says so here (**D261**): the word would otherwise be
+    lost with the old window, and the new one would ask for the sign-in server again."""
+    from . import local_mode
+
+    return "elevated local" if local_mode.asked() == local_mode.ALWAYS else "elevated"
+
+
 def relaunch_as_admin() -> dict[str, Any]:
     """Ask Windows (via UAC) to start a fresh, elevated copy of the app, and report what happened.
 
@@ -650,7 +659,7 @@ def relaunch_as_admin() -> dict[str, Any]:
                 None,
                 "runas",
                 "cmd.exe",
-                f'/c ""{launcher}" elevated"',
+                f'/c ""{launcher}" {launcher_words()}"',
                 str(REPO_ROOT),
                 1,  # SW_SHOWNORMAL
             )

@@ -10,7 +10,22 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-12-23 (`D:\saba-center`; `dev`, version 0.2.4)
+## Now — 2026-12-23 (`C:\Projects\SBPro\saba-center`; `dev`, version 0.2.4)
+
+**2026-12-23, D264 -- on `dev`, pushed, not merged (§50).** The owner imported more than 40,000 account
+files; the app then stopped answering and Inventory did not open. Reproduced on a scratch database of
+40,000 made-up accounts and exits (the owner's data was not on this PC): past 32,766 accounts the
+stock's count raised an error on every page, and the pages counted by building every account and
+exit. Mended (**D264**): counts are asked of the database, a page reads its own page, long answers
+have a size. The import flow is rebuilt for many folders: a folder a line (fifty at most), one table
+of pre-scans, one request, a queue; a pre-scan says how far it is; four pairs in hand; a backup waits
+for the folder being copied and holds the next folder and the next run. Reviewed the same day, and
+what the review found is mended (`bugs.md`). Run on a scratch copy with twelve folders of made-up
+pairs: all twelve pre-scanned and queued, the first imported at 14.4 pairs a second with every page
+answering; the PC's own clean-up of the temp folder then deleted the scratch files, so **nothing was
+seen at 40,000 in a running app**. **Next, the owner's:** close and start the app when no import runs
+(the database takes four indexes then), and say whether it answers with the real stock. What is still
+slow at that size, and what the review left open, is listed in §50.
 
 **2026-12-23 -- on `dev`, pushed, not merged.** A number a buyer has is not dialled by any door or
 pass, also when only the buyer's chat says so, **unless it is for sale** (**D140**, §43, §44). A
@@ -2196,8 +2211,86 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
       exits read *degraded* that then sign accounts in, the question is wrong, not the exits
 - [!] The owner: close and start the app when no import runs; the database is updated then
 - [!] The owner: answer the list on Inventory before the next run. Until then a run can offer them
-- [ ] A backup due during a long import holds every other job until the import ends (`bugs.md`,
-      2026-12-23, later): let the drain wait for an import as it waits for a run
+- [x] A backup due during a long import holds every other job until the import ends (`bugs.md`,
+      2026-12-23, later): let the drain wait for an import as it waits for a run (done, **D264**, §50)
 - [ ] *Device access* asks Windows for its version by a query that failed once under load, and the test
       process ended after it (`bugs.md`): read it another way if it is seen again
 - [ ] A set-aside number whose own sale owes a sign-out and has no exit: released by hand only
+
+## 50. A stock of tens of thousands, and folders as a queue (D264, 2026-12-23)
+
+Asked by the owner after more than 40,000 account files were imported and the app stopped answering:
+the causes and their cure, twelve folders handed over at once, and a better pre-scan and import.
+The defects, each with its test, are in `bugs.md` (2026-12-23, D264); the reasons in D264.
+
+- [x] The stock is counted by groups, in the database: the footer, Inventory's header, the *Ready* tab
+- [x] A page of Inventory reads its own rows; the sold filters are the database's
+- [x] The health scan is read by groups and queued in one statement; the claim reads an index
+      (migration `e7b2c4a9d615`, four indexes)
+- [x] No statement names one value for each account (`infra/db.in_parts`, 19 places)
+- [x] The pre-scan is asked for, then asked about (`services/prescans.py`): how far it is, *Stop*,
+      and an answer with a size (48 exits tried, 1,000 rows, the counts of everything)
+- [x] Several folders: a folder a line, one table of pre-scans, `POST /imports/batch`, a queue on
+      the page with *Watch* and *Cancel*
+- [x] One import holds four pairs in hand (`import_pairs_at_once`); each pair still commits alone
+- [x] The report of an import, the list of exits, the proxy account card and the bell: counted, cut,
+      and said (`items_left_out`, `GET /proxies/counts`)
+- [x] A check of more than 100 exits is queued in parts of 500
+- [x] A backup waits for the folder being copied and holds the next folder and the next run
+      (§49's open line). Under a run that is already going nothing is held: a decision, in D264
+- [x] Seen on a scratch copy in a browser, with made-up accounts and the in-memory Telegram: twelve
+      folders pre-scanned and queued, a folder of 1,300 (progress, the cut review, the report and
+      its spreadsheet), the queue cancelled, the exits list cut at 500 and its check queued
+- [x] Reviewed by the project's `code-reviewer` (it edits nothing). Mended, each by a test that
+      failed first: the batch request looks at every folder before it writes; a backup's wait holds
+      the next run too; fifty unfinished pre-scans at most (409 past that), the answer there before
+      *done*, *File Read* on the answer, a reader that reads as whoever asked; the exits table sorts
+      only a whole list and has no column filters; the report's counts are the server's; *Watch*
+      gives pre-scans up; a failed question is asked again; past fifty folders the page says so
+      before reading; a group of thousands no longer opens as *Nothing*; a test that could not fail
+- [x] Run on a scratch copy (port 8791, in-memory Telegram, local mode, a made-up owner) with twelve
+      folders of 3,334 made-up pairs: all twelve pre-scanned in 482 s, one folder at a time, each
+      row saying how far it is; queued by one press; folder 1 imported in 231 s (14.4 pairs a
+      second) while every request the pages make was asked every 20 to 25 s: 1,134 answers, none
+      failed, the middle one 188 ms during the import and the slowest 4.9 s (the stock's count, once)
+- [ ] **Not seen at 40,000 in a running app.** The run above ended at 5,598 accounts: the PC's daily
+      clean-up of the temp folder deleted the made-up deliveries and the scratch copy under it
+      (`bugs.md`, NOT OURS). The figures at 40,000 are of single requests against a made-up database
+- [!] The owner: close and start the app when no import runs. The database takes four indexes then,
+      and a copy of it is kept first, so the disk needs room for one more copy
+- [!] The owner: say whether the app answers with the real stock. Nothing here was seen on it
+- [ ] `GET /accounts/stats` takes about 0.6 s at 40,000 accounts and every page asks it every 30
+      seconds; `GET /accounts/facets` 0.5 to 0.6 s. Enough to answer; a kept count would be less
+- [ ] Inventory's *All* rows is 2,000 rows: 2.9 s at 40,000 accounts, 0.12 s of it in the database.
+      The rest is building the rows, and the table draws all of them
+- [ ] `unreachable_sweep` takes 1.4 s a pass at 40,000 accounts (1.2 s in two statements)
+- [ ] The hourly backup with a vault of 40,000 accounts was not measured. It copies the database and
+      packs the whole vault while nothing else runs
+- [ ] The parts of a queued exit check hold the `maintenance` lane (width 1) while they run
+- [ ] A whole delivery of 40,000 pairs was not timed again with four pairs in hand: about three
+      times as fast on a smaller one, and 14.4 pairs a second for 3,334 in the running app (at that
+      rate 40,000 are about 46 minutes; not seen). Beside a health scan it was slower (about 6 to 9
+      pairs a second seen): both write, and the database takes one writer. One pair, alone, is
+      62 ms: 30 ms of it is three files opened and confirmed by the disk, 5 ms the commit
+- [ ] Inventory says *Totals do not reconcile; bulk actions paused* while the stock moves: the
+      list and the counts are two requests of two moments. Seconds with a small stock, most of the
+      time while tens of thousands are imported or scanned. Older than this work; the likely mend
+      is one answer that carries both (`bugs.md`, 2026-12-23)
+- [ ] A queue whose folders have gone *completes* with nothing found, quietly. An import that
+      finds none where its pre-scan found thousands could say so
+- [ ] Giving a pre-scan up frees the page at once, and the one-folder turn only when the step in
+      hand returns (a listing, a read that stalls on a share). A `.zip` is unpacked inside the
+      request that starts its pre-scan
+- [ ] An unfinished pre-scan is shared by every tab and operator that asks about the folder: *Stop*
+      in one ends the other's row. *Stop* pressed while the start requests are being sent is lost
+- [ ] The picker of saved exits lists 500 at most (the failing first); *Watch* replaces what was
+      typed in the folder box with the watched folder
+- [ ] The health scan of tens of thousands of accounts is hours of dialling, by design
+- [ ] Named by a read-only sweep and not verified: other places that build a whole set
+      (`list_dead_tasks`, the ids of `resolve_quarantine`, `with_a_buyer.py`, `notifications.py`,
+      `selling.py` near its end, `live.py`, `hub_mode.py`, `api/routes/selling.py`,
+      `unreachable.due`, `scrubbing.sweep`, `possession.sweep`, `cleanup.run_cleanup_job`, the
+      exports) and a find-or-make race in `proxies.get_or_create`
+- [ ] History's *Hub* column says *going to the hub* for every import while the hub is closed. True,
+      and it does not say that the hub is closed
+- [ ] The Review's tiles write `1300` where the lines under them write `1,300`

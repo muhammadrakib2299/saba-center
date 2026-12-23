@@ -11,6 +11,11 @@ for a few minutes. The buyer had long since given up.
 Two kinds are let through a drain: the login-code read and the sale's sign-out, the two a
 buyer is on the other end of. Everything else waits as before, and **nothing** runs beside
 a backup once it has started — that is what the drain is for.
+
+Since **D264** a drain does not begin under an import at all
+(``test_a_backup_waits_for_an_import_and_holds_only_the_next_folder_and_run.py``): a folder
+of 40,000 pairs made the wait the better part of an hour. The long task these tests drain
+under is therefore a check of exits, the longest thing a drain still waits for.
 """
 
 from __future__ import annotations
@@ -60,9 +65,12 @@ def _queued(db, *kinds: str, backup: TaskState = TaskState.PENDING) -> None:
         session.commit()
 
 
-def _an_import_is_running() -> worker._InFlight:
+def _exits_are_being_checked() -> worker._InFlight:
     return worker._InFlight(
-        by_lane={"import": {"import_path": 1}}, proxies={}, total=1, ids=frozenset({99})
+        by_lane={lane_of("check_proxies").name: {"check_proxies": 1}},
+        proxies={},
+        total=1,
+        ids=frozenset({99}),
     )
 
 
@@ -73,13 +81,13 @@ def _admitted(in_flight: worker._InFlight) -> list[str]:
 def test_a_login_code_read_is_admitted_while_the_lanes_drain(db) -> None:
     _queued(db, "read_login_code")
 
-    assert _admitted(_an_import_is_running()) == ["read_login_code"]
+    assert _admitted(_exits_are_being_checked()) == ["read_login_code"]
 
 
 def test_so_is_the_sign_out_a_sale_is_waiting_for(db) -> None:
     _queued(db, "settle_offer")
 
-    assert _admitted(_an_import_is_running()) == ["settle_offer"]
+    assert _admitted(_exits_are_being_checked()) == ["settle_offer"]
 
 
 def test_everything_else_still_waits_for_the_backup(db) -> None:
@@ -96,13 +104,13 @@ def test_everything_else_still_waits_for_the_backup(db) -> None:
         "import_path",
     )
 
-    assert _admitted(_an_import_is_running()) == []
+    assert _admitted(_exits_are_being_checked()) == []
 
 
 def test_only_the_two_get_through_when_they_are_queued_with_the_rest(db) -> None:
     _queued(db, "verify_account", "scrub_account", "read_login_code", "settle_offer")
 
-    assert _admitted(_an_import_is_running()) == ["read_login_code", "settle_offer"]
+    assert _admitted(_exits_are_being_checked()) == ["read_login_code", "settle_offer"]
 
 
 def test_nothing_runs_beside_a_backup_that_has_started(db) -> None:
@@ -129,7 +137,7 @@ def test_they_do_not_get_more_than_their_lane(db) -> None:
     width = worker.configured_width(lane_of("read_login_code"))
     busy = worker._InFlight(
         by_lane={
-            "import": {"import_path": 1},
+            lane_of("check_proxies").name: {"check_proxies": 1},
             lane_of("read_login_code").name: {"read_login_code": width},
         },
         proxies={},

@@ -40,7 +40,7 @@ from sqlalchemy.orm import Session
 from ..domain.errors import ValidationError
 from ..domain.phones import mask
 from ..domain.states import AccountDisposition, Availability, TaskState
-from ..infra.db import utcnow
+from ..infra.db import in_parts, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
 from . import app_settings, audit, inventory
@@ -163,17 +163,18 @@ def next_try_at(account: Account, *, now: datetime | None = None) -> datetime | 
 
 def _dialling(session: Session, account_ids: list[int]) -> set[int]:
     """Which of these already have a verify or a re-proxy queued or running."""
-    if not account_ids:
-        return set()
-    return set(
-        session.scalars(
-            select(Task.account_id).where(
-                Task.kind.in_(_DIALS),
-                Task.account_id.in_(account_ids),
-                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+    busy: set[int] = set()
+    for part in in_parts(account_ids):  # every account in a streak is not one question (D264)
+        busy.update(
+            session.scalars(
+                select(Task.account_id).where(
+                    Task.kind.in_(_DIALS),
+                    Task.account_id.in_(part),
+                    Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+                )
             )
         )
-    )
+    return busy
 
 
 def due(session: Session, *, now: datetime | None = None) -> list[Account]:

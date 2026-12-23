@@ -838,9 +838,33 @@ class ImportPreviewOut(BaseModel):
     """New pairs whose reset the registrator has completed: the old account is wiped and the
     number is free to register again. The session dials dead; the fresh pair re-imports."""
     legacy: int
+    exits: int = 0
+    """How many distinct exits the folder's pairs dial through."""
+    exits_tried: int = 0
+    """How many of them the pre-scan dialled: all of them up to 48, a sample spread across
+    the folder beyond that (**D264**). Every exit is checked by the health scan afterwards."""
     by_country: dict[str, int]
     warnings: list[str]
     items: list[ImportPreviewItemOut]
+    items_left_out: int = 0
+    """Rows the answer does not carry (**D264**). The counts above are of everything; the
+    rows stop at 1,000, those that need a person first. ``0`` for a folder answered whole."""
+
+
+class PrescanOut(BaseModel):
+    """A pre-scan that was asked for: how far it is, and its answer once it has one
+    (**D264**). Kept in memory: after a restart it is not known, and is asked for again."""
+
+    id: str
+    source_path: str
+    stage: str
+    """``waiting`` (another folder is being read) · ``reading`` · ``exits`` (the pairs are
+    read, the exits are being tried) · ``done`` · ``failed``."""
+    done: int = 0
+    total: int = 0
+    """Pairs read, and pairs in the folder. ``total`` is ``0`` until the folder is listed."""
+    error: str | None = None
+    preview: ImportPreviewOut | None = None
 
 
 class ReadinessCheckOut(BaseModel):
@@ -1034,7 +1058,11 @@ class ActiveImportOut(BaseModel):
 
 
 class ImportReportOut(BaseModel):
-    """What the completion modal renders. Counts always reconcile."""
+    """What the completion modal renders. Counts always reconcile.
+
+    The counts are of the whole import. ``items`` is at most a thousand rows (D264), those
+    that need a person first; ``items_left_out`` says how many more ``report.csv`` has.
+    """
 
     import_id: int
     source_path: str
@@ -1047,6 +1075,8 @@ class ImportReportOut(BaseModel):
     by_country: dict[str, int]
     warnings: list[str]
     items: list[ImportItemOut]
+    items_left_out: int = 0
+    """Rows of the import that ``items`` does not carry. Nought for an import that fits."""
     reconciles: bool
     status: str
     """running · completed · failed — drives the report modal's headline."""
@@ -3176,6 +3206,29 @@ class ProxyHealthOut(BaseModel):
     retired for carrying no account."""
 
 
+class ProxyCountsOut(BaseModel):
+    """How many exits are in service, by health (D264). The list carries a page of them;
+    these are of every one, and ``matching`` is how many the filters asked with match."""
+
+    total: int
+    ok: int
+    degraded: int
+    dead: int
+    unknown: int
+    saved: int
+    matching: int
+
+
+class ProxyCheckQueuedOut(BaseModel):
+    """*Check exits* with more exits than one request can dial (D264): the check is queued in
+    parts, the failing first, and this says how many. ``already_queued`` when an earlier
+    press is still being worked through, and nothing more was queued."""
+
+    queued: int
+    exits: int
+    already_queued: bool = False
+
+
 class ProxyIn(BaseModel):
     """An exit typed into *Connects → Proxy*, box by box.
 
@@ -4048,3 +4101,26 @@ class LoginOverviewOut(BaseModel):
 
 # `SessionOut` names `UserOut`, which is declared below it. Resolve the reference now.
 SessionOut.model_rebuild()
+
+
+class ImportBatchRequest(BaseModel):
+    """Several folders to take delivery of, one import each, in the order given (**D264**)."""
+
+    source_paths: list[str] = Field(min_length=1, max_length=50)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ImportBatchItemOut(BaseModel):
+    source_path: str
+    """As it was typed."""
+    task: TaskOut | None = None
+    """The import queued for it — or the one already queued or running for the same folder."""
+    already_queued: bool = False
+    error: str | None = None
+    """Why this folder was not queued, in words. The other folders are not held up by it."""
+
+
+class ImportBatchOut(BaseModel):
+    queued: int
+    refused: int
+    items: list[ImportBatchItemOut]

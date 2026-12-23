@@ -60,7 +60,7 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..domain.states import AccountDisposition, Availability, ImportItemOutcome
 from ..infra import hub_client as hub
-from ..infra.db import utcnow
+from ..infra.db import in_parts, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
     Account,
@@ -163,15 +163,17 @@ def queue(session: Session, import_id: int, *, still_here: bool = False) -> HubU
     }
     phones = sorted(added - held - sent - waiting)
     if still_here and phones:
-        kept = set(
-            session.scalars(
-                select(Account.phone).where(
-                    Account.phone.in_(phones),
-                    Account.availability != Availability.SOLD,
-                    Account.disposition.is_(None),
+        kept: set[str] = set()
+        for part in in_parts(phones):  # an import's numbers are not one question (D264)
+            kept.update(
+                session.scalars(
+                    select(Account.phone).where(
+                        Account.phone.in_(part),
+                        Account.availability != Availability.SOLD,
+                        Account.disposition.is_(None),
+                    )
                 )
             )
-        )
         phones = [phone for phone in phones if phone in kept]
     if not phones:
         return None

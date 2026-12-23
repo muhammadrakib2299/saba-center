@@ -21,7 +21,14 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, ApiError } from "../../api/client";
-import type { ProviderInput, ProviderReverify, ProxyProvider, ProxyRow, ProxyTest } from "../../api/client";
+import type {
+  ProviderInput,
+  ProviderReverify,
+  ProxyCheckQueued,
+  ProxyProvider,
+  ProxyRow,
+  ProxyTest,
+} from "../../api/client";
 import { StatGrid } from "../../components/connectionCard";
 import { FlowModal } from "../../components/flowModal";
 import * as Icon from "../../components/icons";
@@ -37,6 +44,7 @@ import {
   inputClass,
   problemOf,
 } from "../../components/ui";
+import { checkSaid } from "./exitList";
 import { VENDOR_NAME, recheckedWords, waitingWords } from "./providerCardState";
 
 /** What a failed dial means, in the words the operator acts on. */
@@ -162,6 +170,8 @@ export function ConnectProviderModal({
   const [answer, setAnswer] = useState<ProxyTest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checked, setChecked] = useState<ProxyRow[]>([]);
+  /** With more exits than one request can dial, the last step's check is queued (D264). */
+  const [checkQueued, setCheckQueued] = useState<ProxyCheckQueued | null>(null);
   // What the connect itself asked again: the accounts this vendor's exits had left unreachable.
   const [reverified, setReverified] = useState<ProviderReverify | null>(null);
 
@@ -412,21 +422,25 @@ export function ConnectProviderModal({
 
       {phase === "exits" && (
         <ExitCheck
-          onFinished={(rows) => {
-            setChecked(rows);
+          onFinished={(answer) => {
+            if (Array.isArray(answer)) setChecked(answer);
+            else setCheckQueued(answer);
             setPhase("done");
           }}
         />
       )}
 
-      {phase === "done" && <ProviderConnected rows={checked} vendor={vendor} reverified={reverified} />}
+      {phase === "done" && (
+        <ProviderConnected rows={checked} checkQueued={checkQueued} vendor={vendor} reverified={reverified} />
+      )}
     </FlowModal>
   );
 }
 
 /** The exits step: one real dial of every exit in service, through the endpoint *Check now*
- *  uses. Nothing advances on a timer — the step ends when the server has answered. */
-function ExitCheck({ onFinished }: { onFinished: (rows: ProxyRow[]) => void }) {
+ *  uses. Nothing advances on a timer — the step ends when the server has answered: with the
+ *  rows it dialled, or, with more exits than one request can dial, that the check is queued. */
+function ExitCheck({ onFinished }: { onFinished: (answer: ProxyRow[] | ProxyCheckQueued) => void }) {
   const queryClient = useQueryClient();
   const kicked = useRef(false);
 
@@ -453,10 +467,14 @@ function ExitCheck({ onFinished }: { onFinished: (rows: ProxyRow[]) => void }) {
  *  count and the button were Kookeey's whichever vendor was connected). */
 function ProviderConnected({
   rows,
+  checkQueued = null,
   vendor = "kookeey",
   reverified = null,
 }: {
   rows: ProxyRow[];
+  /** The check was queued, not answered (D264): the figures are then the server's own counts
+   *  of this vendor's exits as they stand, and they move as the queued check goes. */
+  checkQueued?: ProxyCheckQueued | null;
   vendor?: "kookeey" | "nodemaven";
   reverified?: ProviderReverify | null;
 }) {
@@ -466,8 +484,11 @@ function ProviderConnected({
   const [queued, setQueued] = useState<ProviderReverify | null>(reverified);
 
   const matched = rows.filter((row) => row.host.toLowerCase().includes(vendor === "nodemaven" ? "nodemaven" : "kookeey"));
-  const answering = matched.filter((row) => row.health === "ok").length;
-  const waiting = provider.data?.providers?.find((card) => card.id === vendor)?.unreachable_accounts ?? 0;
+  const card = provider.data?.providers?.find((one) => one.id === vendor);
+  const exits = checkQueued ? (card?.exits.total ?? 0) : matched.length;
+  const answering = checkQueued ? (card?.exits.ok ?? 0) : matched.filter((row) => row.health === "ok").length;
+  const failing = checkQueued ? (card?.exits.dead ?? 0) + (card?.exits.degraded ?? 0) : exits - answering;
+  const waiting = card?.unreachable_accounts ?? 0;
 
   const reverify = useMutation({
     mutationFn: () => api.reverifyProxyProvider(vendor),
@@ -484,12 +505,17 @@ function ProviderConnected({
       <StatGrid
         className="rounded-panel border border-line px-3 py-2"
         items={[
-          { label: "Exits", value: matched.length },
+          { label: "Exits", value: exits },
           { label: "Answering", value: answering, tone: answering ? "good" : "neutral" },
-          { label: "Failing", value: matched.length - answering, tone: matched.length - answering ? "bad" : "neutral" },
+          { label: "Failing", value: failing, tone: failing ? "bad" : "neutral" },
           { label: "Waiting", value: waiting, tone: waiting ? "warn" : "neutral" },
         ]}
       />
+      {checkQueued && (
+        <p className="text-sm text-muted">
+          {checkSaid(checkQueued).title} — the check is queued, and these figures move as it goes
+        </p>
+      )}
 
       {queued !== null ? (
         <p className="flex items-start gap-2 rounded-control bg-good-soft px-3 py-2 text-sm text-good">
@@ -506,7 +532,7 @@ function ProviderConnected({
         </div>
       ) : (
         <p className="text-sm text-muted">
-          {matched.length ? `No ${VENDOR_NAME[vendor]} account is waiting on these exits` : "No exit in the pool yet · imports add them"}
+          {exits ? `No ${VENDOR_NAME[vendor]} account is waiting on these exits` : "No exit in the pool yet · imports add them"}
         </p>
       )}
     </div>

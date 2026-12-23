@@ -1,10 +1,15 @@
 /**
  * The pre-scan, and the review it produces.
  *
- * The whole point of this step is that it costs a second and no disk: the folder is read,
- * every pair is classified against inventory and open quarantine, and every distinct exit is
- * dialled with a real SOCKS5 handshake — and **nothing is copied**. The answer to "what will
- * this do?" arrives before anything is done.
+ * The whole point of this step is that it costs no disk: the folder is read, every pair is
+ * classified against inventory and open quarantine, and the exits are dialled with a real
+ * SOCKS5 handshake — and **nothing is copied**. The answer to "what will this do?" arrives
+ * before anything is done.
+ *
+ * **A folder of any size** (D264). The counts are of the whole folder. The rows are for
+ * reading: the answer carries at most a thousand, those that need a person first, and says
+ * how many it left out. Past forty-eight distinct exits a sample spread across the folder is
+ * dialled, and the review says so — every exit is checked by the health scan after the import.
  *
  * There is deliberately no separate *Confirm* screen after this. An import is not
  * destructive — files are copied and never moved (**B20**), duplicates are a normal outcome
@@ -30,6 +35,7 @@ import {
   plural,
   type Tone,
 } from "../../components/ui";
+import { emptyGroupSaid, rowsLeftOutSaid } from "./manyFolders";
 import {
   EXIT_LABEL,
   PREVIEW_GROUPS,
@@ -101,6 +107,9 @@ export function PreviewReview({
     unreadable: preview.unreadable + preview.legacy,
   };
   const attention = preview.orphans + preview.incomplete + preview.unreadable;
+  const leftOut = rowsLeftOutSaid(preview);
+  /** Only a sample of the exits was dialled: the failing count is of the pairs behind those. */
+  const sampled = (preview.exits_tried ?? 0) < (preview.exits ?? 0);
   const active = PREVIEW_GROUPS.find((entry) => entry.key === group);
   const shown = active
     ? preview.items.filter((item) => (active.statuses as readonly string[]).includes(item.status))
@@ -151,7 +160,9 @@ export function PreviewReview({
 
       {preview.proxy_failing > 0 && (
         <Callout tone="bad" compact>
-          {preview.proxy_failing} of {preview.found} would dial through an exit that is not answering
+          {sampled
+            ? `${preview.proxy_failing} would dial through an exit that is not answering — of the ${preview.exits_tried} exits tried, out of ${preview.exits}`
+            : `${preview.proxy_failing} of ${preview.found} would dial through an exit that is not answering`}
         </Callout>
       )}
       {preview.twofa_protected > 0 && (
@@ -200,7 +211,7 @@ export function PreviewReview({
           value={group}
           onChange={(next) => setGroup(next)}
           options={[
-            { value: "all", label: "All", count: preview.items.length },
+            { value: "all", label: "All", count: preview.items.length + (preview.items_left_out ?? 0) },
             ...PREVIEW_GROUPS.map((entry) => ({
               value: entry.key,
               label: entry.label,
@@ -227,6 +238,8 @@ export function PreviewReview({
         )}
       </div>
 
+      {leftOut && <p className="text-sm text-muted">{leftOut}</p>}
+
       {/* Shrinks before the panel around it does. A fixed 280px on a short laptop screen put a
           scrollbar inside a scrollbar, and nesting two is how a list becomes unusable. */}
       <div className="h-[min(300px,36vh)] overflow-hidden rounded-control border border-line">
@@ -235,7 +248,15 @@ export function PreviewReview({
           rows={shown}
           getKey={keyOf}
           searchable={false}
-          empty={<EmptyState compact title="Nothing in this group" />}
+          empty={
+            <EmptyState
+              compact
+              title={emptyGroupSaid(
+                active ? (counts[active.key] ?? 0) : preview.found,
+                preview.items_left_out ?? 0,
+              )}
+            />
+          }
           columns={[
             {
               key: "file",

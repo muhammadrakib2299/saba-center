@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import String, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -34,10 +34,11 @@ from ..domain.sidecar import (
     placeholder_provider,
 )
 from ..domain.sidecar import Proxy as ProxyValue
+from ..domain.states import TaskState
 from ..domain.telegram_hello import DataCentre, NoAnswer
-from ..infra.db import utcnow
+from ..infra.db import in_parts, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Proxy
+from ..infra.models import Account, Proxy, Task
 from ..infra.secrets import secret_box
 from ..infra.vault import Vault
 
@@ -424,12 +425,14 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
 def _phones_on(session: Session, rows: list[Proxy]) -> dict[int, list[str]]:
     """The accounts on each of these exits: one of them says which data centre to ask."""
     out: dict[int, list[str]] = {}
-    for proxy_id, phone in session.execute(
-        select(Account.proxy_id, Account.phone)
-        .where(Account.proxy_id.in_([row.id for row in rows]), Account.deleted_at.is_(None))
-        .order_by(Account.id)
-    ):
-        out.setdefault(proxy_id, []).append(phone)
+    # In parts: every exit in service is more names than one question takes (D264).
+    for part in in_parts(sorted(row.id for row in rows)):
+        for proxy_id, phone in session.execute(
+            select(Account.proxy_id, Account.phone)
+            .where(Account.proxy_id.in_(part), Account.deleted_at.is_(None))
+            .order_by(Account.id)
+        ):
+            out.setdefault(proxy_id, []).append(phone)
     return out
 
 
@@ -673,7 +676,13 @@ def retire_unused(session: Session) -> tuple[int, int]:
 
 
 def check_all(session: Session) -> list[ProxyHealth]:
-    """Every exit **in service** — the hourly job. Dials first, writes last (`_probe_rows`).
+    """Every exit **in service**, in one task: the ``check_proxies`` job with no list. Dials
+    first, writes last (`_probe_rows`).
+
+    As a schedule that job is switched off (**D175**, ``jobs.AUTO_DISABLED_JOBS``); it runs
+    when an operator runs it. It is **not** in parts: with tens of thousands of exits, *Check
+    exits* is the way to ask (``queue_check``, parts of ``EXITS_A_CHECK``), and this is hours
+    in one task (``todo.md`` §50).
 
     Reads ``retired_at``; never sets it. Retirement is :func:`retire_unused`'s job and runs in
     its own transaction, because a write here would hold the database's write lock across
@@ -693,7 +702,9 @@ def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
     """
     if not proxy_ids:
         return []
-    rows = list(session.scalars(select(Proxy).where(Proxy.id.in_(proxy_ids))))
+    rows: list[Proxy] = []
+    for part in in_parts(proxy_ids):  # an import's exits are not named in one question (D264)
+        rows.extend(session.scalars(select(Proxy).where(Proxy.id.in_(part))))
     probed = _probe_rows(rows, _phones_on(session, rows))
     return [_apply(session, proxy, result) for proxy, result in probed]
 
@@ -745,14 +756,161 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     return False, ""
 
 
-def summary(session: Session) -> list[dict]:
-    """Host and port only. The credentials exist; they are never displayed (**I7**)."""
+#: How many exits one answer of the list carries (**D264**). A page reads a page: the list
+#: was every exit in service, and after an import of 40,000 accounts that is 40,000 rows — a
+#: minute of this one process to build, and a table no browser draws. Past this many the
+#: failing come first (:data:`_ATTENTION`), and :func:`counts` says what there is of each sort.
+EXITS_LISTED = 500
+
+#: The most rows one answer may be asked for (``limit``).
+EXITS_LISTED_MOST = 1000
+
+#: How many exits *Check exits* dials inside its own request. Eight are dialled at a time with
+#: eight seconds each at most, so this many is under two minutes at the worst; more than this
+#: is queued (:func:`queue_check`), and the request answers at once.
+EXITS_CHECKED_NOW = 100
+
+#: How many exits one queued ``check_proxies`` task is given — an import's, and *Check exits*
+#: past :data:`EXITS_CHECKED_NOW`. A part is over in under ten minutes at the worst and its
+#: verdicts are written then, not when the last exit of forty thousand has been asked.
+EXITS_A_CHECK = 500
+
+#: The key of a check of every exit that *Check exits* queued, part by part. While one of
+#: them waits or runs, the button queues nothing more.
+_CHECK_ASKED_FOR = "check:exits:"
+
+#: The order of a list that does not fit: what is failing, then what nobody has tested, then
+#: what answers. The exits a person opens the list for are the ones that need them.
+_ATTENTION = case(
+    (Proxy.health == "dead", 0),
+    (Proxy.health == "degraded", 1),
+    (Proxy.health == "unknown", 2),
+    else_=3,
+)
+
+#: An account dials through the exit — any account, as the *Accounts* figure of its row counts
+#: them, so *In use* and *Idle* list exactly the rows whose figure says so.
+_CARRIES = select(Account.id).where(Account.proxy_id == Proxy.id).exists()
+
+
+def _asked_for(
+    *,
+    health: str | None = None,
+    saved: bool | None = None,
+    kind: str | None = None,
+    provider: str | None = None,
+    usage: str | None = None,
+    q: str | None = None,
+) -> list:
+    """The page's filters, as conditions for the database (**D264**).
+
+    They were applied in the browser to the whole list. With a list that is cut, a filter must
+    be asked of every exit, or *Failing* would be the failing among the first five hundred.
+    """
+    wanted = [IN_SERVICE]
+    if health == "ok":
+        wanted.append(Proxy.health == "ok")
+    elif health == "failing":
+        wanted.append(Proxy.health.in_(("dead", "degraded")))
+    elif health == "untested":
+        wanted.append(Proxy.health == "unknown")
+    if saved is not None:
+        wanted.append(Proxy.saved_at.is_not(None) if saved else Proxy.saved_at.is_(None))
+    if kind:
+        wanted.append(func.lower(Proxy.kind) == kind.lower())
+    if provider:
+        wanted.append(func.lower(Proxy.host).contains(provider.lower(), autoescape=True))
+    if usage == "in_use":
+        wanted.append(_CARRIES)
+    elif usage == "idle":
+        wanted.append(~_CARRIES)
+    if q and q.strip():
+        # What the search box always looked through: the exit as it is written, and what the
+        # last check said of it. As typed — a `%` is looked for, it is not a wildcard.
+        said = q.strip().lower()
+        written = func.lower(Proxy.kind) + "://" + func.lower(Proxy.host) + ":"
+        wanted.append(
+            or_(
+                (written + cast(Proxy.port, String)).contains(said, autoescape=True),
+                func.lower(func.coalesce(Proxy.last_code, "")).contains(said, autoescape=True),
+                func.lower(func.coalesce(Proxy.last_detail, "")).contains(said, autoescape=True),
+            )
+        )
+    return wanted
+
+
+def counts(session: Session, **asked) -> dict:
+    """How many exits are in service, by health, and how many the filters match (**D264**).
+
+    One question, and no exit is built to answer it: the tab's badge on *Connects* asked for
+    the whole list to count the dead ones in the browser.
+    """
+
+    def of(condition) -> object:
+        return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+    total, ok, degraded, dead, unknown, saved = session.execute(
+        select(
+            func.count(Proxy.id),
+            of(Proxy.health == "ok"),
+            of(Proxy.health == "degraded"),
+            of(Proxy.health == "dead"),
+            of(Proxy.health == "unknown"),
+            of(Proxy.saved_at.is_not(None)),
+        ).where(IN_SERVICE)
+    ).one()
+    filtered = any(value not in (None, "") for value in asked.values())
+    matching = (
+        session.scalar(select(func.count(Proxy.id)).where(*_asked_for(**asked))) or 0
+        if filtered
+        else total
+    )
+    return {
+        "total": total,
+        "ok": ok,
+        "degraded": degraded,
+        "dead": dead,
+        "unknown": unknown,
+        "saved": saved,
+        "matching": matching,
+    }
+
+
+def summary(session: Session, *, limit: int | None = None, **asked) -> list[dict]:
+    """Host and port only. The credentials exist; they are never displayed (**I7**).
+
+    At most ``limit`` rows (:data:`EXITS_LISTED` when none is given) of the exits the filters
+    match. A list that fits is in the order it always had, by host. One that does not is the
+    failing first — and :func:`counts` is how the page knows there are more.
+    """
     # Retired rows are kept, not shown: 157 leftovers at `unknown` for ever is not a list of
     # your exits, it is the thing that made this list unreadable.
-    return [
-        describe(session, proxy)
-        for proxy in session.scalars(select(Proxy).where(IN_SERVICE).order_by(Proxy.host))
-    ]
+    wanted = _asked_for(**asked)
+    most = limit or EXITS_LISTED
+    matching = session.scalar(select(func.count(Proxy.id)).where(*wanted)) or 0
+    by_name = (Proxy.host, Proxy.port, Proxy.id)
+    order = by_name if matching <= most else (_ATTENTION, *by_name)
+    rows = list(session.scalars(select(Proxy).where(*wanted).order_by(*order).limit(most)))
+    carried = _accounts_on(session, [proxy.id for proxy in rows])
+    return [_described(proxy, carried.get(proxy.id, 0)) for proxy in rows]
+
+
+def _accounts_on(session: Session, proxy_ids: Sequence[int]) -> dict[int, int]:
+    """How many accounts dial through each of these exits, counted together (**D264**).
+
+    One question for each exit was 40,000 questions for the list of a large inventory: a
+    minute, of which the database's own share was three seconds.
+    """
+    carried: dict[int, int] = {}
+    for part in in_parts(proxy_ids):
+        carried.update(
+            session.execute(
+                select(Account.proxy_id, func.count(Account.id))
+                .where(Account.proxy_id.in_(part))
+                .group_by(Account.proxy_id)
+            ).all()
+        )
+    return carried
 
 
 def describe(session: Session, proxy: Proxy) -> dict:
@@ -760,6 +918,43 @@ def describe(session: Session, proxy: Proxy) -> dict:
     accounts = (
         session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0
     )
+    return _described(proxy, accounts)
+
+
+def queue_check(session: Session) -> tuple[int, bool]:
+    """Queue a check of every exit in service, in parts, the failing first (**D264**).
+
+    For *Check exits* when there are more exits than a request can dial
+    (:data:`EXITS_CHECKED_NOW`): 40,000 of them inside the request was hours of a request
+    nobody was still waiting for, and pressing the button again started the hours again.
+    Each part is one ``check_proxies`` task naming its exits, as an import queues the check of
+    its own. Returns how many tasks were queued, and whether an earlier press is still being
+    worked through — in which case nothing is queued.
+    """
+    from ..worker import Queued, enqueue_many
+
+    waiting = session.scalar(
+        select(func.count(Task.id)).where(
+            Task.kind == "check_proxies",
+            Task.state.in_((TaskState.PENDING, TaskState.LEASED)),
+            Task.idempotency_key.startswith(_CHECK_ASKED_FOR, autoescape=True),
+        )
+    )
+    if waiting:
+        return 0, True
+    ids = session.scalars(select(Proxy.id).where(IN_SERVICE).order_by(_ATTENTION, Proxy.id)).all()
+    queued = enqueue_many(
+        session,
+        "check_proxies",
+        [
+            Queued({"proxy_ids": part}, f"{_CHECK_ASKED_FOR}{index}")
+            for index, part in enumerate(in_parts(ids, EXITS_A_CHECK))
+        ],
+    )
+    return queued, False
+
+
+def _described(proxy: Proxy, accounts: int) -> dict:
     return {
         "id": proxy.id,
         "kind": proxy.kind,

@@ -27,9 +27,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    and_,
     event,
 )
 from sqlalchemy import text as sql_text  # `text` is also a column's name in this file
+from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from ..domain.states import (
@@ -170,11 +172,26 @@ class Task(Base):
         A task already in a worker's hands still finishes — the thread cannot be stopped —
         and the worker leaves this state as it finds it (``worker._execute``).
         """
-        self.state = TaskState.DEAD
-        self.lease_owner = None
-        self.lease_until = None
-        self.last_error = reason
-        self.acknowledged_at = utcnow()
+        for column, value in self.withdrawn(reason).items():
+            setattr(self, column, value)
+
+    @staticmethod
+    def withdrawn(reason: str) -> dict[str, Any]:
+        """What :meth:`withdraw` writes, for a statement that withdraws many at once (D264).
+
+        Forty thousand waiting proofs of sign-in are not built one by one to be stopped; the
+        one statement that stops them writes exactly this. Only for tasks that are *waiting*:
+        a leased task is in a worker's hands and is left as it is.
+        """
+        # Written as assignments, so the check that counts every place a task is made dead
+        # still finds this one (`tests/test_the_bell_sends_you_where_it_can_be_fixed.py`).
+        return dict(  # noqa: C408 — assignments on purpose, see above
+            state=TaskState.DEAD,
+            lease_owner=None,
+            lease_until=None,
+            last_error=reason,
+            acknowledged_at=utcnow(),
+        )
 
     __table_args__ = (
         Index("ix_tasks_state_next_run", "state", "next_run_at"),
@@ -183,6 +200,15 @@ class Task(Base):
         # What the Lanes panel asks every 2.5 s: "how many finished in the last hour?" — which
         # walked every DONE row ever written before this existed.
         Index("ix_tasks_state_updated", "state", "updated_at"),
+        # What a claim asks, for each kind of work a lane takes: "your first twenty that are
+        # due, oldest first" (`worker._candidates`, D264). Without it the claim read every
+        # waiting task and sorted them, and an import of 40,000 numbers leaves 40,000 waiting.
+        Index("ix_tasks_kind_state_next_run", "kind", "state", "next_run_at"),
+        # What the health scan asks of each account of an import on every poll: "your newest
+        # proof of sign-in". With no index that begins with the account, the database walked
+        # every proof there is, newest first, until one of the account's turned up — once for
+        # each account: 68 s a poll with 40,000 proofs waiting, 17 ms with this (D264).
+        Index("ix_tasks_account_kind", "account_id", "kind"),
     )
 
 
@@ -478,7 +504,7 @@ class Account(Base):
         """
         return bool(self.twofa_wall) and self.twofa_password_enc is None
 
-    @property
+    @hybrid_property
     def dialable(self) -> bool:
         """Can a Telegram client be built for this account at all?
 
@@ -494,6 +520,12 @@ class Account(Base):
         offer them.
         """
         return bool(self.api_id) and self.api_hash_enc is not None
+
+    @dialable.inplace.expression
+    @classmethod
+    def _dialable_in_a_question(cls):
+        """The same two columns, for a question that asks it of many accounts at once."""
+        return and_(cls.api_id.is_not(None), cls.api_id != 0, cls.api_hash_enc.is_not(None))
 
     cost_cents: Mapped[int | None] = mapped_column(Integer)
     """[Q1] — null until the production cost is known. The column exists from day one."""
@@ -629,6 +661,10 @@ class Account(Base):
         # *Which accounts changed since my last look?* — asked by every open tab's live
         # stream, every two seconds, and answered by reading the whole table (review W5).
         Index("ix_accounts_updated_at", "updated_at"),
+        # The Inventory list is shown newest first, all of it or one availability of it. With
+        # neither of these the page read every account and sorted them to show fifty (D264).
+        Index("ix_accounts_imported_at", "imported_at"),
+        Index("ix_accounts_availability_imported", "availability", "imported_at"),
     )
 
 

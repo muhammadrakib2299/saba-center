@@ -8,7 +8,7 @@ writes, which is the whole concurrency story at this scale.
 from __future__ import annotations
 
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 
@@ -194,6 +194,27 @@ def session_scope() -> Iterator[Session]:
         raise
     finally:
         session.close()
+
+
+#: How many values one ``IN (…)`` list is given.
+#:
+#: SQLite takes 32,766 names in one statement (999 before its 3.32), and a list of every
+#: account's number passed that at 32,767 accounts: ``too many SQL variables``, on the
+#: Inventory's own header, for good (the owner's import of 40,000 pairs, **D264**). Under the
+#: older ceiling too, so the same code holds on whatever SQLite a machine carries.
+IN_LIST = 900
+
+
+def in_parts(values: Iterable, size: int = IN_LIST) -> Iterator[list]:
+    """``values`` as lists short enough to name in one statement, in their own order."""
+    part: list = []
+    for value in values:
+        part.append(value)
+        if len(part) >= size:
+            yield part
+            part = []
+    if part:
+        yield part
 
 
 def reset_engine() -> None:

@@ -5745,6 +5745,8 @@ The two high ones are fixed, the other two are open.**
   twenty minutes at most. This one brought more than 2,000 accounts and took longer. Nothing is lost
   and a login code and a sale's sign-out still pass, but checks, prices and buyers' chats wait. A drain
   already waits for a run and does not begin under one; the same for an import is the likely mend.
+  **Mended the same day (D264):** a drain does not begin under an import, and while a backup waits
+  the import lane takes no new folder and the sell lane no new run. See the next entry.
 - **OPEN, seen once, cause not proved — a test process ended by itself after a Windows query failed.** In
   `tests/test_the_installed_app_keeps_its_own_window.py`, beside the owner's import: *Windows fatal
   exception: code 0xc0020043* inside Python 3.12.16's own `platform.platform()` (`_wmi_query`),
@@ -5754,3 +5756,203 @@ The two high ones are fixed, the other two are open.**
   page is opened, look here first: the version can be read without the query (`sys.getwindowsversion`).
 - **OPEN, low — a set-aside number whose own sale still owes a sign-out, and has no exit, can only be
   released by hand.** Left from the review above; a decision, not a slip.
+
+## 2026-12-23 (D264) — the app stopped answering after 40,000 accounts were imported, and twelve folders could not be handed over together
+
+**Seen** by the owner: more than 40,000 account files imported, then the app stuck and Inventory did
+not answer. **Reproduced** not on that data, which was not at hand, but on a scratch database of 40,000
+made-up accounts and 40,000 exits: every request the pages make by themselves was timed through the
+app's own routes, before and after. The times are this PC's (four cores, little free memory) and are
+for comparing. Each line is held by the test named in it; each test was seen to fail first, except
+where the line says otherwise.
+
+- **RESOLVED, high — past 32,766 accounts the stock's count raised an error, on every page.**
+  `GET /accounts/stats` named every account in one statement (*too many SQL variables*). The footer
+  asks it every 30 seconds on every page; Inventory's header and the *Ready* tab raised the same.
+  *Fix:* readiness is counted by groups, in the database. 0.3 s as a service, 0.5 to 0.8 s as a request.
+  `tests/test_a_large_inventory_is_counted_by_groups.py`,
+  `tests/test_the_readiness_groups_know_what_the_checks_read.py`.
+- **RESOLVED, high — the list of exits took 62 seconds.** `GET /proxies` asked one count for each exit:
+  40,004 statements. Connects → Proxy asks it every 30 seconds, the badge on every tab of Connects
+  asked it, and so did *Change proxy* on Inventory. *Check exits* dialled every exit inside one
+  request. *Fix:* the accounts of the exits are counted together; the filters are the database's; the
+  answer is 500 rows, the failing first, and `GET /proxies/counts` says how many there are and how
+  many match; a check of more than 100 exits is queued in parts. 239 ms and 6 statements.
+  `tests/test_the_list_of_exits_is_read_in_a_few_questions.py`. *This test was written and passed
+  without a red run; the one-count-an-exit code was then put back, the test failed, and the fix was
+  restored.*
+- **RESOLVED, high — the proxy account card took 17 seconds,** 50 ms of them in the database:
+  `proxy_provider.state` built every exit five times and every unreachable account three times.
+  *Fix:* counted by groups. 258 ms.
+  `tests/test_the_proxy_account_card_counts_its_exits_and_loads_none.py`.
+- **RESOLVED, high — the bell took 2 to 9 seconds, every minute, on every page.** It built every dead
+  and every untested exit in order to count them: 4 seconds, 134 ms of them in the database. *Fix:*
+  the counts in one statement. 279 ms. `tests/test_the_bell_counts_the_exits_and_loads_none.py`.
+- **RESOLVED, high — a page of Inventory took 1.4 to 1.9 seconds.** The list built every exit, and for
+  the *Ready* tab every account; the filter panel built every account for sale. *Fix:* the page reads
+  its own rows, and the sold filters are the database's. Newest first 129 ms, for sale 3 ms, ready
+  6 ms, by number 24 ms; the filter panel 0.5 to 0.6 s, from 1.2.
+  `tests/test_the_inventory_page_reads_its_own_page.py`,
+  `tests/test_the_sold_filters_are_answered_by_the_database.py`.
+- **RESOLVED, medium — the health scan asked a question for each account** when it was polled, and
+  queueing it after an import took 3.7 to 5.7 seconds for 3,334 accounts (6,669 statements).
+  *Fix:* read by groups; queued in one statement (0.5 s, 14 statements).
+  `tests/test_the_health_scan_is_read_by_groups.py`,
+  `tests/test_the_health_scan_of_a_large_import_is_queued_at_once.py`.
+- **RESOLVED, medium — with 36,670 tasks waiting, one claim took 66 to 93 ms** and one pass of the
+  worker 0.6 to 0.8 s: no index gave the claim its order. *Fix:* migration `e7b2c4a9d615`. 12 to 16 ms
+  and 74 to 95 ms. `tests/test_a_long_queue_does_not_slow_the_claim.py`.
+- **RESOLVED, medium — a pre-scan was one request for the whole folder.** Nothing said how far it
+  was, closing the page did not stop it, every sidecar was opened twice, every exit was dialled and
+  the answer had a row for each pair. *Fix:* asked for, then asked about (D264).
+  `tests/test_a_pre_scan_of_a_large_folder_is_asked_for_and_then_asked_about.py`.
+- **RESOLVED, medium — an import took one pair at a time:** 3,425.7 s for 40,000 pairs in twelve
+  folders, most of it waiting for the disk. *Fix:* four pairs in hand, the rows still written one pair
+  at a time; about three times as fast, measured on a smaller delivery and not on the 40,000 again.
+  `tests/test_a_large_delivery_is_taken_several_pairs_at_a_time.py`.
+- **RESOLVED, medium — several folders could not be handed over together.** The wizard held one
+  folder and one run, and took the panel back for whatever was importing. *Fix:* a folder a line, one
+  table, one request, a queue (D264). `tests/test_several_folders_are_queued_in_one_request.py`,
+  `app/web/src/features/imports/manyFolders.test.mjs`, `runFollow.test.mjs`.
+- **RESOLVED, medium — the report of an import built a row for each file,** and the dialog drew them
+  all: 3.6 MB for 40,000. The page asks for it by itself the moment an import ends. *Fix:* 1,000 rows,
+  those that need a person first, the counts of everything, the spreadsheet for the rest.
+  `tests/test_the_report_of_a_large_import_answers_with_the_rows_that_fit.py`.
+- **RESOLVED, medium — other statements named every account, exit or number of a set** (the sale's
+  hold, the hub's offers and upload, the scrub, the unreachable sweep, a provider just connected).
+  Each would have raised at the same size. *Fix:* asked in parts (`infra/db.in_parts`, 19 calls).
+  `tests/test_a_question_about_many_accounts_is_asked_in_parts.py`, and the tests of each place.
+- **RESOLVED, medium — a backup that fell due during a long import held every other job** (the open
+  entry above; with 40,000 pairs, for the better part of an hour). *Fix:* a drain does not begin under
+  an import; the next folder waits for the backup, and so does a run asked for meanwhile (the
+  second half is the review's, below).
+  `tests/test_a_backup_waits_for_an_import_and_holds_only_the_next_folder_and_run.py`;
+  `tests/test_a_login_code_does_not_wait_for_the_backup.py` now drains under a check of exits.
+- **Made and mended in this work — the scan's poll took 68 seconds** in one build of it: the new
+  question had no index to answer it. Found by timing it on the scratch database before anything was
+  built on it. `ix_tasks_account_kind` mends it (117 ms).
+- **Made and mended in this work — `dict(result)` on a SQLAlchemy `Result`** raised *object is not
+  subscriptable* in the report, and one other test failed with it. A `Result` has `.keys()`, so `dict()`
+  takes it for a mapping. ruff's C416 proposes that very rewrite. `dict(result.all())`.
+- **Made and mended in this work, seen in a browser — twelve folders read alike in the table.** The
+  folder column cut a long path at its end, which is where one delivery differs from the next.
+  *Fix:* a folder is written by its own name, with where it is under it and the whole path on
+  hover (`folderParts`, `FolderName`), in the table of pre-scans and in the queue.
+  `app/web/src/features/imports/manyFolders.test.mjs`.
+- **Made and mended in this work, seen in a browser — a page opened again drew the review of a folder
+  that was being imported.** A folder was pre-scanned and its import started; the page was left and
+  opened again while it ran, and the panel read *1300 accounts ready to import · nothing copied
+  yet*. The tab keeps a pre-scan to find it again, and went on keeping it after the import had
+  begun. *Fix:* it keeps none once an import was started from it (`prescansKept`), so a page opened
+  again follows the import. Same test file; seen again in the browser after it.
+- **Made and mended in this work, found by the whole suite — the screens and the server no longer
+  agreed in three places.** `POST /imports/preview` had no screen left and no entry saying whose it
+  is; the client still carried `importPreview`, which nothing called; and the report's spreadsheet
+  (`/imports/{id}/report.csv`) was listed as a program's while the report's own dialog now links to
+  it. *Fix:* the one-request pre-scan is named as a program's in `api/callers.py`, with the reason;
+  the client method is gone; the spreadsheet is off the list.
+  `tests/test_the_screens_and_the_server_agree.py` (three tests failed, and pass). The tests run
+  while the work was being written did not include that file: only the whole suite did.
+
+**Found in review, the same day** (the project's `code-reviewer`, which read the whole change and
+edited nothing). Each was reproduced by a test that failed first, then mended; where a line says
+*open*, it was looked at and left, and `todo.md` §50 carries it.
+
+- **RESOLVED, medium — the request that queues several folders held the database's one writer while
+  it looked at each later folder.** Queuing the first folder began the request's write, and the next
+  folder was looked at with it held: a `.zip` is unpacked whole there and a share is waited for, and
+  every other write in the app waited for it or failed. *Fix:* every folder is looked at first, then
+  they are queued. `tests/test_several_folders_are_queued_in_one_request.py`
+  (`test_no_folder_is_looked_at_while_the_database_is_held`; it failed with
+  `[True, False, False] == [True, True, True]`).
+- **RESOLVED, medium — a backup that waited for a folder lost its turn to a run begun meanwhile.** Only
+  the import lane was held. A run asked for in that wait began; the folder ended; the backup found a
+  run going, under which a drain never begins, and the next folder began under that run. A backup
+  could wait for hours behind folder, run, folder. *Fix:* while a backup waits for a folder, the sell
+  lane takes nothing new either (`worker.HELD_WHILE_A_FOLDER_ENDS`). Under a run that is already going
+  nothing is held, the folders included, and that is a decision (D264): a backup is due hourly and a
+  run lasts several. `tests/test_a_backup_waits_for_an_import_and_holds_only_the_next_folder_and_run.py`
+  (three tests; the file was renamed for the rule it now holds).
+- **RESOLVED, medium — nothing counted the pre-scans asked for at once.** Each is a thread that waits
+  its turn and an entry in memory, and a page pressed again and again, or a script, could ask for any
+  number. *Fix:* fifty unfinished at most, one request's worth of folders; one more is refused with
+  409 `import.too_many_prescans`. The table kept for the page holds fifty too (it held 24).
+- **RESOLVED, low — a pre-scan could say it was done before its answer was there.** `done` was written
+  before the report, and the page reads without the lock: a poll between the two drew a finished row
+  with no numbers. *Fix:* the stage is written last.
+- **RESOLVED, low — a pre-scan's answer was given without *File Read*.** Starting one asks for that
+  permission; reading its answer, which is what the files say, did not. *Fix:* the answer asks too
+  (403). Giving one up never asks, on purpose: it is the request to read no further.
+- **RESOLVED, low — a reader of a pre-scan did not read as whoever asked.** Each reader was run in a
+  copy of its own thread's context, which is empty, so who was acting and what the log lines are
+  bound to did not reach the reading. *Fix:* the copy is made in the thread that asked.
+  These four: `tests/test_a_pre_scan_of_a_large_folder_is_asked_for_and_then_asked_about.py`.
+- **RESOLVED, medium — the table of exits put in order, and filtered, five hundred rows of forty
+  thousand.** The list answers 500 rows since this work, and the table still sorted by *Accounts* and
+  *Checked* in the browser and still had a filter on two columns: the largest of 500 read as the
+  largest, and an exit that exists read as *no match*. A tick also stayed on a row the list no longer
+  showed, and the bar acted on it. *Fix:* the column filters are gone (the search box and the tiles
+  ask the database); a column sorts only when every matching row is on the screen; a tick leaves
+  with its row. `app/web/src/features/profile/exitList.test.mjs`.
+- **Made and mended in this work — the first mend of that left an order behind.** A heading that can
+  no longer be clicked does not undo the order it was clicked into: sorted by *Accounts* over sixty
+  exits, then a filter cleared, and the table went on ordering the 500 that arrived, with nothing
+  left to clear it by. Found by reading the mend again before the commit. *Fix:* the panel keeps
+  the order and gives the table none over a cut list (`orderOfExits`). Same test file.
+- **RESOLVED, low — an import's report counted *Refused* by the page it had fetched.** 200 at most, so
+  an import with more read 200 refused and too many taken in. *Fix:* the count is the server's.
+- **RESOLVED, low — *Watch* left pre-scans being read with nobody to read the answer.** The panel was
+  replaced and the folders went on being read, one at a time, ahead of whatever was asked next.
+  *Fix:* *Watch* gives them up first.
+- **RESOLVED, low — one failed question ended a pre-scan's row.** One request that did not arrive, of
+  a pre-scan that takes minutes, drew the folder as failed while it was still being read. *Fix:* it
+  is asked again four times, further apart each time; *not known here* and *not allowed* are final.
+  Pre-scans found again on a page opened later are dropped when all are unknown, not when one is.
+- **RESOLVED, low — more than fifty folders were read first and refused afterwards.** The box took any
+  number, pre-scanned them all, and the request to import then refused the list. *Fix:* past fifty
+  the page says so before anything is read. The page's fifty is held to the server's by a test.
+- **RESOLVED, low — a group of thousands opened empty.** *Imported 38,000*, and under it *Nothing in
+  this group*: the answer carries a thousand rows, the ones that need a person first. *Fix:* it says
+  that none of them is among the rows shown, and where every row is.
+  These five: `app/web/src/features/imports/manyFolders.test.mjs`.
+- **RESOLVED, low — a pre-scan said of exits it did not name that *each row says which*,** of a folder
+  most of whose rows the answer does not carry. *Fix:* it says where they are found after the import.
+- **RESOLVED — a test that could not fail.** The test that two files for one number are never in hand
+  together passed with the guard taken out: its two files were never side by side. A new one puts
+  them side by side and slows the first; with the guard out it fails (`[1, 2] == [1, 1]`).
+  `tests/test_a_large_delivery_is_taken_several_pairs_at_a_time.py`. And the test of the claim's plan
+  read one SQLite's wording (`SCAN tasks`); it reads both now.
+- **OPEN, low — the picker of saved exits lists 500 at most,** the failing first
+  (`AccountActions.tsx`). With more saved exits than that, one is found by typing it, not by the list.
+- **OPEN, low — giving a pre-scan up frees the page at once and the turn later.** While a folder is
+  being listed, or a file read stalls on a share, the one-folder-at-a-time turn is held until that
+  step returns. A `.zip` is also unpacked inside the request that starts its pre-scan, before there is
+  anything to follow or to stop.
+- **OPEN, low — an unfinished pre-scan is one for everybody.** Two tabs, or two operators, who ask
+  about the same folder share it, and *Stop* in one ends the other's row. *Stop* pressed while the
+  page is still sending its start requests is not acted on.
+- **RESOLVED — comments that said more than is true,** mended in place: who writes alone during an
+  import, and the check of every exit being *the hourly job*, which is switched off as a schedule.
+
+**Seen while the work was run, and not this work's.**
+
+- **OPEN, medium — Inventory says *Totals do not reconcile; bulk actions paused* for as long as the
+  stock moves.** Seen in a browser while 3,334 pairs were imported. The page asks for the list and
+  for the counts in two requests and compares them once both have landed; while an import adds
+  accounts, or a health scan moves them between groups, the two are of different moments and
+  disagree. It mends itself at the next answer that agrees. With a small stock that is seconds, and
+  with 40,000 accounts being scanned it is most of the time. The rule is older than this work
+  (`inventorySnapshot.js`). The likely mend is one answer that carries both, read in one transaction.
+- **OPEN, low — a queue whose folders have gone *completes* with nothing.** Seen when the files of
+  ten queued folders were deleted under it: each import ended *completed*, 0 found, and History
+  shows ten quiet rows. An import that finds none where its pre-scan found thousands could say so.
+- **NOT OURS — the live run of 40,000 made-up pairs was cut short at 5,598.** The PC's own daily
+  clean-up (`C:\clean_temp.bat`, started at 19:52 and not by this work) empties the temp folder,
+  and the made-up deliveries, the scratch copy and its database were in it. 1,070 pairs of the second
+  folder failed with *the system cannot find the file*, and folders 3 to 12 found nothing. The
+  repository was not touched. A scratch run that lasts is kept out of the temp folder since.
+- **Made and mended in this work — a write that failed emptied a test file.** A script of mine opened
+  `manyFolders.test.mjs` for writing with a `newline` argument Python refuses; the file was already
+  cut to nothing when the error was raised, and it was not in git yet. It was put back from this
+  session's own record of the edits (15 tests, as before, and the whole web suite at 518 again). A
+  file is written beside the old one and moved over it since.

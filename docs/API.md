@@ -962,6 +962,38 @@ POST   /imports/preview          {source_path, check_proxies=true}
                                  the route never read it, `preview()` has no such parameter,
                                  and the start route turns the scan on for every import — so
                                  there was no intent to carry and nothing to carry it to.
+                                 **The answer has a size (D264).** `items` stops at 1,000 rows, those
+                                 that need a person first; `items_left_out` is how many rows it does
+                                 not carry, and every count is of the whole folder. `exits` is how
+                                 many distinct exits the pairs dial through and `exits_tried` how many
+                                 of them were tried: all of them up to 48, a sample spread over the
+                                 folder beyond that. The health scan after the import checks every one.
+                                 The sidecars are read by eight readers, each file once.
+POST   /imports/prescans         {source_path, check_proxies=true} → 202 {id, source_path,
+                                 stage, done, total, error, preview} (**D264**). The same pre-scan,
+                                 asked for and then asked about: it answers at once and the folder is
+                                 read on a thread of its own. A folder of 40,000 pairs is minutes, and
+                                 one request held open that long told the page nothing and could not
+                                 be stopped. `stage` is `waiting` (another folder is being read: one
+                                 at a time) · `reading` · `exits` (the pairs are read, the exits are
+                                 being tried) · `done` · `failed`. A source that cannot be read is
+                                 refused here, before anything starts, as at `/imports/preview`. Asked
+                                 for again while the same folder is being read, it names the pre-scan
+                                 already under way. **Fifty may be unfinished at once**, as many
+                                 folders as `/imports/batch` takes: one more is 409
+                                 `import.too_many_prescans`, not left to wait. Needs `imports.run`, as
+                                 the two below, and *File Read*
+GET    /imports/prescans/{id}    the same shape: `done` of `total` pairs read, and `preview` (the
+                                 `/imports/preview` answer) once `stage` is `done`; `error` in words
+                                 when it is `failed`. **Kept in memory**, the last 50 finished ones for
+                                 30 minutes: 404 after that, or after a restart, and the page asks
+                                 again. A pre-scan writes nothing, so nothing is lost with one. The
+                                 answer is what the files say, so it needs *File Read* too (403
+                                 `permission.capability_denied` once that is withheld)
+DELETE /imports/prescans/{id}    give it up: the reading stops at the next pair, and the entry reads
+                                 `failed`, *given up before it finished*. 404 for one not known here.
+                                 Never refused for want of *File Read*: it is the request to read no
+                                 further
 POST   /imports                  {source_path, note?(≤500)}
                                  → 202 task. Every import runs the full pipeline: the
                                  request still ACCEPTS verify_after / check_proxies /
@@ -988,6 +1020,20 @@ POST   /imports                  {source_path, note?(≤500)}
                                  (import #28: 15 of 15). The worker now defers an import task
                                  that meets the lock, like every other task, and the wizard
                                  says *Waiting for the vault to be unlocked*
+POST   /imports/batch            {source_paths[1..50], note?(≤500)} → 202 {queued, refused,
+                                 items[{source_path, task, already_queued, error}]} (**D264**). An
+                                 import of each folder, queued in the order given. Each is still its
+                                 own import, with its own run, report and health scan, exactly as if
+                                 it had been sent to `POST /imports` alone; the import lane takes them
+                                 one after another. A folder that cannot be read is answered in its
+                                 place with `error` in words and holds up none of the others; one
+                                 already queued or running, or typed twice in the list, is named with
+                                 `already_queued` and not queued again. `items` is in the order sent,
+                                 `source_path` as it was typed. Every folder is looked at before
+                                 anything is written: looking at one is work on a disk (a `.zip` is
+                                 unpacked), and the database's one writer is not held meanwhile.
+                                 409 `import.vault_locked` for the whole request while the vault is
+                                 locked. Needs `imports.run`
 GET    /imports/key              Can the key presented deliver? (D252) — asked by the key's page
                                  (`/upload/<key>`, D255) as it opens, before any file is chosen.
                                  A remote route (`deps.REMOTE_ROUTES`); reads the key's own row,
@@ -1020,14 +1066,21 @@ GET    /imports                  ?limit=(1..200)   history with counts, `status`
                                  operator's own stop from a real failure
 GET    /imports/{id}/report      the modal payload: {status, error, found, imported,
                                  duplicates_skipped, quarantined, orphans_resolved,
-                                 by_country[], warnings[], items[], duration_ms}
+                                 by_country[], warnings[], items[], items_left_out,
+                                 duration_ms}. **`items` stops at 1,000 rows (D264)**: an
+                                 import that fits is answered whole and in order; a larger
+                                 one with the rows that need a person first, and
+                                 `items_left_out` says how many rows it does not carry. The
+                                 counts and `by_country` are of the whole import, counted by
+                                 the database. `report.csv` below still has every row
 GET    /imports/{id}/report.csv  ?errors_only=  one row per artefact as a spreadsheet, phone
                                  masked, formula-injection guarded. `errors_only=true`
                                  narrows it to the rows that need a person
 GET    /imports/{id}/scan        the health scan so far: {total, checked, pending, admitted,
                                  rejected, sellable,
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
-                                 proxies[{host,port,health,accounts,countries,code,detail}],
+                                 proxies[{host,port,health,accounts,countries,code,detail,
+                                 credentials}],
                                  duplicates, twofa_wall, done, verification_skipped}
                                  `rejected` is the rows set aside as `dead` or `banned` and
                                  `admitted` every other row, so the two add up to `total` —
@@ -1054,6 +1107,11 @@ GET    /imports/{id}/scan        the health scan so far: {total, checked, pendin
                                  `countries` is what tells two exits apart when the provider
                                  hides the country inside the credential (I7 forbids showing
                                  the credential itself)
+                                 **`proxies` is one row for each endpoint and health (D264)**,
+                                 200 at most, grouped by the database: `credentials` is how
+                                 many exits the row stands for. A provider that varies only
+                                 the credential gave every account a row of its own, 40,000
+                                 for one import, each fetched by itself on every poll
                                  `verification_skipped` is the honest answer when the import
                                  ran with `verify_after=false`: there is nothing to wait for,
                                  so the screen says so instead of spinning
@@ -1112,7 +1170,11 @@ GET    /imports/folders          the deliveries' own neighbours, newest first (�
                                  A list to pick from instead of a path to type; a folder
                                  already imported is marked, not hidden (B1). **Nothing in it
                                  comes from the browser** — the same argument as open-folder
-GET    /imports/active           unfinished runs, newest first (≤5), each with its live
+GET    /imports/active           unfinished runs, newest first (≤30, five until **D264**: a
+                                 dozen folders are queued together now), each with
+                                 `processed` and `total` — the pairs counted and the pairs
+                                 in the folder, from the task's own progress, null where
+                                 there is none — and with its live
                                  worker task when one exists — `task_id: null` for a run a
                                  crashed process abandoned — plus every queued or starting
                                  `import_path` task that has no run row yet, as
@@ -1605,9 +1667,34 @@ request.
 GET    /proxies                  + health, usage count, `saved`. **Exits in service only** —
                                  a row no account we still hold dials through is retired, kept
                                  and not listed (D41 leaves an exit behind every refused
-                                 number) — except a saved one, which waits for an account
-POST   /proxies/check            dial every exit in service now, synchronously, and return
-                                 the same shape as GET /proxies. No body, no task
+                                 number) — except a saved one, which waits for an account.
+                                 **The answer has a size, and the filters are the database's
+                                 (D264):** `?health=`(ok · failing = dead or degraded ·
+                                 untested) `&saved=` `&kind=`(socks5 · http)
+                                 `&provider=`(kookeey · nodemaven) `&usage=`(in_use · idle)
+                                 `&q=`(≤200, in `kind://host:port`, the last code and its
+                                 detail; `%` and `_` are searched as typed) `&limit=`(1..1000,
+                                 500 when absent). A list that fits comes by host and port;
+                                 one that does not, with the dead first, then the degraded,
+                                 then the untested. `GET /proxies/counts` says how many
+                                 match, so the page can say what it left out. The accounts
+                                 of the rows are counted together: with 40,000 exits this
+                                 was one count an exit, 40,004 statements and 62 seconds
+GET    /proxies/counts           the same filters → {total, ok, degraded, dead, unknown,
+                                 saved, matching}. The first six are of every exit in
+                                 service whatever is asked for; `matching` is how many the
+                                 filters leave. Nothing is built to be counted (**D264**).
+                                 The tabs of the exits panel and the badge on Connects read
+                                 this; the bell counts the same way, in its own statement
+POST   /proxies/check            dial every exit in service now and return the same shape as
+                                 GET /proxies — **while there are 100 or fewer**. No body.
+                                 With more (**D264**), nothing is dialled inside the request:
+                                 the check is queued in parts of 500 exits, the failing
+                                 first, and the answer is **202** {queued, exits,
+                                 already_queued} — the parts queued, the exits in service,
+                                 and `already_queued: true` with `queued: 0` when a check
+                                 asked for earlier is still running. What it finds arrives
+                                 as `GET /proxies` is asked again
 POST   /proxies/test             {kind?, host, port, username?, password?} → {ok, code,
                                  detail, ms}: dial Telegram through an exit typed on
                                  *Connects → Proxy*, before it is saved. Writes nothing; a
@@ -1628,6 +1715,8 @@ GET    /proxy-provider           → the proxy account card: {provider, connecte
                                  · `env` · null), locked, security_name_hint (prefix…suffix),
                                  developer_id, gateway, connected_at, connected_by, env_too,
                                  exits{total, ok, degraded, dead, unknown}, unreachable_accounts}.
+                                 Counted by the database since **D264** (the card built every
+                                 exit five times: 17 seconds with 40,000 of them).
                                  kookeey's security identity — **neither half, ever**
 POST   /proxy-provider/test      {security_name, security_pass, developer_id?} → {ok, code,
                                  detail, ms}: dial Telegram through the gateway with an identity

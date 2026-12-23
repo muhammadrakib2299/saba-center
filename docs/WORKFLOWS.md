@@ -58,7 +58,7 @@ source tree is never modified** (**[Q8]**).
 
 ```
 POST /api/v1/imports {source_path}  → 202, import row created
-        ▼   worker: import_path   (ONE PAIR AT A TIME — each committed on its own)
+        ▼   worker: import_path   (EACH PAIR COMMITTED ON ITS OWN — four in hand at a time, D264)
  1. scan     list *.session and *.json, pair by stem
  2. classify complete pair            → candidate
              session without sidecar  → quarantine(orphan_session)      [F2]
@@ -82,7 +82,8 @@ POST /api/v1/imports {source_path}  → 202, import row created
              → release the quarantine entry, note it in the report       [B2]
  8. enqueue  verify_account (the verify lane's width, `verify_concurrency`, default 4 —
              D74) · check_proxies naming ONLY the exits
-             these accounts use — and nothing at all when they use none, since an
+             these accounts use, in parts of 500 (D264) — and nothing at all when
+             they use none, since an
              empty scope is not "check them all" · optionally one conversation_scan
              per account that verification then proves sellable       (Workflow I)
  9. admit    Telegram's answer decides: alive/2FA stay, dead/banned leave inventory
@@ -90,6 +91,38 @@ POST /api/v1/imports {source_path}  → 202, import row created
         ▼   events: import.progress per pair
    IMPORT REPORT MODAL, then verification lands in the background
 ```
+
+**Before it, the pre-scan is asked for and then asked about (D264).** `POST /imports/prescans
+{source_path}` answers at once with an id; `GET /imports/prescans/{id}` says how far it is
+(*Listing the folder*, *Read 386 of 1,300 pairs*, *Trying the exits*) and, once it is done, the
+answer; `DELETE` gives it up, as *Stop* and *Start over* do. Nothing is copied. The pairs are read
+eight at a time; at most 48 of the folder's distinct exits are dialled, a sample spread across the
+folder, and the review says so (*of the 48 exits tried, out of 60*); the answer has at most 1,000
+rows, those that need attention first, beside the counts of the whole folder. Fifty pre-scans
+may be unfinished at once, as many folders as one request queues; one more is refused (409). It
+was one request that answered when the whole folder had been read, with a row for each pair and
+a dial for each exit: at 40,000 pairs it did not answer.
+
+**Several folders are one request and one queue (D264).** The folder box takes a folder a line,
+fifty at most, and past fifty the page says so before any folder is read. *Pre-scan N folders*
+reads them one after another into one table: a row for each
+folder with its pairs, new, already held, needing attention and exits failing; a folder that
+could not be read says why in its row and is left out of the import. *Import N folders* is
+`POST /imports/batch`: an import for each folder, taken in the order given by the import lane,
+one at a time. The queue is drawn under the panel (*Next*, *Waiting · 3 ahead*, *Importing 49 of
+120*) with *Watch*, *Cancel* for one and *Cancel the N waiting*, and folders can be added while
+it runs. A folder already waiting or being copied is not queued twice. The request looks at
+every folder before it writes anything, so nothing else waits while a disk is read. Twelve
+imports at the same moment were decided against: the database takes one writer, and the folders
+of one delivery share their exits.
+
+**A backup that falls due meanwhile waits for the folder being copied (D264).** Everything else
+goes on; the next folder and a selling run asked for in that wait start after the backup. While a
+run is already going nothing is held, and the backup is made when the run and the folder then
+being copied have ended.
+
+**The report of a large import answers with the rows that fit (D264):** 1,000 rows, those that
+need a person first, the counts of everything, and *Every row (.csv)* for the rest.
 
 **A password placeholder is never dialled** (`bugs.md`, 2026-11-18). A registrator writes a
 provider's placeholder where the password goes — `KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD` — and
@@ -1786,7 +1819,7 @@ ever wanted, reintroduce it then.
 
 The import worker scans once, commits each account pair atomically, and publishes throttled progress. The file-copy phase is kept separate from Telegram verification: the copy task can finish while the health scan continues to verify sessions and proxy exits. This makes the final report accurate without holding the import transaction open during network work.
 
-ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
+ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes. Inside one import, four pairs are in hand at a time since **D264** (`import_pairs_at_once`, `docs/env.md`): their files are written side by side, one number is never in hand twice, and each pair writes its rows alone and commits alone. That is one delivery made faster, not two deliveries overlapping.
 
 `start.bat` validates the project virtual environment before using it (the one launcher
 since 2026-11-09; `desktop.bat` hands to it, and `tunnel.bat` was removed in **D219**). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter. One that a first start, cut short, left without its pip is made again before anything is installed into it (2026-12-22).

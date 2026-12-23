@@ -1191,3 +1191,71 @@ assumed, and what to do differently next time.
   each time, and nothing held it: a deleted account, a stock larger than one question, a note that was
   already there, a person's other actions, a permission; then the column of an index (its name alone
   was asked for), two of Telegram's answers, and that the guard fails a test and does not only refuse.
+
+## 58. Forty thousand rows: count them, do not build them, and give every answer a size (2026-12-23)
+
+- **A statement's time is not a request's time.** The bell spent 134 ms in the database and 4 seconds
+  in Python, building an object for each of 40,000 exits to count them. Time the request, and in the
+  test count the objects built (a `load` listener), not only the statements.
+- **Count the questions, then look at how each is answered.** The list of exits asked 40,004 questions:
+  3 seconds in the database, 62 in all. And a count of questions does not show a bad plan. Inside a
+  question that is asked again for each account, `ORDER BY … LIMIT 1` walks whichever index is
+  already in that order: every sale, for every account. Say it as *none later* and read the plan in
+  the test (`EXPLAIN QUERY PLAN`).
+- **A limit of the engine is a day on the calendar.** SQLite takes 32,766 names in a statement. A list
+  with one name for each account is answered until the stock passes that, and stops on the day the
+  stock is largest. Such a list is a subquery, or is asked in parts.
+- **Measure at the size that hurts, with made-up data.** Every test passed on thirty rows. A scratch
+  database the size of the owner's, and a script that asks what each page asks by itself, found
+  thirteen things in an afternoon, the costliest first.
+- **What a page asks on a timer is asked for ever.** The costly ones were not clicks: the footer every
+  30 seconds, the bell every minute, the exits every 30 seconds. Read the timers of a page before its
+  buttons.
+- **A fix is a guess until it is timed.** The new poll of the health scan took 68 seconds, more than
+  what it replaced, for want of one index. It was found because it was timed before anything was
+  built on it.
+- **Every list has a size, and says what it left out.** What fits, the rows that need a person
+  first, the counts of everything, how many were left out. Once a list is cut, its filters must be
+  the database's: a filter over the rows that arrived says *none* about the rows that did not.
+- **A request that takes long is two that do not.** Asked for, then asked about. The page can show
+  how far it is, and can stop it.
+- **Put the threads where the waiting is.** A pair's time was the disk confirming three files, so
+  four pairs wait there side by side and their rows are still written one at a time. Twelve imports at
+  once would have queued at the one writer and gained nothing.
+- **What needs the machine to itself waits for the long thing.** A drain that stops every lane for
+  as long as an import runs is paid by everything else. It waits, and holds only what would make it
+  wait longer.
+- **A linter's "unsafe fix" is unsafe.** `dict(result)` on a SQLAlchemy `Result` reads it as a
+  mapping, because it has `.keys()`, and fails. `dict(result.all())`.
+- **A test written after the code is proved by breaking the code.** The exits test passed at once.
+  The old code was put back for a minute, the test failed, and only then did it count.
+- **A test of *never together* must first bring them together.** The test that two files for one
+  number are never in hand at once passed with the guard taken out: its two files were never next
+  to each other in the folder. Put the two side by side, slow the first, take the guard out and see
+  the test fail. Then it holds something.
+- **A request's first write takes the writer until the request ends.** The request that queues
+  twelve folders queued the first and then looked at the second, with a `.zip` to unpack. Look at
+  everything first, write last, and say so in a test that asks for the writer from outside.
+- **Holding one thing back hands its place to the neighbour.** The backup held the next folder, and
+  a selling run took the gap; the backup then waited for the run, and the next folder went in under
+  it. When something waits, list what else can begin in that wait and would make it wait longer.
+- **A list that is cut cannot be put in order by the table that shows it.** The filters were moved
+  to the database and the table went on sorting 500 rows of 40,000 by itself. Whatever the browser
+  used to do over every row is a question for the database once the rows are not all there: the
+  filter, the order, the count on a tab, the words for an empty group.
+- **One number in two languages needs a test between them.** The page's fifty folders and the
+  server's fifty were two constants. A test reads the page's file and holds them to each other.
+- **`copy_context()` copies the context of the thread that calls it.** Called inside the function a
+  pool runs, it copies the worker's own, which is empty. Copy where the work is handed out.
+- **The gates that read every file only run with every file.** The test that the screens and the
+  server agree failed in three places and was not in any run made while the work was written. Run
+  the whole suite before saying a change is done, however long it takes.
+- **Opening a file to write it empties it first.** A write that failed on a bad argument left a
+  test file of this work at nothing, and git had never seen the file. Write beside the old file and
+  move the new one over it; and what is not in git yet has no second copy.
+- **The machine's own housekeeping is part of the bench.** This PC empties its temp folder once a
+  day, by a script of the owner's. A run that lasts an hour, and the files it reads, do not live
+  there; and what a long run measured is written down while it runs, not at its end.
+- **A review after the work reads what the tests took for granted.** Every test passed, and a
+  reader that had not written the change found the writer held across a disk, the backup that lost
+  its turn and the table that sorted a part. It reports; the mending is still test first.

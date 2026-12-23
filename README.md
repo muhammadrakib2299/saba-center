@@ -121,6 +121,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Remote Delivery to `center.sabamobela.com` & Hub Forwarding** — mint client-bound `imports.run` API keys on **API keys** (`/api-keys`, **D234**), upload `.session` + `.json` archives over HTTPS directly to `center.sabamobela.com`, and forward them sealed to `app/hub/` (`hub_handoff` / `hub_sync`). Local PC reverse tunnels (`tunnel.bat`) were removed in **D219**.
 - [x] **The stubs a Mac leaves behind are not accounts** — `._<name>.json` strips to the same phone as the real pair and holds 4 KB of binary. One of them used to return a 500 from the preview and take 456 good pairs with it; they are dropped from the scan (never from the disk) and counted in one line
 - [x] **Verification runs `verify_concurrency` at a time** (default 4) — measured, not guessed: 459 pairs copied, encrypted and inserted in **17.5 s**, so the four-to-five hours a thousand accounts took were never the files but the thousand proofs of sign-in queued afterwards, run one at a time. `scripts/bench_import.py` is the benchmark
+- [x] **Several folders at once, as a queue** (**D264**) — a folder a line in the box (fifty at most), one table of pre-scans read one after another, one request (`POST /imports/batch`), and a queue under the panel with *Watch*, *Cancel* and *Cancel the N waiting*. One folder is copied at a time, four pairs of it in hand; a backup that falls due waits for the folder being copied and goes before the next one
+- [x] **A stock of tens of thousands** (**D264**) — after 40,000 accounts were imported the app stopped answering: figures were counted by building every account and exit. Counts are asked of the database, a page reads its own page, a pre-scan is asked for and then asked about (how far it is, *Stop*), and a review, a report or the list of exits answers with the rows that fit and says what it left out. Measured at 40,000 accounts and 40,000 exits on a scratch database: the stock's counts from an error to 0.6 s, a page of Inventory from 1.9 s to 0.13 s, the list of exits from 62 s to 0.24 s, the proxy account card from 17 s to 0.26 s, the bell from 2 to 9 s to 0.28 s
 
 **Inventory & Selling**
 - [x] Working table with **column-header multi-select & date-range filtering** (`InventoryColumnTools.tsx`, disjunctive `GET /api/v1/accounts/facets`), Smart Presets & Saved Views (`InventoryViewsMenu`), country (flag · name · dial code), state, health, worth, notes, pinned actions, and a **single unified footer** bar (suppressing the global `StatusStrip` on `/inventory`)
@@ -270,14 +272,14 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 |-------|--------|-----|
 | Language | **Python 3.12 / 3.14** | Telethon is the mature Telegram MTProto client; the registrator is already Python. `ci.yml` lints, audits and tests on 3.12 & 3.14. |
 | API | **FastAPI** | Typed request/response, loopback on desktop / reverse-proxied on `center.sabamobela.com`, SSE streams (`/events`, `/prices/realtime/stream`, `/ai/ask/stream`). |
-| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 93 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
+| ORM / schema | **SQLAlchemy 2.1** + **Alembic 1.20** | Typed models; migrations run at startup (`app/server` SQLite, 94 revisions; `app/hub` PostgreSQL 18 w/ RLS, `h001`–`h014`). |
 | Database | **SQLite (WAL)** + **PostgreSQL 18 (Hub RLS)** | File-local SQLite per installation (**48** tables); PostgreSQL 18 for `app/hub/` fleet/intake/leases/offer marks (**16** tables). |
 | Telegram | **Telethon 1.46.0** + **cryptg** | MTProto sign-in, chat reads, sends; fast crypto. Pinned, not vendored (`docs/TECHNOLOGY.md` §1). |
 | Proxies | **python-socks** | Each account dials through its own SOCKS exit. |
 | Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). While that server does not answer, `start.bat` may have the PC check the sign-in itself (**D261**). |
-| Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 49 `@handler` task kinds, 30 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
-| Tests | **pytest** — **295** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
+| Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 51 `@handler` task kinds, 32 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
+| Tests | **pytest** — **311** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
 
 **Frontend**
 
@@ -507,8 +509,8 @@ python scripts/check.py            # full local gate (secret scan, ruff, pytest,
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest` (**295** `test_*.py` files), then
-`npm test` (**484** tests across 63 files), `npm run typecheck`, `npm run gate`, and `npm run build`
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**311** `test_*.py` files), then
+`npm test` (**527** tests across 67 files), `npm run typecheck`, `npm run gate`, and `npm run build`
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
 configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
@@ -605,7 +607,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # full suite (~295 test files)
+.venv/Scripts/python.exe -m pytest                    # full suite (~311 test files)
 .venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
 python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
@@ -631,11 +633,11 @@ a historical kookeey security pass.
 .
 ├── app/
 │   ├── server/               # FastAPI + worker: api · services · domain · infra (docs/ARCHITECTURE.md §11)
-│   │   ├── api/routes/       # 22 route modules under /api/v1 (incl. ai, hub, mcp, accounts, window)
+│   │   ├── api/routes/       # 23 route modules under /api/v1 (incl. ai, hub, mcp, accounts, window)
 │   │   ├── domain/           # PURE: phones, sidecars, price parsers, buyer messages, states, proxy kinds
 │   │   ├── infra/            # db (48 SQLite models), vault, secrets, Telethon/mini-app/hub clients, logging
 │   │   ├── services/         # 93 modules (incl. 5 under services/ai/): imports, inventory, selling, hub, AI, …
-│   │   └── migrations/       # alembic — 93 revisions (head: d1a6f3c8b047), run at startup
+│   │   └── migrations/       # alembic — 94 revisions (head: e7b2c4a9d615), run at startup
 │   ├── hub/                  # PostgreSQL 18 multi-tenant hub (16 RLS tables, migrations h001–h014, worker & staff)
 │   ├── mcp/                  # `python -m app.mcp`: local stdio read-only MCP bridge (docs/MCP.md)
 │   └── web/                  # React 19 + TypeScript 7 + Vite 8 + Tailwind 4 (builds to dist/, gitignored)
@@ -643,7 +645,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 295 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 311 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault

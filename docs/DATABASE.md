@@ -886,9 +886,9 @@ GROUP BY b.key;
 Compare with the predecessor, where the same answer needed a regex over `Price ( x.xx )` for
 20 of 62 sales (**F4**) — and could not compare promised against paid at all.
 
-## 5. Migrations and transactions (Server: 93 revisions, 48 tables · Hub: 14 revisions, 16 tables)
+## 5. Migrations and transactions (Server: 94 revisions, 48 tables · Hub: 14 revisions, 16 tables)
 
-- **Server SQLite (`app/server/`):** **48 tables** in `app/server/infra/models.py`, **93 Alembic revisions** (`schema.ensure_schema()` upgrades to head on startup). **Current head (2026-12-23): `d1a6f3c8b047` (`d1a6f3c8b047_which_buyer_has_a_number.py`)**, an index and nothing else. Recent additions after `b9d5f2a40e63` (revision 79):
+- **Server SQLite (`app/server/`):** **48 tables** in `app/server/infra/models.py`, **94 Alembic revisions** (`schema.ensure_schema()` upgrades to head on startup). **Current head (2026-12-23): `e7b2c4a9d615` (`e7b2c4a9d615_a_large_inventory_is_read_by_an_index.py`)**, four indexes and nothing else, as the one before it was one index. Recent additions after `b9d5f2a40e63` (revision 79):
   - `a7c3e9d15b48`: `kept_sign_ins` (*Keep me signed in* / Welcome back PIN sessions, **D208**)
   - `b2d8e4f6a1c3`: `ai_messages` & `ai_usage` (AI Assistant threads & cost tracking, **D221**)
   - `c4e1f7a2b9d3`: `hub_leases` & `hub_outbox` (*Work from the hub* desktop state, **D229**)
@@ -899,6 +899,7 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   - `b6d1e8f3a9c2`: the website's own account id on a person (**D254**)
   - `c9e4a7b2d5f1`: BOT - STAR is sent the login code (**D256**)
   - `d1a6f3c8b047`: `ix_buyer_messages_event_phone`, the messages that name a number, by that number (**D263**)
+  - `e7b2c4a9d615`: `ix_tasks_kind_state_next_run` (a claim's first due tasks of one kind, in its order), `ix_tasks_account_kind` (an account's newest proof of sign-in, for the health scan), `ix_accounts_imported_at` and `ix_accounts_availability_imported` (a page of Inventory, newest first, for all and for one availability). For a stock of tens of thousands (**D264**): additions only, no row changes
 - **Hub PostgreSQL 18 (`app/hub/`):** **16 RLS-protected tables** (`app/hub/models.py`) across **14 Alembic revisions (`h001`–`h014`)**, applied by `app.hub.provision` with grants enforced from `app/hub/grants.py`: `tenants`, `proof_ids`, `installations`, `event_receipts`, `device_cursors`, `event_chain_head`, `events`, `revocations`, `intake_batches`, `intake_files`, `accounts`, `leases`, `alerts`, `hub_flags`, `chain_anchors`, and `offer_marks` (`h014`, 2026-11-29).
 - Historical server baseline (`b9d5f2a40e63`, revision 79, 2026-11-12): after `e1f6a9c3b7d2` (*the buyers' books name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92` (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34` (`tasks.started_at`, `tasks.finished_at`), `f7b3d0a28c45` (`ix_accounts_updated_at`, and the partial `ix_buyer_messages_to_apply`), `a8c4e1f39d52` (`idempotency_keys`), `b9d5f2a40e63` (`approvals`).
   `tests/test_the_models_and_the_migrations_agree.py` runs Alembic's comparison so models and migrations stay aligned.

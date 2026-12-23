@@ -245,6 +245,12 @@ class Settings(BaseSettings):
     review I8) — it used to be copied by both, and the loser's clean-up removed the winner's
     files."""
 
+    import_pairs_at_once: int = 4
+    """How many pairs of one delivery are in hand at once (**D264**). Most of a pair's time
+    is the disk confirming three files, which several threads wait for side by side; each
+    pair is still its own lock, its own transaction and its own commit, and they write their
+    rows one at a time. ``1`` takes them one after another, as before."""
+
     lane_sync_width: int = 1
     """Price passes, buyer books and the record top-ups. These speak through the operator's
     own accounts, and two of them on one account is two clients on one session file."""

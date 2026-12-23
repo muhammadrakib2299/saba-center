@@ -32,7 +32,7 @@ from sqlalchemy import select
 
 from ..domain.errors import ConflictError
 from ..domain.states import AccountEventKind, Availability, TaskState
-from ..infra.db import session_scope, utcnow
+from ..infra.db import in_parts, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Task
 from ..infra.telegram import ScrubReport, account_frozen
@@ -67,13 +67,19 @@ def open_clears_for(session, accounts) -> dict[str, str]:
     if not phones:
         return {}
     by_id = {account_id: phone for phone, account_id in phones.items()}
-    rows = session.execute(
-        select(Task.account_id, Task.state).where(
-            Task.kind == "scrub_account",
-            Task.account_id.in_(list(by_id)),
-            Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+    # In parts: every account of a large inventory is more names than the database takes in
+    # one statement (`db.IN_LIST`, D264).
+    rows = [
+        row
+        for part in in_parts(by_id)
+        for row in session.execute(
+            select(Task.account_id, Task.state).where(
+                Task.kind == "scrub_account",
+                Task.account_id.in_(part),
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
         )
-    ).all()
+    ]
     return {
         by_id[account_id]: ("running" if state is TaskState.LEASED else "queued")
         for account_id, state in rows

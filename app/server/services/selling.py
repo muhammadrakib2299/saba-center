@@ -29,7 +29,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import exists, func, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -48,7 +48,7 @@ from ..domain.states import (
     Transport,
     Verdict,
 )
-from ..infra.db import session_scope, utcnow
+from ..infra.db import in_parts, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
     Account,
@@ -322,15 +322,26 @@ def buyers_that_saw(session: Session, phones: list[str]) -> dict[str, set[int]]:
     naming the buyer that already had the number as its best.
     """
     out: dict[str, set[int]] = {}
-    if not phones:
-        return out
-    for phone, buyer_id in session.execute(
-        select(Offer.account_phone, Offer.buyer_id).where(
-            Offer.account_phone.in_(list(phones)), *spent_on_the_buyer()
-        )
-    ).all():
-        out.setdefault(phone, set()).add(buyer_id)
+    # In parts: one list of every number in a large inventory is more names than the database
+    # takes in a statement (`db.IN_LIST`, D264).
+    for part in in_parts(phones):
+        for phone, buyer_id in session.execute(
+            select(Offer.account_phone, Offer.buyer_id).where(
+                Offer.account_phone.in_(part), *spent_on_the_buyer()
+            )
+        ).all():
+            out.setdefault(phone, set()).add(buyer_id)
     return out
+
+
+def seen_by_a_buyer(phone):
+    """:func:`buyers_that_saw` as a condition on a column of numbers: *some buyer saw this one*.
+
+    For a count over a whole inventory, where the numbers cannot be listed in the statement
+    (**D264**): ``WHERE seen_by_a_buyer(Account.phone)`` asks the offers table by its own index
+    for each row instead. The same rule, from the same place (:func:`spent_on_the_buyer`).
+    """
+    return exists().where(Offer.account_phone == phone, *spent_on_the_buyer())
 
 
 @dataclass(frozen=True, slots=True)

@@ -153,17 +153,29 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
 
 
 def _proxy_health(session: Session) -> dict[int, str]:
-    """One query, not one per row: the exit is part of every account's health."""
-    return {row.id: row.health for row in session.scalars(select(Proxy))}
+    """One query, not one per row: the exit is part of every account's health.
+
+    Two columns, not the rows: the export asks about every exit there is, and building 40,000
+    of them to read one word from each was most of its time (D264).
+    """
+    return dict(session.execute(select(Proxy.id, Proxy.health)).all())
 
 
-def _proxy_info(session: Session) -> dict[int, tuple[str, str, str]]:
-    """One query, not one per row: (health, host, provider) for every proxy."""
+def _proxy_info(session: Session, accounts: list) -> dict[int, tuple[str, str, str]]:
+    """(health, host, provider) for the exits of these accounts — one query, not one per row.
+
+    **Of these accounts**, not of the inventory: with an exit for each account this built
+    every one of them on every request to name the fifty on the page — 40,000 after the
+    owner's import of 2026-12-23, by each open tab every few seconds (D264).
+    """
+    from ...infra.db import in_parts
     from ...services import proxies
 
+    wanted = sorted({account.proxy_id for account in accounts if account.proxy_id})
     return {
         row.id: (row.health, row.host, proxies.provider_of(row.host))
-        for row in session.scalars(select(Proxy))
+        for part in in_parts(wanted)
+        for row in session.scalars(select(Proxy).where(Proxy.id.in_(part)))
     }
 
 
@@ -345,7 +357,7 @@ def list_accounts(
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
-    proxy_info = _proxy_info(session)
+    proxy_info = _proxy_info(session, rows)
     # One source of truth for "ready to sell": the readiness service, evaluated once for
     # the whole page (one price index, one capacity pass — never one query per row).
     ready_map = readiness.evaluate(session, rows)

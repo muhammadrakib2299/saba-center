@@ -79,6 +79,22 @@ looks exactly like a lane that is merely busy, and they need opposite reactions.
 **An import and a run no longer wait for each other.** If one of them is not moving, it is not
 the other one's fault — before **D74** it very often was. Read the lane, not the queue depth.
 
+**The app stopped answering after a very large import** (2026-12-23, **D264**). More than 40,000
+account files were imported and Inventory did not answer. The cause was in the code and not in
+the data: figures were counted by building every account and every exit, and one statement
+named every account (SQLite takes 32,766). Nothing has to be done to the data. Start the app
+again once, when no import is running: the database takes four indexes then, and on a PC a copy
+of it is kept before any update (`schema.keep_a_copy`), which needs the room for one more copy on
+the disk. After that: hand several folders over together, a line each,
+and let the queue take them one after another (*Imports*); a pre-scan says how far it is and can
+be stopped. What stays long is the health scan, which dials each account through its exit: for
+tens of thousands of accounts that is hours of network, and the footer's counts and **Settings →
+Lanes** say that it is moving. While a large import or its health scan runs, Inventory can read
+*Totals do not reconcile; bulk actions paused until both refresh*: the list and the counts were
+asked at two moments and the stock moved between them. Nothing is wrong with the data, and it
+clears at the next answer that agrees (`bugs.md`, 2026-12-23, open). What was measured, and what
+is still open at that size, is in `docs/DECISIONS.md` D264 and `todo.md` §50.
+
 **The run heard no login code.** Read the transcript: it now names which of three things the
 account's own service chat held. *A code older than the window* means it **was** delivered and
 only the operator knows whether the buyer's request was recent enough to use it. *Traffic but
@@ -241,6 +257,15 @@ itself is named under the list, since it can be another disk (§5).
 
 Hourly (`backup_interval_seconds`, default 3600), automatic, encrypted. The newest 72 **sets**
 are kept (`backup_keep`), each of them whole, and there is no weekly tier.
+
+**A backup waits for the folder being copied** (**D264**). A set that falls due during an import
+is made when that folder ends, before the next folder of the queue begins; every other job goes
+on meanwhile, except that a selling run asked for in that wait starts after the set is made.
+Until 2026-12-23 it held every other job for as long as the import ran, which with 40,000 pairs
+was the better part of an hour. It still waits for a selling run that is going, as before, and
+while one is going the folders of the queue go on: the set is then made when the run has ended
+and the folder being copied at that moment has ended too. How long a set takes with a vault of
+40,000 accounts has not been measured (`todo.md` §50).
 
 **A set is three files with one stamp** (**D100**, review W1):
 

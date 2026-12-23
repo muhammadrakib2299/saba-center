@@ -8,11 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Select, and_, exists, func, not_, or_, select
-from sqlalchemy.orm import Session, object_session
+from sqlalchemy import Select, and_, case, exists, func, not_, or_, select, true
+from sqlalchemy.orm import Session, aliased, object_session
 
 from ..config import MAX_PAGE_SIZE
 from ..domain.buyer_messages import BuyerEvent
@@ -149,23 +149,70 @@ def _stale_before():
     return utcnow() - timedelta(days=int(app_settings.value("verification_stale_days")))
 
 
-def _proxy_ids_for_providers(session: Session, providers: Sequence[str]) -> tuple[list[int], bool]:
-    """Return ``(matching_proxy_ids, include_no_proxy)`` for a provider filter."""
+#: Whose an exit is when its host is one the app does not know by name.
+_OTHER = "other"
+
+
+def _whose_hosts(session: Session) -> dict[str, str]:
+    """Every exit host there is, and whose it is: one question, and each host named once.
+
+    One delivery of forty thousand numbers leaves forty thousand exits on a handful of
+    gateways. Naming the provider of each exit by itself was forty thousand look-ups for the
+    filter panel on every visit, and it gave the filter a list of forty thousand exit ids to
+    name in one question, which SQLite refuses past 32,766 (D264). The rule itself stays
+    where it is, in ``proxies.provider_of``.
+    """
     from . import proxies as proxy_service
 
+    return {
+        host: (proxy_service.provider_of(host) or _OTHER).lower()
+        for host in session.scalars(select(Proxy.host).distinct())
+    }
+
+
+def _on_a_provider(session: Session, providers: Sequence[str]) -> list:
+    """The clauses of a provider filter: any one of them keeps an account."""
     wanted = {p.lower() for p in providers}
-    include_none = "none" in wanted
-    ids: list[int] = []
-    for pid, host in session.execute(select(Proxy.id, Proxy.host)):
-        prov = (proxy_service.provider_of(host) or "other").lower()
-        if prov in wanted or ("other" in wanted and prov not in ("nodemaven", "kookeey")):
-            ids.append(pid)
-    return ids, include_none
+    inside: list[str] = []
+    outside: list[str] = []
+    for host, provider in _whose_hosts(session).items():
+        kept = provider in wanted or (_OTHER in wanted and provider not in ("nodemaven", "kookeey"))
+        (inside if kept else outside).append(host)
+
+    clauses: list = []
+    if "none" in wanted:
+        clauses.append(Account.proxy_id.is_(None))
+    if inside:
+        # Said by the shorter list. Hosts a provider is known by are a handful; exits that
+        # are an address each are all "other", so one side is always short.
+        if not outside:
+            on_host = true()
+        elif len(inside) <= len(outside):
+            on_host = Proxy.host.in_(inside)
+        else:
+            on_host = Proxy.host.not_in(outside)
+        clauses.append(exists(select(Proxy.id).where(Proxy.id == Account.proxy_id, on_host)))
+    return clauses
 
 
-def _sale_phones_for_filter(session: Session, flt: AccountFilter) -> set[str] | None:
-    """Resolve sale-axis filters (``sold_to``, ``sold_by``, ``sale_status``, ``sold_from/to``)
-    against each account's newest sale so re-sold accounts match what the Sold tab displays."""
+def _newest_sale_is(session: Session, flt: AccountFilter):
+    """The Sold filters (``sold_to``, ``sold_by``, ``sale_status``, ``sold_from/to``) as one
+    clause about an account: *its newest sale is one of these*. ``None`` when none is set.
+
+    The newest sale, so a number sold a second time matches what the Sold tab shows for it.
+
+    **A clause, not a list of numbers** (D264). This read every sale there is into the
+    program, kept the newest of each number, and named every number that matched in the
+    question about accounts. Past 32,766 matches that is more names than the database takes
+    in one question, so the Sold tab of a large inventory answered with an error; and the
+    panel of filters asks a dozen times for one visit, so one visit read every sale a dozen
+    times. The database now answers for each account it is already looking at, by the index
+    on the sale's number.
+
+    Who a buyer or a seller *is* stays decided here, by the same words as before: there are
+    a few of each, and what a seller is called (:func:`sellers.display_name`) is not something
+    to say twice. Only the sales are left to the database.
+    """
     if not (
         flt.sold_to
         or flt.sold_by
@@ -176,61 +223,94 @@ def _sale_phones_for_filter(session: Session, flt: AccountFilter) -> set[str] | 
         return None
     from . import sellers
 
-    rows = session.execute(
-        select(
-            Sale.account_phone,
-            Sale.sold_at,
-            Sale.verified_at,
-            Sale.rejected_at,
-            Sale.blocked_at,
-            Buyer.key,
-            Offer.signed_out,
-            SellerAccount.label,
-            SellerAccount.username,
-            SellerAccount.phone,
-        )
-        .join(Buyer, Buyer.id == Sale.buyer_id)
-        .outerjoin(Offer, Offer.id == Sale.offer_id)
-        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
-        .order_by(Sale.sold_at.desc())
-    ).all()
-    latest: dict[str, Any] = {}
-    for row in rows:
-        if row.account_phone not in latest:
-            latest[row.account_phone] = row
+    sale, later = aliased(Sale), aliased(Sale)
+    asked = [sale.account_phone == Account.phone]
 
     want_buyers = {b.lower() for b in flt.sold_to}
+    if want_buyers:
+        theirs = [
+            row.id
+            for row in session.execute(select(Buyer.id, Buyer.key))
+            if (row.key or "").lower() in want_buyers
+        ]
+        asked.append(sale.buyer_id.in_(theirs))
+
     want_sellers = {s.lower() for s in flt.sold_by}
+    if want_sellers:
+
+        def wanted(label: str | None, username: str | None, phone: str | None) -> bool:
+            name = (sellers.display_name(label, username, phone) or "").lower()
+            return name in want_sellers or (phone or "").lower() in want_sellers
+
+        desks = [
+            row.id
+            for row in session.execute(
+                select(
+                    SellerAccount.id,
+                    SellerAccount.label,
+                    SellerAccount.username,
+                    SellerAccount.phone,
+                )
+            )
+            if wanted(row.label, row.username, row.phone)
+        ]
+        sold_by = [
+            exists(
+                select(Offer.id).where(
+                    Offer.id == sale.offer_id, Offer.seller_account_id.in_(desks)
+                )
+            )
+        ]
+        if wanted(None, None, None):
+            # A sale nobody is named on: no offer behind it, or an offer with no account of
+            # the operator's on it. Asked for only by an empty name, and answered as before.
+            sold_by.append(
+                ~exists(
+                    select(Offer.id)
+                    .join(SellerAccount, SellerAccount.id == Offer.seller_account_id)
+                    .where(Offer.id == sale.offer_id)
+                )
+            )
+        asked.append(or_(*sold_by))
+
     want_status = {s.lower() for s in flt.sale_status}
-    matched: set[str] = set()
-    for phone, row in latest.items():
-        if want_buyers and (row.key or "").lower() not in want_buyers:
-            continue
-        if want_sellers:
-            seller_name = (sellers.display_name(row.label, row.username, row.phone) or "").lower()
-            if seller_name not in want_sellers and (row.phone or "").lower() not in want_sellers:
-                continue
-        if want_status:
-            if row.rejected_at is not None:
-                status = "refused"
-            elif row.blocked_at is not None:
-                status = "blocked"
-            elif row.verified_at is not None:
-                status = "verified"
-            else:
-                status = "waiting"
-            unsigned = row.signed_out is False
-            if status not in want_status and not ("unsigned_out" in want_status and unsigned):
-                continue
-        sold_at = row.sold_at
-        if sold_at is not None and sold_at.tzinfo is None:
-            sold_at = sold_at.replace(tzinfo=UTC)
-        if flt.sold_from is not None and (sold_at is None or sold_at < flt.sold_from):
-            continue
-        if flt.sold_to_date is not None and (sold_at is None or sold_at > flt.sold_to_date):
-            continue
-        matched.add(phone)
-    return matched
+    if want_status:
+        status = case(
+            (sale.rejected_at.is_not(None), "refused"),
+            (sale.blocked_at.is_not(None), "blocked"),
+            (sale.verified_at.is_not(None), "verified"),
+            else_="waiting",
+        )
+        said = [status.in_(sorted(want_status))]
+        if "unsigned_out" in want_status:
+            said.append(
+                exists(
+                    select(Offer.id).where(Offer.id == sale.offer_id, Offer.signed_out.is_(False))
+                )
+            )
+        asked.append(or_(*said))
+
+    if flt.sold_from is not None:
+        asked.append(sale.sold_at >= flt.sold_from)
+    if flt.sold_to_date is not None:
+        asked.append(sale.sold_at <= flt.sold_to_date)
+
+    # The newest: no sale of the same number after it. Said as *none later*, never as
+    # "ORDER BY … LIMIT 1": given an order to produce, the database walks whichever index
+    # is already in that order — every sale, for every account (lessons §58). Two sales of
+    # one number at the same instant are told apart by which was written last.
+    asked.append(
+        ~exists(
+            select(later.id).where(
+                later.account_phone == sale.account_phone,
+                or_(
+                    later.sold_at > sale.sold_at,
+                    and_(later.sold_at == sale.sold_at, later.id > sale.id),
+                ),
+            )
+        )
+    )
+    return exists(select(sale.id).where(*asked))
 
 
 def _apply(stmt: Select, flt: AccountFilter, *, session: Session | None = None) -> Select:
@@ -389,12 +469,7 @@ def _apply(stmt: Select, flt: AccountFilter, *, session: Session | None = None) 
             stmt = stmt.where(or_(*clauses))
 
     if flt.proxy_provider and session is not None:
-        pids, include_none = _proxy_ids_for_providers(session, flt.proxy_provider)
-        clauses = []
-        if include_none:
-            clauses.append(Account.proxy_id.is_(None))
-        if pids:
-            clauses.append(Account.proxy_id.in_(pids))
+        clauses = _on_a_provider(session, flt.proxy_provider)
         stmt = stmt.where(or_(*clauses)) if clauses else stmt.where(Account.id == -1)
 
     if flt.reg_outcome:
@@ -423,12 +498,9 @@ def _apply(stmt: Select, flt: AccountFilter, *, session: Session | None = None) 
         stmt = stmt.where(Account.register_time <= flt.registered_to)
 
     if session is not None:
-        sale_phones = _sale_phones_for_filter(session, flt)
-        if sale_phones is not None:
-            if not sale_phones:
-                stmt = stmt.where(Account.id == -1)
-            else:
-                stmt = stmt.where(Account.phone.in_(list(sale_phones)))
+        newest_sale = _newest_sale_is(session, flt)
+        if newest_sale is not None:
+            stmt = stmt.where(newest_sale)
 
     if flt.stale is True:
         stmt = stmt.where(
@@ -471,25 +543,43 @@ def list_accounts(
     if flt.ready is not None or flt.blocker:
         from . import readiness as readiness_service
 
-        matched = list(
-            session.scalars(
-                _apply(select(Account), flt, session=session).order_by(order, Account.id.desc())
-            )
-        )
-        verdicts = readiness_service.evaluate(session, matched)
+        # *Ready* is not a column: it is what the checks say, so the page cannot be cut in
+        # the database. What can be kept out of memory is the accounts themselves — this
+        # built every matching one to show fifty (D264). The verdicts are read by kind
+        # (`readiness.verdicts_of`), the ids that pass are kept in order, and only the page
+        # is built.
         wanted_blockers = {b.lower() for b in flt.blocker}
-        kept: list[Account] = []
-        for row in matched:
-            is_ready, blocker = verdicts[row.id]
+        # Only a sellable account is ready or has a blocker; the rest answer *not sellable*,
+        # so they are left in the database unless the filter asks for them.
+        sellable_only = flt.ready is True or (
+            bool(wanted_blockers) and "not_sellable" not in wanted_blockers
+        )
+
+        def matching(stmt):
+            stmt = _apply(stmt, flt, session=session)
+            if sellable_only:
+                stmt = stmt.where(Account.availability == Availability.SELLABLE)
+            return stmt
+
+        kept: list[int] = []
+        for account_id, is_ready, blocker in readiness_service.verdicts_of(
+            session, matching, order_by=(order, Account.id.desc())
+        ):
             if flt.ready is not None and is_ready is not flt.ready:
                 continue
             if wanted_blockers:
                 row_tag = "ready" if is_ready else (blocker or "not_sellable")
                 if row_tag not in wanted_blockers:
                     continue
-            kept.append(row)
+            kept.append(account_id)
         start = (page - 1) * page_size
-        return kept[start : start + page_size], len(kept)
+        wanted = kept[start : start + page_size]
+        by_id = (
+            {row.id: row for row in session.scalars(select(Account).where(Account.id.in_(wanted)))}
+            if wanted
+            else {}
+        )
+        return [by_id[account_id] for account_id in wanted if account_id in by_id], len(kept)
 
     total = session.scalar(_apply(select(func.count(Account.id)), flt, session=session)) or 0
     stmt = (
@@ -508,7 +598,6 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
     Germany in Country keeps Spain, France, etc. visible with their accurate real counts for
     true multi-selection across the entire server-paged dataset.
     """
-    from . import proxies as proxy_service
     from . import sellers
 
     # Total matching current full filter (including readiness/blocker when present).
@@ -658,19 +747,27 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
         if twofa_counts[k] > 0
     ]
 
-    # 6. Proxy health & provider (one lookup table over Proxy)
-    proxy_map = {
-        pid: (health or "unknown", (proxy_service.provider_of(host) or "other").lower())
-        for pid, health, host in session.execute(select(Proxy.id, Proxy.health, Proxy.host))
-    }
-    ph_flt = replace(flt, proxy_health=())
-    ph_counts: dict[str, int] = {}
-    for pid, count in session.execute(
-        _apply(select(Account.proxy_id, func.count(Account.id)), ph_flt, session=session).group_by(
-            Account.proxy_id
+    # 6. Proxy health & provider, counted by the database: one row for each health, and one
+    #    for each host (`_whose_hosts`), where every exit used to be fetched to be looked up.
+    #    The exit is joined under a name of its own, so the health filter's own question
+    #    about `Proxy` still reads the account beside it.
+    held = aliased(Proxy)
+    no_exit = Account.proxy_id.is_(None)
+    exit_gone = held.id.is_(None)  # the account names an exit that is no longer there
+
+    def by_exit(axis: AccountFilter, fact):
+        stmt = (
+            select(no_exit, exit_gone, fact, func.count(Account.id))
+            .select_from(Account)
+            .outerjoin(held, held.id == Account.proxy_id)
         )
-    ):
-        key = "none" if pid is None else proxy_map.get(pid, ("unknown", "other"))[0]
+        return session.execute(
+            _apply(stmt, axis, session=session).group_by(no_exit, exit_gone, fact)
+        )
+
+    ph_counts: dict[str, int] = {}
+    for none, gone, health, count in by_exit(replace(flt, proxy_health=()), held.health):
+        key = "none" if none else ("unknown" if gone else health or "unknown")
         ph_counts[key] = ph_counts.get(key, 0) + int(count)
     ph_labels = {
         "ok": "Exit up",
@@ -685,14 +782,10 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
         if ph_counts.get(k, 0) > 0
     ]
 
-    pp_flt = replace(flt, proxy_provider=())
+    whose = _whose_hosts(session)
     pp_counts: dict[str, int] = {}
-    for pid, count in session.execute(
-        _apply(select(Account.proxy_id, func.count(Account.id)), pp_flt, session=session).group_by(
-            Account.proxy_id
-        )
-    ):
-        key = "none" if pid is None else proxy_map.get(pid, ("unknown", "other"))[1]
+    for none, gone, host, count in by_exit(replace(flt, proxy_provider=()), held.host):
+        key = "none" if none else (_OTHER if gone else whose.get(host, _OTHER))
         pp_counts[key] = pp_counts.get(key, 0) + int(count)
     pp_labels = {
         "nodemaven": "NodeMaven",
@@ -784,23 +877,23 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
 
     # 9b. Readiness & blockers (disjunctive on ready + blocker, over sellable rows matching other axes)
     blk_flt = replace(flt, ready=None, blocker=())
-    sellable_for_blockers = list(
-        session.scalars(
-            _apply(select(Account), blk_flt, session=session).where(
-                Account.availability == Availability.SELLABLE
-            )
-        )
-    )
-    blocker_opts: list[dict[str, Any]] = []
-    if sellable_for_blockers:
-        from . import readiness as readiness_service
+    from . import readiness as readiness_service
 
-        verdicts = readiness_service.evaluate(session, sellable_for_blockers)
-        blk_counts: dict[str, int] = {}
-        for row in sellable_for_blockers:
-            is_ready, blk_key = verdicts[row.id]
-            tag = "ready" if is_ready else (blk_key or "not_sellable")
-            blk_counts[tag] = blk_counts.get(tag, 0) + 1
+    # Counted by kind, never by building every sellable account (`readiness.tally`, D264):
+    # this panel is asked for again every few seconds by each open Inventory tab.
+    blk_counts: dict[str, int] = {}
+    for _availability, count, verdict in readiness_service.tally(
+        session,
+        lambda stmt: _apply(stmt, blk_flt, session=session).where(
+            Account.availability == Availability.SELLABLE
+        ),
+    ):
+        if verdict is None:  # pragma: no cover - only sellable accounts are in scope
+            continue
+        tag = "ready" if verdict.ready else (verdict.blocker or "not_sellable")
+        blk_counts[tag] = blk_counts.get(tag, 0) + count
+    blocker_opts: list[dict[str, Any]] = []
+    if blk_counts:
         blk_labels = {
             "ready": "Ready to sell now",
             "twofa_held": "2FA removing (held)",
@@ -824,81 +917,79 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
 
     # 10. Sold facets (buyers, sellers, verification status) over accounts matching non-sale filters
     sale_base_flt = replace(flt, sold_to=(), sold_by=(), sale_status=())
-    sold_phones = set(
-        session.scalars(
-            _apply(select(Account.phone), sale_base_flt, session=session).where(
-                Account.availability == Availability.SOLD
-            )
-        )
+    # The sold numbers that match are a question inside the question about their sales, not
+    # a list in it: past 32,766 sold numbers the list was more names than the database takes,
+    # and the panel is asked for on every visit (D264).
+    sold_phones = _apply(select(Account.phone), sale_base_flt, session=session).where(
+        Account.availability == Availability.SOLD
     )
     sold_to_opts: list[dict[str, Any]] = []
     sold_by_opts: list[dict[str, Any]] = []
     sale_status_opts: list[dict[str, Any]] = []
-    if sold_phones:
-        sale_rows = session.execute(
-            select(
-                Sale.account_phone,
-                Sale.verified_at,
-                Sale.rejected_at,
-                Sale.blocked_at,
-                Buyer.key,
-                Buyer.display_name,
-                Offer.signed_out,
-                SellerAccount.label,
-                SellerAccount.username,
-                SellerAccount.phone,
-            )
-            .join(Buyer, Buyer.id == Sale.buyer_id)
-            .outerjoin(Offer, Offer.id == Sale.offer_id)
-            .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
-            .where(Sale.account_phone.in_(list(sold_phones)))
-            .order_by(Sale.sold_at.desc())
-        ).all()
-        seen_sold: set[str] = set()
-        buyer_counts: dict[str, tuple[str, int]] = {}
-        seller_counts: dict[str, int] = {}
-        status_counts: dict[str, int] = {}
-        for row in sale_rows:
-            if row.account_phone in seen_sold:
-                continue
-            seen_sold.add(row.account_phone)
-            b_name, b_cnt = buyer_counts.get(row.key, (row.display_name, 0))
-            buyer_counts[row.key] = (b_name, b_cnt + 1)
-            s_name = sellers.display_name(row.label, row.username, row.phone)
-            if s_name:
-                seller_counts[s_name] = seller_counts.get(s_name, 0) + 1
-            if row.rejected_at is not None:
-                st_key = "refused"
-            elif row.blocked_at is not None:
-                st_key = "blocked"
-            elif row.verified_at is not None:
-                st_key = "verified"
-            else:
-                st_key = "waiting"
-            status_counts[st_key] = status_counts.get(st_key, 0) + 1
-            if row.signed_out is False:
-                status_counts["unsigned_out"] = status_counts.get("unsigned_out", 0) + 1
+    sale_rows = session.execute(
+        select(
+            Sale.account_phone,
+            Sale.verified_at,
+            Sale.rejected_at,
+            Sale.blocked_at,
+            Buyer.key,
+            Buyer.display_name,
+            Offer.signed_out,
+            SellerAccount.label,
+            SellerAccount.username,
+            SellerAccount.phone,
+        )
+        .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
+        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
+        .where(Sale.account_phone.in_(sold_phones))
+        .order_by(Sale.sold_at.desc())
+    ).all()
+    seen_sold: set[str] = set()
+    buyer_counts: dict[str, tuple[str, int]] = {}
+    seller_counts: dict[str, int] = {}
+    status_counts: dict[str, int] = {}
+    for row in sale_rows:
+        if row.account_phone in seen_sold:
+            continue
+        seen_sold.add(row.account_phone)
+        b_name, b_cnt = buyer_counts.get(row.key, (row.display_name, 0))
+        buyer_counts[row.key] = (b_name, b_cnt + 1)
+        s_name = sellers.display_name(row.label, row.username, row.phone)
+        if s_name:
+            seller_counts[s_name] = seller_counts.get(s_name, 0) + 1
+        if row.rejected_at is not None:
+            st_key = "refused"
+        elif row.blocked_at is not None:
+            st_key = "blocked"
+        elif row.verified_at is not None:
+            st_key = "verified"
+        else:
+            st_key = "waiting"
+        status_counts[st_key] = status_counts.get(st_key, 0) + 1
+        if row.signed_out is False:
+            status_counts["unsigned_out"] = status_counts.get("unsigned_out", 0) + 1
 
-        sold_to_opts = [
-            {"value": k, "label": name, "count": cnt}
-            for k, (name, cnt) in sorted(buyer_counts.items(), key=lambda pair: -pair[1][1])
-        ]
-        sold_by_opts = [
-            {"value": name, "label": name, "count": cnt}
-            for name, cnt in sorted(seller_counts.items(), key=lambda pair: -pair[1])
-        ]
-        st_labels = {
-            "verified": "Verified (paid)",
-            "waiting": "Waiting verification",
-            "refused": "Refused / disputed",
-            "blocked": "Blocked by buyer",
-            "unsigned_out": "Not signed out yet",
-        }
-        sale_status_opts = [
-            {"value": k, "label": st_labels[k], "count": status_counts[k]}
-            for k in ("verified", "waiting", "refused", "blocked", "unsigned_out")
-            if status_counts.get(k, 0) > 0
-        ]
+    sold_to_opts = [
+        {"value": k, "label": name, "count": cnt}
+        for k, (name, cnt) in sorted(buyer_counts.items(), key=lambda pair: -pair[1][1])
+    ]
+    sold_by_opts = [
+        {"value": name, "label": name, "count": cnt}
+        for name, cnt in sorted(seller_counts.items(), key=lambda pair: -pair[1])
+    ]
+    st_labels = {
+        "verified": "Verified (paid)",
+        "waiting": "Waiting verification",
+        "refused": "Refused / disputed",
+        "blocked": "Blocked by buyer",
+        "unsigned_out": "Not signed out yet",
+    }
+    sale_status_opts = [
+        {"value": k, "label": st_labels[k], "count": status_counts[k]}
+        for k in ("verified", "waiting", "refused", "blocked", "unsigned_out")
+        if status_counts.get(k, 0) > 0
+    ]
 
     return {
         "total": int(total),

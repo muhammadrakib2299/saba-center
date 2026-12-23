@@ -4,13 +4,18 @@
  * Three moments, in order, and the page is laid out as those three:
  *
  * 1. **Pre-scan.** The folder is read before anything is copied: numbers already held, half
- *    pairs, sidecars too thin to dial, and every distinct exit dialled with a real SOCKS5
- *    handshake. The answer to "what will this do?" costs a second and no disk (**B1**, **B20**).
- * 2. **Import.** One pair at a time, each on its own transaction; duplicates are a normal
- *    outcome, never an error. Nothing in the source folder is modified.
+ *    pairs, sidecars too thin to dial, and the exits dialled with a real SOCKS5 handshake
+ *    (a sample of them past forty-eight). The answer to "what will this do?" costs no disk
+ *    (**B1**, **B20**), and it says how far it is while a large folder is read (**D264**).
+ * 2. **Import.** Each pair on its own transaction, several in hand at once; duplicates are a
+ *    normal outcome, never an error. Nothing in the source folder is modified.
  * 3. **Health scan.** Every new account is dialled to prove it still signs in, and its exit is
  *    checked. This is the half that decides what can actually be sold — copying files is not
  *    taking delivery, and custody is not admission (**D41**).
+ *
+ * Several folders are taken as a queue (**D264**): the folder box takes one path a line, each
+ * folder is its own import, and `ImportQueue` under the wizard draws them in the order they
+ * will be taken.
  *
  * This file composes. The stage machine lives in `useImportRun`, the words in `vocabulary`,
  * and each moment in its own component — the previous single file had grown to four screens
@@ -37,9 +42,11 @@ import { DeliveriesHistory } from "./DeliveriesHistory";
 import { waitingCount } from "./deliveryWords";
 import { HeldAsidePanel } from "./HeldAside";
 import { ImportHistory } from "./ImportHistory";
+import { ImportQueue } from "./ImportQueue";
 import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
 import { IncomingDeliveriesCard } from "./IncomingDeliveriesCard";
+import { scanPollMs } from "./runFollow";
 import { useImportRun } from "./useImportRun";
 import { problemDetail } from "./vocabulary";
 
@@ -69,7 +76,7 @@ export function ImportsPage() {
     queryKey: ["import-scan", modalId],
     queryFn: () => api.importScan(modalId as number),
     enabled: modalId !== null,
-    refetchInterval: (query) => (query.state.data?.done ? false : 1500),
+    refetchInterval: (query) => (query.state.data?.done ? false : scanPollMs(query.state.data?.total ?? 0)),
   });
   const modalRescan = useMutation({
     mutationFn: () => api.importRescan(modalId as number),
@@ -143,6 +150,9 @@ export function ImportsPage() {
               />
             </div>
           </Panel>
+
+          {/* Every import in flight, in the order it will be taken (D264). */}
+          <ImportQueue run={run} />
 
           {/* Where the bell's "files that could not become accounts" sends you. */}
           <HeldAsidePanel query={run.quarantine} />

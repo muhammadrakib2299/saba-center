@@ -11,25 +11,43 @@
  *
  * | stage       | the fact underneath it                                            |
  * |-------------|-------------------------------------------------------------------|
- * | `source`    | no preview, no run                                                |
- * | `prescan`   | `POST /imports/preview` in flight                                 |
- * | `review`    | a preview for the path currently in the box                       |
+ * | `source`    | no pre-scan asked for, no run                                     |
+ * | `prescan`   | a pre-scan asked for (`POST /imports/prescans`) is still reading  |
+ * | `review`    | every pre-scan asked for has its answer                           |
  * | `importing` | an `import_path` task that is not `done`/`failed`/`dead`          |
  * | `health`    | the task finished; `GET /imports/{id}/scan` says `done: false`    |
  * | `done`      | the scan says `done: true`                                        |
+ *
+ * **Several folders at once** (D264). The folder box takes one path a line. One folder is the
+ * wizard as it always was; several are pre-scanned one after another into a table, and
+ * imported as a queue: one import each, in the order typed, drawn from `/imports/active`
+ * (`manyFolders.ts`). The panel follows one run at a time and can be taken back while others
+ * are still in flight, which is how more folders are added to a queue that is running.
  *
  * Nothing here polls for the sake of movement: every interval stops the moment the fact it
  * is watching settles.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import { api, type ImportPreview, type ImportReport } from "../../api/client";
+import { ApiError, api, type ImportReport, type Prescan } from "../../api/client";
 import { useToast } from "../../components/toast";
 import { useOnAServer } from "../account/session";
 import { classifyUploadEntries, entriesFromFileList, type UploadEntry } from "./dropFiles";
-import { runToFollow, scanSettles } from "./runFollow";
+import {
+  askPrescanAgain,
+  batchSaid,
+  foldersTyped,
+  prescansKept,
+  prescansLost,
+  prescansToGiveUp,
+  queueRows,
+  tooManyFoldersSaid,
+  type BatchRow,
+  type QueueRow,
+} from "./manyFolders";
+import { runToFollow, scanPollMs, scanSettles, workPollMs } from "./runFollow";
 import { uploadImportDeliveryInPieces } from "./uploadPieces";
 import { stopSaid, stopTitle } from "./scanWords";
 import { problemDetail } from "./vocabulary";
@@ -43,6 +61,48 @@ export type Stage = "source" | "prescan" | "review" | "importing" | "health" | "
  *  some pairs are therefore never observed — so this is a trail of what was seen, and the
  *  panel that renders it says so rather than calling itself a log. */
 export type Seen = { seq: number; phone: string; outcome: string };
+
+/** One pre-scan the page asked for: the folder as typed, and the id the server answered with.
+ *  `id` is null for a folder the server refused outright (a path that cannot be opened), with
+ *  its reason in words. */
+type Asked = { input: string; id: string | null; error: string | null };
+
+/** One folder's pre-scan as the page draws it: what was asked, and how far the reading is. */
+export type ScanRow = BatchRow & { id: string | null; preview: Prescan["preview"] };
+
+/** How often a pre-scan still reading is asked about. */
+const PRESCAN_POLL_MS = 800;
+
+/**
+ * The pre-scans on screen, kept for this tab (D264).
+ *
+ * A pre-scan of 40,000 pairs takes minutes, and its answer lived in this hook's state: a look
+ * at Inventory while it read, or a reload, threw it away and the folder was read again. The
+ * server keeps the reading and its answer for half an hour; what is kept here is only how to
+ * ask for them again — the folders as typed and the ids, nothing they hold.
+ */
+const KEPT = "tgsell.prescans";
+type Kept = { text: string; asked: Asked[] };
+
+function kept(): Kept | null {
+  try {
+    const found = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as Kept | null;
+    return found && typeof found.text === "string" && Array.isArray(found.asked) && found.asked.length > 0
+      ? found
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function keep(found: Kept | null): void {
+  try {
+    if (found) sessionStorage.setItem(KEPT, JSON.stringify(found));
+    else sessionStorage.removeItem(KEPT);
+  } catch {
+    // A browser that keeps nothing still pre-scans; it only cannot find the answer again.
+  }
+}
 
 /** Queries every screen showing accounts or counts must be told about after an import. */
 const TOUCHED = [
@@ -62,7 +122,10 @@ export function useImportRun() {
   const toast = useToast();
   const onAServer = useOnAServer();
 
-  const [path, setPath] = useState("");
+  /** What this tab was last showing of a pre-scan, read once. */
+  const [resumed] = useState(kept);
+  /** The folder box: one path, or several, one a line. */
+  const [path, setPath] = useState(resumed?.text ?? "");
   const [note, setNote] = useState("");
   const [uploadProgress, setUploadProgress] = useState<{
     sentBytes: number;
@@ -70,13 +133,22 @@ export function useImportRun() {
     doneFiles: number;
     totalFiles: number;
   } | null>(null);
-  const [preview, setPreview] = useState<ImportPreview | null>(null);
-  /** The exact text in the folder box when the preview was taken.
+  /** The pre-scans asked for: one a folder that was in the box when *Pre-scan* was pressed. */
+  const [asked, setAsked] = useState<Asked[]>(resumed?.asked ?? []);
+  /** The exact text in the folder box when the pre-scan was asked for.
    *
    *  Compared against *this*, not against the server's resolved path: resolving turns
    *  `D:\x\\` into `D:\x`, which is not a change the operator made, and flipping the preview
    *  to "stale" over a trailing slash reads as a glitch. */
-  const [previewedInput, setPreviewedInput] = useState("");
+  const [previewedInput, setPreviewedInput] = useState(resumed?.text.trim() ?? "");
+  /** Whether the pre-scans on screen were found again rather than asked for on this page. One
+   *  the server no longer knows (it restarted) is then dropped without a word: nobody asked. */
+  const found = useRef(resumed !== null);
+  /** The operator has taken the panel back while imports are in flight (`runFollow.ts`). A
+   *  tab that comes back to a pre-scan stays on it, for the same reason. */
+  const [letGo, setLetGo] = useState(resumed !== null);
+  /** Folders of the last batch that could not be queued, with the reason, until dismissed. */
+  const [refused, setRefused] = useState<{ path: string; error: string }[]>([]);
   const [taskId, setTaskId] = useState<number | null>(null);
   const [importId, setImportId] = useState<number | null>(null);
   /** What the report modal is showing. Not the same thing as the run on the wizard: the
@@ -94,8 +166,9 @@ export function useImportRun() {
    *  or import, or until it is dismissed; the History row it names stays highlighted. */
   const [finished, setFinished] = useState<number | null>(null);
 
-  const reset = useCallback(() => {
-    setPreview(null);
+  /** Back to the folder step, with nothing on the panel. */
+  const clear = useCallback(() => {
+    setAsked([]);
     setPreviewedInput("");
     setProblem(null);
     setTaskId(null);
@@ -113,11 +186,11 @@ export function useImportRun() {
    *  screen, until *Import another folder* was clicked. */
   const finish = useCallback(
     (id: number) => {
-      reset();
+      clear();
       setPath("");
       setFinished(id);
     },
-    [reset],
+    [clear],
   );
 
   /* ------------------------------------------------------------- the queries */
@@ -141,7 +214,10 @@ export function useImportRun() {
   const health = useQuery({
     queryKey: ["health"],
     queryFn: api.health,
-    refetchInterval: (query) => ((query.state.data?.pending_tasks ?? 0) > 0 ? 3000 : 15_000),
+    refetchInterval: (query) => {
+      const pending = query.state.data?.pending_tasks ?? 0;
+      return pending > 0 ? workPollMs(pending) : 15_000;
+    },
   });
 
   const task = useQuery({
@@ -159,7 +235,7 @@ export function useImportRun() {
     queryKey: ["import-scan", importId],
     queryFn: () => api.importScan(importId as number),
     enabled: importId !== null && taskId === null,
-    refetchInterval: (query) => (query.state.data?.done ? false : 1500),
+    refetchInterval: (query) => (query.state.data?.done ? false : scanPollMs(query.state.data?.total ?? 0)),
   });
 
   /**
@@ -177,7 +253,8 @@ export function useImportRun() {
    * lists unfinished *runs*, and the run finished) but the numbers are still moving. It costs
    * no extra request — `/health` is polled either way — and it self-terminates.
    */
-  const working = (health.data?.pending_tasks ?? 0) > 0;
+  const pendingTasks = health.data?.pending_tasks ?? 0;
+  const working = pendingTasks > 0;
 
   const imports = useQuery({
     queryKey: ["imports"],
@@ -185,63 +262,221 @@ export function useImportRun() {
     // While any row is still running, or anything is still re-counting one, keep the history
     // fresh so a run that moved behind the operator's back appears without a manual refresh.
     refetchInterval: (query) =>
-      working || query.state.data?.some((row) => row.status === "running") ? 3000 : false,
+      working || query.state.data?.some((row) => row.status === "running") ? workPollMs(pendingTasks) : false,
   });
 
   const quarantine = useQuery({
     queryKey: ["quarantine"],
     queryFn: () => api.quarantine(false),
-    refetchInterval: working ? 3000 : false,
+    refetchInterval: working ? workPollMs(pendingTasks) : false,
   });
 
   /* ----------------------------------------------------------- the mutations */
 
+  /**
+   * Ask for a pre-scan of every folder in the box (D264).
+   *
+   * Each is started and answered at once; the reading goes on in the server, one folder at a
+   * time, and the queries below say how far each is. It was one request that answered when
+   * the whole folder had been read: twenty minutes of a spinner for 40,000 pairs, with nothing
+   * to say how far it was and nothing to do but wait. Asked one after another, so the server
+   * reads them in the order typed. A folder that cannot be opened is refused at once, in its
+   * place, and does not stop the others.
+   */
   const prescan = useMutation({
-    mutationFn: (input: string) => api.importPreview(input),
-    onSuccess: (result, input) => {
+    mutationFn: async (text: string) => {
+      const started: (Asked & { raw?: unknown })[] = [];
+      for (const input of foldersTyped(text)) {
+        try {
+          const now = await api.startPrescan(input);
+          queryClient.setQueryData(["prescan", now.id], now);
+          started.push({ input, id: now.id, error: null });
+        } catch (error) {
+          started.push({ input, id: null, error: problemDetail(error), raw: error });
+        }
+      }
+      return started;
+    },
+    onMutate: () => {
       setProblem(null);
       setFinished(null);
-      setPreview(result);
-      setPreviewedInput(input.trim());
+      setRefused([]);
     },
-    onError: (error) => {
-      setPreview(null);
-      setProblem(error);
+    onSuccess: (started, text) => {
+      found.current = false;
+      // One folder that could not be opened is the folder step's own error, as it was.
+      if (started.length === 1 && started[0].id === null) {
+        setAsked([]);
+        setProblem(started[0].raw);
+        return;
+      }
+      setAsked(started.map(({ input, id, error }) => ({ input, id, error })));
+      setPreviewedInput(text.trim());
+      // The answer is what the operator asked to see: an import running elsewhere does not
+      // take the panel from it.
+      setLetGo(true);
     },
+    onError: (error) => setProblem(error),
   });
+
+  /** How far each pre-scan asked for is. A finished one is not asked about again: its answer
+   *  does not change, and it is the whole of the folder's rows. */
+  const scans = useQueries({
+    queries: asked
+      .filter((one) => one.id !== null)
+      .map((one) => ({
+        queryKey: ["prescan", one.id],
+        queryFn: () => api.prescan(one.id as string),
+        refetchInterval: (query: { state: { data?: Prescan; error: unknown } }) =>
+          query.state.error || query.state.data?.stage === "done" || query.state.data?.stage === "failed"
+            ? false
+            : PRESCAN_POLL_MS,
+        staleTime: Infinity,
+        gcTime: 30 * 60_000,
+        // Asked again a few times before the row gives up (`askPrescanAgain`): the server is
+        // still reading the folder whether or not one request about it got through.
+        retry: (failures: number, error: unknown) =>
+          askPrescanAgain(failures, error instanceof ApiError ? error.problem.status : undefined),
+        retryDelay: (attempt: number) => Math.min(8000, 1000 * 2 ** attempt),
+      })),
+  });
+
+  const scanRows: ScanRow[] = (() => {
+    let at = 0;
+    return asked.map((one): ScanRow => {
+      if (one.id === null) {
+        return { input: one.input, id: null, stage: "failed", preview: null, error: one.error };
+      }
+      const query = scans[at++];
+      if (query?.error) {
+        return { input: one.input, id: one.id, stage: "failed", preview: null, error: problemDetail(query.error) };
+      }
+      const now = query?.data;
+      return {
+        input: one.input,
+        id: one.id,
+        stage: now?.stage ?? "waiting",
+        done: now?.done ?? 0,
+        total: now?.total ?? 0,
+        preview: now?.preview ?? null,
+        error: now?.error ?? null,
+      };
+    });
+  })();
+  /** Several folders were pre-scanned together: the review is a table of them. */
+  const many = asked.length > 1;
+  const reading =
+    prescan.isPending || scanRows.some((row) => row.stage !== "done" && row.stage !== "failed");
+  /** The one folder's answer, where one folder was asked about. */
+  const preview = !many && scanRows[0]?.stage === "done" ? scanRows[0].preview : null;
+
+  /** The server is told to read no further: every pre-scan asked for here that has not
+   *  finished is given up (`prescansToGiveUp`). Whatever takes the panel from them does this
+   *  first, or the server reads their folders to the end for nobody. */
+  const giveUpReading = useCallback(() => {
+    const stageOf = (id: string) => queryClient.getQueryData<Prescan>(["prescan", id])?.stage;
+    for (const id of prescansToGiveUp(asked, stageOf)) {
+      void api.giveUpPrescan(id).catch(() => undefined);
+    }
+  }, [asked, queryClient]);
+
+  /** Stop reading: every pre-scan on screen that has not finished is given up, and the panel
+   *  goes back to the folder step. Nothing was written, so there is nothing to undo. */
+  const stopPrescan = useCallback(() => {
+    giveUpReading();
+    setAsked([]);
+    setPreviewedInput("");
+  }, [giveUpReading]);
+
+  /** *Start over*, *Back*, *Import another folder*: the operator takes the panel back. Imports
+   *  still in flight go on, in the queue; the panel follows none of them until asked to. */
+  const reset = useCallback(() => {
+    stopPrescan();
+    clear();
+    setLetGo(true);
+  }, [stopPrescan, clear]);
 
   const start = useMutation({
     // No operator note: the folder path is what identifies a delivery in the history, and a
     // free-text box beside it was one more thing to fill in for a line nobody wrote. The
     // endpoint still accepts `note`, and a row that carries one still renders it.
-    mutationFn: () => api.startImport(path, note),
+    mutationFn: () => api.startImport(foldersTyped(path)[0] ?? path, note),
     // Frozen at the moment of the click. Reading `preview !== null` later would let an edit
     // to the folder box halfway through a run rewrite what the rail says already happened.
     onMutate: () => setPrescanned(preview !== null && path.trim() === previewedInput),
     onSuccess: (started) => {
       setProblem(null);
       setFinished(null);
+      setRefused([]);
       setModalReport(null);
       setImportId(null);
       setSeen([]);
       seenAt.current = -1;
+      setLetGo(false);
       setTaskId(started.id);
       queryClient.invalidateQueries({ queryKey: ["active-imports"] });
     },
     onError: (error) => setProblem(error),
+  });
+
+  /**
+   * Queue an import of each of several folders (D264): one request, one import each, taken by
+   * the import lane in the order given. The panel goes back to the folder step — the queue
+   * under it is where they are watched, and more can be added while it runs. A folder that
+   * could not be queued comes back into the box with its reason over it, to be put right.
+   */
+  const startMany = useMutation({
+    mutationFn: (folders: string[]) => api.startImports(folders, note.trim() || undefined),
+    onSuccess: (result) => {
+      const notQueued = result.items.filter((item) => item.error !== null);
+      clear();
+      setLetGo(true);
+      setFinished(null);
+      setRefused(notQueued.map((item) => ({ path: item.source_path, error: item.error ?? "" })));
+      setPath(notQueued.map((item) => item.source_path).join("\n"));
+      const said = batchSaid(result);
+      if (result.queued > 0 || notQueued.length === 0) toast.success(said.title, said.body);
+      else toast.error(said.title, said.body);
+      ["active-imports", "imports"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+    },
+    onError: (error) => setProblem(error),
+  });
+
+  /** *Cancel* on a queue row: a folder still waiting is never started; the one being copied
+   *  stops at the next pair and what it copied stays, as *Stop importing* does. */
+  const cancelQueued = useMutation({
+    mutationFn: async (ids: number[]) => {
+      for (const id of ids) await api.cancelTask(id);
+      return ids.length;
+    },
+    onSuccess: (count) => {
+      toast.success(
+        count === 1 ? "Cancelled" : `${count} folders cancelled`,
+        "A folder still waiting is not started. One being copied stops after the pair it is on; what was copied stays.",
+      );
+      ["imports", "active-imports", "task"].forEach((key) => queryClient.invalidateQueries({ queryKey: [key] }));
+    },
+    onError: (error) => {
+      toast.error("Could not cancel that", problemDetail(error));
+      queryClient.invalidateQueries({ queryKey: ["active-imports"] });
+    },
   });
   /** Follow an import queued somewhere else — an accepted delivery — as if *Import* had been
    *  clicked here. Accepting already queued it; filling the folder box instead left the wizard
    *  at its first step inviting a second click, which imported the same folder twice. */
   const track = useCallback(
     (id: number, sourcePath: string) => {
-      reset();
+      // *Watch* takes the panel from any pre-scan on it, and those still being read are given
+      // up with it, as *Start over* gives them up.
+      giveUpReading();
+      clear();
       setFinished(null);
+      setLetGo(false);
       setPath(sourcePath);
       setTaskId(id);
       queryClient.invalidateQueries({ queryKey: ["active-imports"] });
     },
-    [reset, queryClient],
+    [giveUpReading, clear, queryClient],
   );
 
   // The preview is deliberately *not* cleared when the run starts. It is the evidence that a
@@ -386,12 +621,40 @@ export function useImportRun() {
    *  the run this panel has just handed back: the list is a poll old when a run ends, and
    *  following it again was half of a loop that ended the page (`runFollow.ts`). */
   useEffect(() => {
-    const live = runToFollow(activeImports.data, { taskId, importId, finished });
+    const live = runToFollow(activeImports.data, { taskId, importId, finished, letGo });
     if (live) {
       setTaskId(live.task_id);
       setImportId(live.import_id);
     }
-  }, [activeImports.data, taskId, importId, finished]);
+  }, [activeImports.data, taskId, importId, finished, letGo]);
+
+  /** What this tab would find again: the folders as typed and the ids, while a pre-scan is on
+   *  the panel and no import was started from it (`prescansKept`). */
+  useEffect(() => {
+    keep(prescansKept({ asked, text: previewedInput, taskId, importId }));
+  }, [asked, previewedInput, taskId, importId]);
+
+  /** One folder whose pre-scan failed is the folder step's own error, as it always was: the
+   *  panel goes back to the box with the reason under it. (Of several, the one that failed
+   *  says so in its row.) Those found again that the server no longer knows, every one of
+   *  them, are just dropped (`prescansLost`). */
+  const lost = prescansLost(
+    found.current,
+    scans.map((query) => Boolean(query.error)),
+  );
+  const onlyFailed =
+    !many && scanRows[0]?.stage === "failed" ? (scanRows[0].error ?? "The pre-scan failed.") : null;
+  useEffect(() => {
+    if (lost) {
+      setAsked([]);
+      setPreviewedInput("");
+      return;
+    }
+    if (onlyFailed === null) return;
+    setAsked([]);
+    setPreviewedInput("");
+    setProblem(new Error(onlyFailed));
+  }, [lost, onlyFailed]);
 
   /** Remember each pair the worker reported finishing, in the order it reported them. */
   useEffect(() => {
@@ -473,15 +736,19 @@ export function useImportRun() {
   const taskState = task.data?.state ?? null;
   const taskLive = taskId !== null && !["done", "failed", "dead"].includes(taskState ?? "");
   const taskBroken = taskId !== null && ["failed", "dead"].includes(taskState ?? "");
-  const pathChanged = preview !== null && path.trim() !== previewedInput;
+  const pathChanged = asked.length > 0 && path.trim() !== previewedInput;
+  const answered = asked.length > 0 && !reading;
 
   const stage: Stage = useMemo(() => {
     if (taskLive || taskBroken) return "importing";
     if (importId !== null) return scanDone ? "done" : "health";
-    if (prescan.isPending) return "prescan";
-    if (preview !== null) return "review";
+    if (reading) return "prescan";
+    if (answered) return "review";
     return "source";
-  }, [taskLive, taskBroken, importId, scanDone, prescan.isPending, preview]);
+  }, [taskLive, taskBroken, importId, scanDone, reading, answered]);
+
+  /** Every import in flight, in the order it will be taken (`manyFolders.ts`). */
+  const queue: QueueRow[] = useMemo(() => queueRows(activeImports.data), [activeImports.data]);
 
   /** A queued import with the worker down would otherwise spin "Importing" forever with no
    *  explanation. The worker is normally on; when it is not, say so instead of lying. */
@@ -496,6 +763,10 @@ export function useImportRun() {
    *  not begun. A task is only `pending` until the worker leases it. */
   const queuedBehindWork =
     taskLive && taskState === "pending" && health.data?.worker_running !== false;
+  /** How many folders are taken before the one on the panel. An import waits for imports and
+   *  for nothing else: it said *behind N other jobs* from every task that was pending, and
+   *  with a health scan running that was forty thousand dials it was not behind at all. */
+  const at = queue.findIndex((row) => row.taskId === taskId);
 
   /** Queued, and the worker has already looked at it and put it back: the vault is locked.
    *
@@ -531,9 +802,27 @@ export function useImportRun() {
     stage,
     reset,
     // pre-scan / review
+    /** The folders in the box, one a line. */
+    folders: foldersTyped(path),
+    /** Why they cannot be asked about, when there are more than one request takes. */
+    tooMany: tooManyFoldersSaid(foldersTyped(path).length),
     preview,
     prescan,
+    /** A pre-scan asked for is still being read (or is being asked for). */
+    reading,
+    /** Each folder's pre-scan: one row for one folder, a table's worth for several. */
+    scanRows,
+    many,
+    stopPrescan,
     prescanned,
+    // several folders
+    startMany,
+    refused,
+    dismissRefused: () => setRefused([]),
+    queue,
+    cancelQueued,
+    /** The task the panel is following, for the queue to mark. */
+    taskId,
     // the run
     start,
     track,
@@ -549,7 +838,7 @@ export function useImportRun() {
     stalledNoWorker,
     queuedBehindWork,
     waitingForVault,
-    aheadInQueue: Math.max(0, (health.data?.pending_tasks ?? 1) - 1),
+    aheadInQueue: Math.max(0, at),
     seen,
     progress: task.data?.result?.progress,
     // after
@@ -571,7 +860,7 @@ export function useImportRun() {
     finishedScan,
     dismissFinished: () => setFinished(null),
     // the deliveries to pick from
-    folders,
+    recent: folders,
     // page data
     imports,
     quarantine,

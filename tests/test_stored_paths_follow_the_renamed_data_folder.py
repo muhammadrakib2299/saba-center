@@ -336,6 +336,66 @@ def test_the_old_folder_is_matched_as_windows_matches_it(folders) -> None:
         assert session.get(ImportRun, run_id).source_path == (f"{now.parent}/Data/inbox/delivery-9")
 
 
+OLD = r"C:\Users\U\AppData\Local\TG Sell Automations"
+NEW = r"C:\Users\U\AppData\Local\Saba Center"
+
+
+@pytest.mark.parametrize(
+    ("written", "followed"),
+    [
+        ("C:/Users/U/AppData/Local/TG Sell Automations/backups", NEW + "/backups"),
+        (r"C:\Users\U\AppData\Local/TG Sell Automations\data", NEW + r"\data"),
+        ("c:/users/u/appdata/local/tg sell automations", NEW),
+        (OLD + "/data/inbox", NEW + "/data/inbox"),
+        (OLD.upper() + r"\DATA", NEW + r"\DATA"),
+    ],
+    ids=["all forward", "one forward", "forward and lower case", "after the name", "upper case"],
+)
+def test_windows_spells_one_folder_with_either_separator(written, followed) -> None:
+    """``C:/Users`` and ``C:\\Users`` are one folder to Windows, before the name as after it.
+
+    Windows' own spellings, given as text, so that a Linux run asks this too: there both of
+    ``folders``' paths are written with ``/``, and the difference never came up.
+    """
+    assert data_folder._moved(written, OLD, NEW) == followed
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "C:/Users/U/AppData/Local/TG Sell Automations-old/backups",
+        "C:/Users/U/AppData/Local/TG Sell Automations2",
+        "D:/Users/U/AppData/Local/TG Sell Automations/backups",
+        "C:/Users/U/AppData/Local/Saba Center/backups",
+        "C:/Users/U",
+        "",
+        None,
+    ],
+)
+def test_another_folder_is_left_alone_with_either_separator(written) -> None:
+    assert data_folder._moved(written, OLD, NEW) is None
+
+
+def test_a_backup_folder_written_with_forward_slashes_is_followed(folders) -> None:
+    """Left behind, the app would make the old-named folder again to write its backups into.
+
+    The settings page writes the folder with Windows' own separator (``_coerce_path``), so this
+    is a row something else wrote. The follow reads the row, and not who wrote it.
+    """
+    before, now = folders
+    written = (before.parent / "backups").as_posix()
+    with session_scope() as session:
+        session.add(SettingRow(key="config.backups_dir", value=written, updated_by="owner"))
+
+    with session_scope() as session:
+        assert data_folder.follow(session, data_dir=now, installed=True) == {"settings": 1}
+        assert data_folder.follow(session, data_dir=now, installed=True) == {}, "asked twice"
+
+    with session_scope() as session:
+        moved = session.get(SettingRow, "config.backups_dir").value
+    assert Path(moved) == now.parent / "backups"
+
+
 # ------------------------------------------------------------ an import that can be asked again
 
 

@@ -1,13 +1,13 @@
 /** Connects → Proxy: provider credentials and the exits in service. */
 
-import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import type { ProxyRow } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
-import { DataTable, type Column } from "../../components/table";
+import { DataTable, type Column, type SortState } from "../../components/table";
 import { useToast } from "../../components/toast";
 import {
   Button,
@@ -26,6 +26,17 @@ import {
 } from "../../components/ui";
 import type { Tone } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import {
+  checkSaid,
+  everyExitIsShown,
+  exitQuery,
+  exitTabs,
+  exitsLeftOutSaid,
+  filtering,
+  orderOfExits,
+  ticksStillShown,
+  type ExitFilters,
+} from "./exitList";
 import { ProviderCard } from "./ProviderCard";
 import { VENDOR_NAME, disconnectedToast, type ProviderView } from "./providerCardState";
 import { ProviderBadge } from "../../components/provider";
@@ -33,6 +44,7 @@ import { ProviderBadge } from "../../components/provider";
 /** What the exit answered, in words. `health` says whether to trust it; this says why. */
 const EXIT_REASON: Record<string, string> = {
   reachable: "Dialled OK",
+  no_telegram: "Does not carry Telegram",
   auth_failed: "Credentials rejected",
   refused: "Connection refused",
   unreachable: "Not answering",
@@ -49,10 +61,12 @@ const HEALTH_TONE: Record<string, Tone> = {
   dead: "bad",
 };
 
-/** How many exits are not answering. Read by Connects for the Proxy tab's badge. */
+/** How many exits are not answering. Read by Connects for the Proxy tab's badge — as a count
+ *  the server makes (D264): it used to fetch every exit in service to count the dead ones
+ *  here, on every tab of Connects, and with 40,000 exits that request took a minute. */
 export function useDeadExits(): number {
-  const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
-  return (proxies.data ?? []).filter((row) => row.health === "dead").length;
+  const counts = useQuery({ queryKey: ["proxies", "counts", {}], queryFn: () => api.proxyCounts() });
+  return counts.data?.dead ?? 0;
 }
 
 /** Connects → Proxy: one card per vendor, then every exit in service. */
@@ -166,11 +180,18 @@ export function ExitsPanel({
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const [filterTab, setFilterTab] = useState<"all" | "ok" | "failing" | "saved">("all");
-  const [protocolFilter, setProtocolFilter] = useState<"all" | "socks5" | "http">("all");
-  const [providerFilter, setProviderFilter] = useState<"all" | "kookeey" | "nodemaven">("all");
-  const [usageFilter, setUsageFilter] = useState<"all" | "in_use" | "idle">("all");
+  const [filterTab, setFilterTab] = useState<ExitFilters["tab"]>("all");
+  const [protocolFilter, setProtocolFilter] = useState<ExitFilters["protocol"]>("all");
+  const [providerFilter, setProviderFilter] = useState<ExitFilters["provider"]>("all");
+  const [usageFilter, setUsageFilter] = useState<ExitFilters["usage"]>("all");
   const [searchTerm, setSearchTerm] = useState("");
+  /* The search is a question to the server now, so it is asked when the typing pauses and
+     not once a letter. */
+  const [searchAsked, setSearchAsked] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchAsked(searchTerm), 250);
+    return () => clearTimeout(timer);
+  }, [searchTerm]);
 
   const [retiringId, setRetiringId] = useState<number | null>(null);
   const [batchRetireConfirmOpen, setBatchRetireConfirmOpen] = useState(false);
@@ -179,28 +200,48 @@ export function ExitsPanel({
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [lastCheckTime, setLastCheckTime] = useState<Date>(new Date());
 
+  /* A page of the exits, and the counts of all of them (D264, `exitList.ts`). The filters are
+     the server's to apply: with a list that is cut, *Failing* asked of the rows on screen
+     would be the failing among the first five hundred. Both are keyed under `["proxies"]`, so
+     everything that invalidates the list re-reads the counts with it. */
+  const filters: ExitFilters = {
+    tab: filterTab,
+    protocol: protocolFilter,
+    provider: providerFilter,
+    usage: usageFilter,
+    search: searchAsked,
+  };
+  const asked = exitQuery(filters);
   const proxies = useQuery({
-    queryKey: ["proxies"],
+    queryKey: ["proxies", "list", asked],
     queryFn: async () => {
-      const data = await api.proxies();
+      const data = await api.proxies(asked);
       setLastCheckTime(new Date());
       return data;
     },
     refetchInterval: autoRefresh ? 30000 : false,
+    placeholderData: keepPreviousData,
+  });
+  const counts = useQuery({
+    queryKey: ["proxies", "counts", asked],
+    queryFn: () => api.proxyCounts(asked),
+    refetchInterval: autoRefresh ? 30000 : false,
+    placeholderData: keepPreviousData,
   });
 
   const rows = proxies.data ?? [];
+  const inService = counts.data?.total ?? rows.length;
 
   const check = useMutation({
     mutationFn: api.checkProxies,
-    onSuccess: (checked) => {
+    onSuccess: (answer) => {
       queryClient.invalidateQueries({ queryKey: ["proxies"] });
       queryClient.invalidateQueries({ queryKey: ["proxy-provider"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       setLastCheckTime(new Date());
-      const dead = checked.filter((row) => row.health === "dead").length;
-      if (dead) toast.error("Exits are down", `${dead} of ${checked.length} not answering`);
-      else toast.success("Exits answering", `${checked.length} checked`);
+      const said = checkSaid(answer);
+      if (said.ok) toast.success(said.title, said.body);
+      else toast.error(said.title, said.body);
     },
     onError: (error) => toast.error("Check failed", problemOf(error)?.detail),
   });
@@ -219,37 +260,15 @@ export function ExitsPanel({
     },
   });
 
-  const okCount = rows.filter((r) => r.health === "ok").length;
-  const failingCount = rows.filter((r) => r.health === "dead" || r.health === "degraded").length;
-  const savedCount = rows.filter((r) => r.saved).length;
-
-  const filteredRows = useMemo(() => {
-    return rows.filter((row) => {
-      if (filterTab === "ok" && row.health !== "ok") return false;
-      if (filterTab === "failing" && row.health === "ok") return false;
-      if (filterTab === "saved" && !row.saved) return false;
-
-      if (protocolFilter !== "all" && row.kind.toLowerCase() !== protocolFilter) return false;
-
-      if (providerFilter !== "all") {
-        const h = row.host.toLowerCase();
-        if (providerFilter === "kookeey" && !h.includes("kookeey")) return false;
-        if (providerFilter === "nodemaven" && !h.includes("nodemaven")) return false;
-      }
-
-      if (usageFilter === "in_use" && row.accounts === 0) return false;
-      if (usageFilter === "idle" && row.accounts > 0) return false;
-
-      if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase();
-        const endpoint = `${row.kind}://${row.host}:${row.port}`.toLowerCase();
-        const code = (row.last_code ?? "").toLowerCase();
-        const detail = (row.last_detail ?? "").toLowerCase();
-        return endpoint.includes(query) || code.includes(query) || detail.includes(query);
-      }
-      return true;
-    });
-  }, [rows, filterTab, protocolFilter, providerFilter, usageFilter, searchTerm]);
+  /* A tick goes with its row (`ticksStillShown`): a filter, a search or a retirement takes
+     rows off the list, and a tick left on one was counted in the bar and passed over by
+     *Copy* and *Retire*. Only a fresh answer prunes; the rows kept on screen while the next
+     view loads are the last view's. */
+  useEffect(() => {
+    if (!proxies.data || proxies.isPlaceholderData) return;
+    const shown = proxies.data;
+    setSelectedIds((ticked) => ticksStillShown(ticked, shown));
+  }, [proxies.data, proxies.isPlaceholderData]);
 
   const selectedRows = useMemo(() => {
     return rows.filter((r) => selectedIds.has(String(r.id)));
@@ -285,12 +304,8 @@ export function ExitsPanel({
     toast.success("Retired", `${successCount} exit(s)`);
   };
 
-  const hasActiveFilters =
-    filterTab !== "all" ||
-    protocolFilter !== "all" ||
-    providerFilter !== "all" ||
-    usageFilter !== "all" ||
-    searchTerm.trim().length > 0;
+  const hasActiveFilters = filtering({ ...filters, search: searchTerm });
+  const leftOut = exitsLeftOutSaid(rows.length, counts.data?.matching ?? rows.length, filtering(filters));
 
   const resetAllFilters = () => {
     setFilterTab("all");
@@ -300,7 +315,7 @@ export function ExitsPanel({
     setSearchTerm("");
   };
 
-  const single = rows.length === 1 && (rows[0]?.accounts ?? 0) > 1;
+  const single = !hasActiveFilters && inService === 1 && (rows[0]?.accounts ?? 0) > 1;
 
   const endpoint = (row: ProxyRow) => `${row.kind}://${row.host}:${row.port}`;
   const vendorOf = (row: ProxyRow) => {
@@ -308,11 +323,18 @@ export function ExitsPanel({
     return host.includes("kookeey") ? "kookeey" : host.includes("nodemaven") ? "nodemaven" : null;
   };
 
+  /* No column filters: the tabs and the search box are the filters, and the server applies
+     them to every exit. And the table puts the rows in an order of its own only when they are
+     all here (`everyExitIsShown`): over a list cut to five hundred, *the busiest* would be
+     the busiest of those that arrived (review, 2026-12-23). */
+  const whole = everyExitIsShown(rows.length, counts.data?.matching);
+  /* The order is kept here and not in the table, so that it can be withheld: a table goes on
+     ordering by what it was last given, also when the heading can no longer be clicked. */
+  const [order, setOrder] = useState<SortState>(null);
   const columns: Column<ProxyRow>[] = [
     {
       key: "exit",
       header: "Exit",
-      filter: "text",
       value: endpoint,
       render: (row) => (
         <span className="flex items-center gap-2">
@@ -336,7 +358,6 @@ export function ExitsPanel({
       key: "health",
       header: "Health",
       width: "220px",
-      filter: "select",
       value: (row) => row.health,
       render: (row) => (
         <Tooltip tip={row.last_detail ?? undefined}>
@@ -366,7 +387,7 @@ export function ExitsPanel({
       header: "Accounts",
       width: "100px",
       align: "right",
-      sortable: true,
+      sortable: whole,
       value: (row) => row.accounts,
       render: (row) =>
         row.accounts > 0 ? (
@@ -384,7 +405,7 @@ export function ExitsPanel({
       key: "checked",
       header: "Checked",
       width: "110px",
-      sortable: true,
+      sortable: whole,
       value: (row) => row.last_check_at ?? "",
       render: (row) => (
         <span className="text-xs text-muted">
@@ -394,18 +415,14 @@ export function ExitsPanel({
     },
   ];
 
-  const tabs: { value: typeof filterTab; label: string; count: number; tone?: Tone }[] = [
-    { value: "all", label: "All", count: rows.length },
-    { value: "ok", label: "Answering", count: okCount, tone: okCount ? "good" : undefined },
-    { value: "failing", label: "Failing", count: failingCount, tone: failingCount ? "bad" : undefined },
-  ];
-  if (savedCount > 0) tabs.push({ value: "saved", label: "Saved", count: savedCount });
+  // The server's counts of every exit, not of the rows on screen (`exitList.ts`).
+  const tabs = exitTabs(counts.data);
 
   return (
     <Panel
       title="Exits"
       icon={<Icon.Globe {...ICON} />}
-      meta={rows.length ? `checked ${lastCheckTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : undefined}
+      meta={inService ? `checked ${lastCheckTime.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : undefined}
       hint="Every imported account dials Telegram through one of these"
       tourId="exits"
       flush
@@ -415,7 +432,7 @@ export function ExitsPanel({
             <Toggle size="sm" checked={autoRefresh} onChange={setAutoRefresh} label="Re-read every 30 s" />
             Auto
           </label>
-          <Button size="sm" loading={check.isPending} onClick={() => check.mutate()} disabled={!rows.length}>
+          <Button size="sm" loading={check.isPending} onClick={() => check.mutate()} disabled={!inService}>
             <Icon.Verify {...ICON} />
             Check exits
           </Button>
@@ -468,9 +485,11 @@ export function ExitsPanel({
         />
       </div>
 
+      {leftOut && <p className="border-b border-line px-3 py-1.5 text-sm text-muted">{leftOut}</p>}
+
       <DataTable
         id="exits"
-        rows={filteredRows}
+        rows={rows}
         columns={columns}
         getKey={(row) => String(row.id)}
         loading={proxies.isLoading}
@@ -479,6 +498,8 @@ export function ExitsPanel({
         rowTone={(row) => (row.health === "dead" ? "bad" : undefined)}
         dense
         searchable={false}
+        sort={orderOfExits(order, whole)}
+        onSortChange={setOrder}
         selected={selectedIds}
         onSelectedChange={setSelectedIds}
         selectionNote={(selected) =>
@@ -518,7 +539,7 @@ export function ExitsPanel({
         )}
         actionsWidth="72px"
         empty={
-          rows.length > 0 ? (
+          inService > 0 ? (
             <EmptyState
               title="No exit matches"
               icon={<Icon.Search size={16} {...ICON} />}

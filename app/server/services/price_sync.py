@@ -24,6 +24,7 @@ Three rules, and each one exists because getting it wrong is expensive:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -325,19 +326,25 @@ async def sync_all(
     # `errors` because the two end the pass differently — see below.
     busy: list[str] = []
     for seller_id, phone in seller_choices:
+        candidate = None
         try:
             candidate = await open_seller(phone)
             who = await candidate.whoami()
             if who.outcome is VerifyOutcome.ALIVE:
                 client, used_phone, used_seller_id = candidate, phone, seller_id
                 break
-            await candidate.close()
             _note_cooldown(seller_id, who.retry_after_s)
             report.errors.append(f"seller {phone}: {who.detail or who.outcome.value}")
         except SellerBusyError:
             busy.append(phone)
         except Exception as exc:  # try the next account rather than failing the whole pass
             report.errors.append(f"seller {phone}: {exc}")
+        finally:
+            # Given back whatever its answer was, and when there was none: left open, the account
+            # reads *in use* to everything until the app is started again.
+            if candidate is not None and candidate is not client:
+                with contextlib.suppress(Exception):
+                    await candidate.close()
 
     if client is None:
         # **Busy is not broken** (**D74**). Since the lanes, a price pass and a selling run go

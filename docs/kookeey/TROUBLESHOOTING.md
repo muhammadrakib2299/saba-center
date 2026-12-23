@@ -143,6 +143,7 @@ A transport failure, not a credential one. Different fix:
 | `dns_failed` | `gate.kookeey.info` did not resolve | Local DNS, VPN, hosts file |
 | `unreachable` | Nothing accepted TCP on :1000 | Firewall, provider outage |
 | `refused` | The SOCKS handshake failed for a non-auth reason | Protocol mismatch — is the sidecar's kind really SOCKS5? |
+| `no_telegram` | The exit took the login and opened the connection, and Telegram's data centre did not answer through it | Try another exit (*Fresh exit*); if every exit says it, ask the provider whether it blocks Telegram |
 | `unsupported` | Unknown proxy kind, or PySocks missing | `pip install -r requirements.txt` |
 
 `probe()` maps each to a distinct code precisely so these are not confused with a bad password.

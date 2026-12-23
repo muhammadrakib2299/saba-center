@@ -173,7 +173,15 @@ NOT_FOR_SCREENS: dict[tuple[str, str], tuple[str, str]] = {
         "question without the stream, for a path between a person and center that will not "
         "carry one, and it is the door the assistant's own tests ask through",
     ),
-    ("GET", "/imports/{import_id}/report.csv"): ("program", _SPREADSHEET),
+    # The report's own dialog links to `/imports/{id}/report.csv` since D264 (*Every row*, when
+    # the dialog shows 1,000 rows out of more), so it is a screen's now and is not listed here.
+    ("POST", "/imports/preview"): (
+        "program",
+        "a pre-scan in one request, for a script that waits for the whole answer: what a "
+        "folder holds, with nothing copied. The Imports page asked this way until a folder of "
+        "40,000 pairs gave no answer; it asks `POST /imports/prescans` and then asks about it "
+        "(D264). The answer here is cut to the same size",
+    ),
     ("GET", "/sales/export.csv"): ("program", _SPREADSHEET),
     ("GET", "/prices/best"): (
         "program",

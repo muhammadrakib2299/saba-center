@@ -1648,6 +1648,7 @@ is off; price channels, and the legacy ledger it was migrated from.
 ├── Header      (empty on the left; safe mode · help · bell on the right)
 ├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
 │      Folder → Pre-scan → Review → Import → Health scan
+├── Queue       (D264 — drawn only while a folder waits or is being copied)
 └── History     (one list; the table has a floor of ~12 rows)
 ```
 
@@ -1672,7 +1673,12 @@ showing *Importing* over a finished run.
 
 **Step 1 — Folder.** One field and two buttons, and nothing else: a local path, typed or pasted,
 *Pre-scan folder* as the primary action, and *Import without pre-scan* beside it, because
-skipping the gate is allowed and the same checks run either way. **And a list to pick from**
+skipping the gate is allowed and the same checks run either way. **The field takes several
+folders, a line each** (**D264**, fifty at most; quotes around a pasted path are dropped, a line
+given twice counts once): the label counts them (*Folders · 12*) and the buttons name what they
+will do, *Pre-scan 12 folders* and *Import 12 folders*. Past fifty neither button works and the
+panel says why before anything is read: *50 folders at most at a time — 53 are typed. Take 3
+out, and give them once these are queued.* **And a list to pick from**
 (§237): *Recent deliveries…* — the immediate subfolders of every parent a recorded import came
 from, newest first, each with its day, its pair count and *imported #N* where it was already
 taken in. Choosing one pre-scans it, because choosing a folder *is* asking what it holds. Every
@@ -1698,12 +1704,43 @@ count and note in **Incoming deliveries**. The card has **Accept & Import** and 
 neither extraction nor verification starts before acceptance. A pending delivery survives a page
 refresh because it is persisted by the server, not held only in React state.
 
-**Step 2/3 — Pre-scan, and the Review it produces.** Read-only, a second, no disk: four tiles
+**Step 2/3 — Pre-scan, and the Review it produces.** Read-only, no disk: four tiles
 (*Pairs found · New · Already held · Needs attention*), one sentence saying how many are
 eligible and that nothing has been copied, a callout for each thing that will cost the
 operator something later — a failing exit, a sidecar too thin to dial — and the per-pair table
 grouped by outcome with the exit each would dial through. It ends with what the button will
 do, named: *Copy files → Create records → Dial each account → Quarantine refusals → Report*.
+
+**A pre-scan says how far it is, and a Review has a size** (**D264**). The pre-scan is asked for
+and then asked about, so the step shows *Listing the folder*, then *Read 386 of 1,300 pairs* over
+a bar, then *Trying the exits*, with **Stop** beside it; *Start over* gives it up too, and so
+does *Watch* on the queue, which hands the panel to an import. A question that does not arrive
+is asked again, four times and further apart each time, before the row reads as failed: the
+folder is still being read meanwhile. It was a second for a small folder and no answer at all
+for a large one. The Review of a large folder
+draws 1,000 rows, those that need attention first, under *Showing 1,000 of 1,300 rows, those
+that need attention first — the counts are of the whole folder*, and the exits callout says how
+many were tried: *1036 would dial through an exit that is not answering — of the 48 exits tried,
+out of 60*. A group whose rows are all among those left out does not read *Nothing in this
+group* under a count of thousands: *None of these 38,000 is among the rows shown here — the
+rows that need attention come first*.
+
+**Several folders are one table** (**D264**, `BatchReview.tsx`). Four tiles (*Folders 5 / 6 ·
+Pairs found · New · Needs attention*), then a row for each folder: its own name with where it is
+under it and the whole path on hover (a path cut at its end made twelve folders read alike), the
+state of its pre-scan (*Waiting for another folder to be read · Listing the folder · Trying the
+exits · READ · COULD NOT BE READ*), pairs, new, already held, attention, exits failing, and what
+the pre-scan says. They are read one after another. A folder that could not be read says why in
+its row and is left out: *1 folder could not be read and would be left out — the line says why*.
+*Import 5 folders* queues them in the order shown and hands the panel back.
+
+**The queue** (**D264**, `ImportQueue.tsx`). Under the panel while anything waits or is being
+copied: *Queue 12 · Cancel the 12 waiting*, and a row for each folder — *Next*, *Waiting · 3
+ahead*, *Reading the folder*, *Importing 49 of 120* over a bar — with *Watch* (the panel follows
+that import), *Stop* for the one being copied and *Cancel* for one that waits. Folders can be
+added while it runs. It empties by itself, and History takes each import as it ends. A page
+opened again while a folder is being imported follows the import; it does not draw the review of
+that folder a second time.
 
 **An account with no exit is not dialled** (**D99**): the health scan counts it as *no exit — not
 dialled*, in the warning colour, and *Verify now*, *Read login code*, *Sign out other devices* and
@@ -1799,6 +1836,13 @@ Two buttons came off the footer with it. *Download report (.csv)* exported the r
 below already draws, and a spreadsheet is not how anyone reads twelve lines; *Dead & broken*
 opened a tab that no longer exists, a few centimetres above the **Broken** group that holds
 what it was for.
+
+**The report of a large import draws the rows that fit** (**D264**): 1,000, those that need a person
+first, under *Showing 1,000 of 1,300 rows* with **Every row (.csv)** beside it, which is where the
+spreadsheet came back: it is how forty thousand lines are read. The counts over the list are of
+the whole import, *Refused* and *Taken in* included: they are the server's counts, not the size
+of the page of refused accounts the dialog fetched (200). The dialog asked for a row for each
+file the moment an import ended: 3.6 MB at 40,000.
 
 **History.** One row per delivery, and its job is a single question: *did I gain stock?* The
 answer is a bar with every part named under it — *13 admitted · 34 dead · 1 cleared · of 48* —
@@ -2178,6 +2222,18 @@ by name in *Change proxy*, whose picker appears only when one exists.
 **Every exit in service** — the table that was *Activity → Exits*, a saved row marked, with
 **Check now**; the tab's badge counts its dead rows. The operator's own connected accounts never
 use any of this; they connect from this machine's own address, as before.
+
+**The table at any size** (**D264**). The tabs (*All · Answering · Failing · Not tested*) carry the
+counts of every exit (`GET /proxies/counts`). The table draws 500 rows at most, the failing first,
+under *Showing 500 of 760 exits, the failing first — the counts are of every exit*. The provider,
+protocol and in-use choices and the search (*Search host, port or error*) are asked of the server:
+a list that is cut cannot be filtered in the browser. So the columns have no filter of their
+own, and *Accounts* and *Checked* can be sorted only when every matching exit is on the screen:
+the largest of 500 is not the largest. An order chosen while they all were is dropped when the
+list is cut again. A tick leaves with its row when the list no longer shows it. **Check exits** on more than 100 exits is
+queued, and says so: *Checking 760 exits · Queued in 2 parts, the failing first — each row says
+when it was last checked*; pressed again, *Already checking*. The figures on the proxy account
+cards are counted by the database. At 40,000 exits the list took 62 seconds and the cards 17.
 
 ### 4.9 Settings
 

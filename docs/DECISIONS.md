@@ -3,11 +3,11 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D262 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D264 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
-operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 92 migrations, schema head
-`c9e4a7b2d5f1` (2026-12-09); the test count is in `README.md`.
+operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 94 migrations, schema head
+`e7b2c4a9d615` (2026-12-23); the test count is in `README.md`.
 
 ---
 
@@ -4632,6 +4632,23 @@ what a re-imported sold number should be asked; this is the answer.
 - **A person releases it by hand**, as any set-aside number. While the sale stands no other
   buyer is offered it; if the buyer gave it back, the sale is marked refused (**D142**) and the
   number is free at the next ask — nothing on the row has to be cleared.
+- *Amended 2026-12-23:* **not dialled** is the rule for every dial, not the import's alone. It is
+  refused where the dial is built (`verification.build_credential`, `BuyersNumberError`), so a
+  door nobody has thought of meets it too, and at each door in words. 117 numbers held back at an
+  import had been dialled two hours later, by a door that looked at the row alone. The one
+  exception is the sign-out that ends the buyer's own sale.
+- *Amended 2026-12-23:* **asked of every number that is not for sale**: set aside, never verified,
+  held, or locked behind a password (`inventory.who_has_it`). One that is for sale is not asked
+  about: a person released it, or a run put it back after the buyer's answer, and a run dials it.
+  A waiting period that ends does not put such a number on sale. TG Lab does not open it. A held one
+  may be given a new exit, because its sign-out needs one.
+- *Amended 2026-12-23:* **a buyer has a number when its own chat says so**, with no run of ours
+  behind it: its newest word is that it took the number, waits for it or paid for it, and no sale
+  has been marked refused since. It is read from the messages and written nowhere, because
+  `handover_ack_at` is what makes an offer owe a sign-out. It holds a number at import; one that
+  was in stock already is not moved by it, and is refused at a dial unless it is for sale.
+- *Amended 2026-12-23 (**D263**):* one that **is** for sale is found by the app and put to a person,
+  who sets it aside or keeps it.
 
 **What does not change.** Nothing already `sold`. Nothing is signed out, sent or priced. The
 rule reads the books alone and never `imported_at`, which a re-import over a dead row does not
@@ -4967,6 +4984,11 @@ page"*). What was added then:
   state. A stuck row carries `retry_at` (`unreachable.next_try_at`, the rules `unreachable.due`
   reads) and Inventory says *unreachable · retry in 2h 5m*; a row nothing retries says so and
   names the two buttons.
+
+*Amended 2026-12-23:* `seller_health` stays off, and a connected account that Telegram has signed
+out is filed all the same, by whichever pass asks it who it is (`sellers.open_seller`). The
+prices ask every minute. Filing it had been that job's alone, so the account read *connected*
+for hours (`bugs.md`, 2026-12-23).
 
 **Not decided here.** The button *Try a fresh exit* runs the same chain, switch on or off: a
 person who asks for a fresh exit gets the other provider's when its own has none. The hand
@@ -8467,3 +8489,134 @@ pre-commit hook, CI on `main`, and the owner's word for a push, a merge or a tag
 
 **Overturned by** a team that stops using Claude Code (delete the files; nothing else reads
 them), or by Claude Code changing where it looks for them.
+
+### D263 — A number for sale that a buyer already has is put to a person (2026-12-23)
+
+**D140** holds back a number a buyer has when it is imported, and no door dials one that is not for
+sale. One that was in stock and *sellable* before its receipt was read was left: a run dials what is
+for sale, and could offer it to somebody else. On the owner's PC, whose books are rebuilt from the
+buyers' chats, the receipts are read after the stock. The owner asked for the check, and for a
+question before any number is moved.
+
+**Decided.**
+- **The app finds them and moves none.** `with_a_buyer.proposal` asks the books
+  (`ledger.sold_before`, the import's own question) about every number for sale. Read at each ask,
+  so a receipt read a minute ago is in it and a number the buyer refused is not. Nothing is dialled.
+- **Two answers, on Inventory** (a banner, and a notice in the bell). *Set aside* files the ticked
+  numbers as the import does: no fate, and a dated line naming the buyer. *Keep for sale* is that
+  person's word that the buyer does not have them. All are ticked when the list opens. Every number
+  is asked about again at the moment the button is pressed.
+- **A person's word is about what they could know, not about a time.** *Keep* is filed with what the
+  row said (which buyer, which sale, when), and the number is asked about again as soon as the books
+  say something else. If they do by the time the button is pressed, nothing is filed. A release by
+  hand is the same word, about everything this PC had read by then, so a number released before this
+  check existed is not asked about, and one whose receipt is read after the release is, however old
+  the receipt. The first form compared the buyer's clock with the click, and hid for good a receipt
+  written before the answer and read after it. A release by the app
+  (a waiting period that ended, a run that put a number back) is nobody's word. Nor is the drawer
+  of a hand sale being closed: that ends the sale, and says nothing about who has the number.
+- **A number whose sale stands cannot be kept.** A run does not offer it to anybody else whatever is
+  answered here (D140), so *kept for sale* would be untrue and would take its only notice away. The
+  answer says to mark that sale refused, which frees it.
+- **It is kept on the account's trail** (`released`, for sale to for sale) and in the audit
+  (`account.kept_for_sale`), with the name of the person and what the books said. No new column.
+
+**Rejected.**
+- *Set them aside by itself.* The owner asked for a question, and the books can be behind: a buyer
+  that gave a number back in another chat still has it here.
+- *Refuse them in the run instead.* The run would skip a number without a word to anybody, and a
+  person's release would have no effect.
+- *Ask Telegram who has it.* That is the dial D140 forbids.
+
+**Cost.** Until somebody answers, a run can still offer a number known from a receipt or a chat: the
+notice is a warning, not a lock. (One with a sale it skips by itself, D140.) A Telegram account
+connected again has its chats read anew, and a number released by hand before that may be asked about
+once more. The bell and Inventory read the books each time they are drawn: 0.05 seconds for 2,000
+numbers for sale and 40,000 messages, 0.5 for 20,000 and 200,000. An index serves it
+(`ix_buyer_messages_event_phone`, migration `d1a6f3c8b047`).
+**Reconsider if** the list is always answered *Set aside*: then the app may do it, and say so.
+
+### D264 — A stock is counted, never loaded; a pre-scan is asked for, then asked about; folders are a queue (2026-12-23)
+
+The owner imported more than 40,000 account files and the app stopped answering: Inventory did not
+open. They also asked that ten or twelve folders can be handed over at once, and that the pre-scan and
+the import be thought through again. The data folder and the log of that start were not at hand, so
+the causes were looked for on a scratch database of 40,000 made-up accounts and 40,000 exits, by timing
+every request the pages make by themselves (`bugs.md`, 2026-12-23, D264). Thirteen were found, and none
+is a slow disk or a slow database. One request raised an error past 32,766 accounts; the others built a
+Python object for every account or exit, or asked one question a row. The worst: the count in the
+footer of every page, asked every 30 seconds, answered *too many SQL variables*; the list of exits
+took 62 seconds and 40,004 statements; the proxy account card 17 seconds; the bell 2 to 9. Each is
+asked again on a timer, in the one process that also runs the worker.
+
+**Decided.**
+- **Count, never load.** A number on a page is a count the database gives, by groups where there are
+  several. Nothing builds an account, an exit or an import's row in order to count it. A statement's
+  time is not a request's: the bell spent 134 ms in the database and 4 seconds in Python.
+- **No statement names one value for each account.** SQLite takes 32,766 names in a statement. A set
+  that grows with the stock is a subquery, or is asked in parts of 900 (`infra/db.in_parts`).
+- **A page reads its own page.** The list reads the exits and the readiness of the rows it shows.
+  Filters and the order are the database's, so a list that is cut can still be searched whole. A
+  table puts rows in an order of its own only when every matching row is on the screen.
+- **An answer has a size, and says what it left out.** The list of exits answers 500 rows (1,000 at
+  most), an import's review and its report 1,000, the health scan 200 exits, the imports in flight 30.
+  Rows that need a person come first, the counts are of everything, and the answer carries how many
+  rows it left out (`items_left_out`, `matching`). An import's spreadsheet still has every row.
+- **Work that takes long is asked for, then asked about.** A pre-scan is started
+  (`POST /imports/prescans`), followed (`GET /imports/prescans/{id}`: its stage, the pairs read, the
+  pairs in the folder) and can be given up (`DELETE`). It is kept in memory (`services/prescans.py`):
+  it writes nothing and decides nothing, and after a restart the page asks again. One folder is read at
+  a time, by eight readers; a sidecar is opened once; at most 48 of a folder's exits are tried, and the
+  answer says how many of how many. Fifty may be unfinished at once, one request's worth of folders;
+  one more is refused (409), not left to wait. A check of more than 100 exits is queued in parts of 500, the
+  failing first (`POST /proxies/check` answers 202), and no longer dials every exit inside the request.
+- **Several folders are one request and one queue** (`POST /imports/batch`, 50 at most). Each folder is
+  still its own import, with its own run, report and health scan. The import lane takes them one after
+  another, in the order typed. A folder that cannot be read is answered in its place and holds nothing
+  up; one typed twice is one import. Every folder is looked at before anything is written, so the
+  database's one writer is never held while a disk is read. The wizard's box takes a folder a line,
+  pre-scans them into one table, and a *Queue* card shows what runs and what waits, and stops any of it.
+- **Inside one import, several pairs are in hand at once** (`TGSELL_IMPORT_PAIRS_AT_ONCE`, 4). Most of a
+  pair's time is the disk confirming three files, which threads wait for side by side. A pair is still
+  its own lock, transaction and commit, and the rows are written one pair at a time.
+- **Queue work is asked of an index and written in one statement.** `enqueue_many` queues the health
+  scan of an import at once: 0.5 s and 14 statements for 3,334 accounts, from 3.7 to 5.7 s and 6,669.
+  Migration `e7b2c4a9d615` adds four indexes: for the claim, for the scan's poll and for the list's
+  order. One claim with 36,670 tasks waiting: 12 to 16 ms, from 66 to 93.
+- **A backup waits for the folder being copied, and holds only the next folder and the next run.**
+  A drain no longer begins under an import, as it never began under a run (2026-11-01): the checks,
+  the prices and the chats go on. The import lane and the sell lane take nothing new
+  (`worker.HELD_WHILE_A_FOLDER_ENDS`), and the drain begins when that folder ends. The next run is
+  held with the next folder because a run begun in that wait is hours the backup then waits for, and
+  a folder that ends under a run lets the next folder in. Under a run that is already going nothing
+  is held, the folders included: a backup falls due every hour and a run lasts several, so a hold
+  begun under one would keep every folder out for the rest of it.
+
+**Rejected.**
+- *Twelve imports at the same time.* SQLite has one writer and the vault one disk: they would wait
+  for each other, and a number in two folders would be taken by whichever came first. The lane's
+  width is still a setting (Site Settings, 4 at most) for whoever wants it.
+- *A table that draws only the rows on the screen.* The 62 seconds were the server's, and so were
+  the bytes. The page must not be sent 40,000 rows in the first place.
+- *Keep the counts for a minute.* A person acts on these numbers, and a count that is wrong for a
+  minute after *Set aside* is a new defect. Asked each time, the stock's count is 0.6 s.
+- *A pre-scan as a task in the queue, kept in the database.* A lane's slot, a row and a retry are
+  for work that must not be lost. A pre-scan is a question about a folder.
+- *Another database.* Nothing measured was SQLite's. With the plans right, a page of a stock of
+  40,000 is read in milliseconds.
+
+**Cost.** A list that is cut needs a filter, or the spreadsheet, to reach the rest. A restart forgets
+a pre-scan. *Check exits* on a large pool answers "queued", and what it found arrives as the list is
+asked again. A backup can wait as long as one folder takes to copy, and as long as a run that is
+going, as it always could; a run asked for in that wait starts after the backup. Four pairs in hand
+are four threads and more of the disk at once. Dialling 40,000 accounts or exits is still hours: that time is
+the network's. Measured and left as they are: the stock's count, 0.6 s every 30 s on every page at
+40,000 accounts, and the filter panel, 0.5 to 0.6 s (`todo.md` §50).
+**Reconsider if** the stock passes a few hundred thousand (the counts would then be kept as they
+change), or if folders must be copied side by side.
+
+**Changed by the review of the same day** (`bugs.md`, 2026-12-23, *found in review*): the batch
+request looked at each later folder with the database's writer held; a backup waiting for a folder
+lost its turn to a run begun meanwhile; nothing counted the pre-scans asked for at once; the exits
+table still sorted and filtered five hundred rows in the browser; the report's *Refused* was the
+size of a page of 200. The bullets above say what is true since.

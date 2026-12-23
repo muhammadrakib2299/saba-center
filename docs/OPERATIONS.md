@@ -79,6 +79,22 @@ looks exactly like a lane that is merely busy, and they need opposite reactions.
 **An import and a run no longer wait for each other.** If one of them is not moving, it is not
 the other one's fault — before **D74** it very often was. Read the lane, not the queue depth.
 
+**The app stopped answering after a very large import** (2026-12-23, **D264**). More than 40,000
+account files were imported and Inventory did not answer. The cause was in the code and not in
+the data: figures were counted by building every account and every exit, and one statement
+named every account (SQLite takes 32,766). Nothing has to be done to the data. Start the app
+again once, when no import is running: the database takes four indexes then, and on a PC a copy
+of it is kept before any update (`schema.keep_a_copy`), which needs the room for one more copy on
+the disk. After that: hand several folders over together, a line each,
+and let the queue take them one after another (*Imports*); a pre-scan says how far it is and can
+be stopped. What stays long is the health scan, which dials each account through its exit: for
+tens of thousands of accounts that is hours of network, and the footer's counts and **Settings →
+Lanes** say that it is moving. While a large import or its health scan runs, Inventory can read
+*Totals do not reconcile; bulk actions paused until both refresh*: the list and the counts were
+asked at two moments and the stock moved between them. Nothing is wrong with the data, and it
+clears at the next answer that agrees (`bugs.md`, 2026-12-23, open). What was measured, and what
+is still open at that size, is in `docs/DECISIONS.md` D264 and `todo.md` §50.
+
 **The run heard no login code.** Read the transcript: it now names which of three things the
 account's own service chat held. *A code older than the window* means it **was** delivered and
 only the operator knows whether the buyer's request was recent enough to use it. *Traffic but
@@ -221,7 +237,7 @@ waiting out a full period.
 | `hub_handoff` | Every 1 min (`ONLY_WHERE`: server w/ hub) | Hands off delivered/received batches sealed to `app/hub/` (**D234**). |
 | `hub_alerts_check` | Every 5 min (`ONLY_WHERE`: server w/ hub) | Polls `app/hub/` limit & intake alerts into the server bell (**D232**). |
 | `hub_anchor_copy` | Hourly (`ONLY_WHERE`: server w/ hub) | Copies daily hub event chain hashes to center (`hub_anchors`, **D231**). |
-| `hub_sync` | Every 1 min (`ONLY_WHERE`: desktop w/ hub turn or offer reports, `11f5e43e`/`bbd2c4d5`) | Leases assigned hub accounts, downloads sealed files, uploads desktop imports (`D229`/`D235`), and reports/refreshes cross-computer `offer_marks` (`h014`). |
+| `hub_sync` | Every 1 min (`ONLY_WHERE`: desktop w/ hub turn or offer reports, `11f5e43e`/`bbd2c4d5`; not in local mode, 2026-12-23) | Leases assigned hub accounts, downloads sealed files, uploads desktop imports (`D229`/`D235`), and reports/refreshes cross-computer `offer_marks` (`h014`). |
 | `check_for_update` | Every 6 h (installed desktop only) | Checks for newer stable Windows installers after 1h grace and stages verified SHA-256 downloads (**D247**). |
 
 *Note:* Three jobs (`verify_sweep`, `check_proxies`, `seller_health`) sit in `jobs.AUTO_DISABLED_JOBS` (`app/server/jobs.py`, D175) and remain paused unless re-enabled. Every active job writes a row the Dashboard reads, so a silently dead job shows as an ageing timestamp rather than an absence.
@@ -241,6 +257,15 @@ itself is named under the list, since it can be another disk (§5).
 
 Hourly (`backup_interval_seconds`, default 3600), automatic, encrypted. The newest 72 **sets**
 are kept (`backup_keep`), each of them whole, and there is no weekly tier.
+
+**A backup waits for the folder being copied** (**D264**). A set that falls due during an import
+is made when that folder ends, before the next folder of the queue begins; every other job goes
+on meanwhile, except that a selling run asked for in that wait starts after the set is made.
+Until 2026-12-23 it held every other job for as long as the import ran, which with 40,000 pairs
+was the better part of an hour. It still waits for a selling run that is going, as before, and
+while one is going the folders of the queue go on: the set is then made when the run has ended
+and the folder being copied at that moment has ended too. How long a set takes with a vault of
+40,000 accounts has not been measured (`todo.md` §50).
 
 **A set is three files with one stamp** (**D100**, review W1):
 
@@ -816,6 +841,8 @@ whether it answers, and the window says what it found.
   anybody at once — close the window and run `start.bat local`: whoever is on that PC's list
   signs in with the password it last knew, and no code.
 - **`set TGSELL_LOCAL_MODE=never`** in the window before `start.bat` keeps local mode off.
+- The jobs that need the server (`hub_sync`, `hub_lease_renew`, `bring_connections`) are not queued in
+  local mode, and start again when the server checks the sign-ins.
 - Nobody new can be added to a PC in local mode, and what the server would have checked is not
   checked: no code, and with `start.bat local` no seven days and no switch on the website. That
   is the price, written down in **D261**.
@@ -838,6 +865,35 @@ given up for good, ask the provider for these, or for the disk:
 | the website's own database and files | every account people sign in with, their authenticators and their switches | every account is made again there, each with a new authenticator |
 
 A PC's own `data\` folder was never on the server, and is as safe as that PC and its backups.
+**It is no copy of the server either:** a PC's backup sets hold that PC's database and vault and
+nothing of center, the hub or the website. GitHub's secrets are the pipeline's SSH access, and
+none of the keys below.
+
+**First of all: keep the disk (2026-12-23).** Until a copy has been opened somewhere else, the old
+server's disk is the only one there is.
+
+1. **Ask Contabo in writing** until what date the disk is kept, and that nothing on it is
+   deleted, reinstalled or given to another customer before then. Paying the bill to have it back
+   for a month costs less than what is on it.
+2. **Take the whole disk** where they offer it: a snapshot or an image, or their rescue system
+   and a copy from there. It cannot leave out something this list forgot.
+3. **Failing that, these, and all of them.** The two settings files first; they are small, and
+   the rest cannot be read without them:
+   - `/opt/saba-center/deploy/.env`. `HUB_MASTER_KEY` opens every account stored in the hub,
+     `HUB_INTAKE_PRIVATE_KEY` what clients have sent and the worker has not opened yet, and
+     `HUB_BLIND_KEY` finds a number among them. `CENTER_PEPPER` belongs to center's vault.
+   - `/opt/saba/infrastructure/contabo/.env`, the website's.
+   - the volumes and folders of the table above. Copy a database's volume while its container is
+     stopped, or make a dump.
+4. **Nothing is merged to `main` before the copy is made**, and no deploy is started by hand. A
+   deploy that finds the server writes to it, and `deploy/deploy.sh` makes new keys where it
+   finds none.
+5. **Two copies, on two disks, neither of them this PC's own**, encrypted: whoever has the
+   settings file and the volumes has every account. Never in git, in a chat or in an e-mail.
+6. **A copy is good when it has been opened**: both settings files name every key that
+   `deploy/docker-compose.yml` asks for (look at the names, never print the values); the hub
+   started from the copy on a machine with no way out to the internet opens one stored account;
+   center's vault opens. Only then is the old server given up.
 
 **A new server: where the pieces are.** There is no single runbook for it yet; these are the parts.
 

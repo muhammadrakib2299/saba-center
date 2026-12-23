@@ -32,8 +32,10 @@ import {
   Pill,
   Segmented,
   cx,
+  downloadFile,
 } from "../../components/ui";
 import { HealthScan } from "./HealthScan";
+import { emptyGroupSaid, reportGroupCounts, rowsLeftOutSaid } from "./manyFolders";
 import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
 import { shortReason } from "../../components/format";
@@ -88,6 +90,13 @@ export function ImportReportModal({
     [refused.data],
   );
   const verdict = verdictOf(report, data);
+  /* The report of a large import carries the rows that fit, those that need a person first
+     (D264): a line for each file of a 40,000-pair folder was a table of forty thousand rows
+     drawn at once. The counts above and on the groups are of the whole import. */
+  const leftOut = rowsLeftOutSaid(report, "import");
+  /* The server's count of the refused, not the size of the page of them fetched above: past
+     200 the tab read *Refused 200* and *Taken in* was too many by the rest. */
+  const groups = reportGroupCounts(report, refused.data?.total ?? refusedBy.size);
   /** Accounts this import created that still have no verdict — queued, leased, or left
    *  without one by a task that gave up. */
   const awaiting = data?.outcomes?.pending ?? 0;
@@ -304,23 +313,34 @@ export function ImportReportModal({
           value={view}
           onChange={setView}
           options={[
-            { value: "all", label: "All", count: report.items.length },
-            {
-              value: "imported",
-              label: "Taken in",
-              /* Minus the ones Telegram threw out afterwards, so the badge agrees with the
-                 list it opens. `report.imported` is what the *copy* did and never changes;
-                 the group is what is still standing. */
-              count: Math.max(0, report.imported - refusedBy.size),
-            },
-            { value: "duplicate", label: "Already held", count: report.duplicates_skipped },
-            { value: "quarantined", label: "Broken", count: report.quarantined },
-            ...(refusedBy.size > 0
-              ? [{ value: "refused" as const, label: "Refused", count: refusedBy.size }]
+            { value: "all", label: "All", count: groups.all },
+            /* Minus the ones Telegram threw out afterwards, so the badge agrees with the
+               list it opens (`reportGroupCounts`). */
+            { value: "imported", label: "Taken in", count: groups.imported },
+            { value: "duplicate", label: "Already held", count: groups.duplicate },
+            { value: "quarantined", label: "Broken", count: groups.quarantined },
+            ...(groups.refused > 0
+              ? [{ value: "refused" as const, label: "Refused", count: groups.refused }]
               : []),
           ]}
         />
       </div>
+
+      {/* The spreadsheet came off this dialog as a button (§184) because it held the twelve
+          lines the table already drew. It is offered here, and only here, when the table does
+          not hold them all: forty thousand lines are what a spreadsheet is for. */}
+      {leftOut && (
+        <p className="mt-2 text-sm text-muted">
+          {leftOut} ·{" "}
+          <button
+            type="button"
+            className="text-accent hover:underline"
+            onClick={() => downloadFile(api.importReportCsvUrl(report.import_id))}
+          >
+            Every row (.csv)
+          </button>
+        </p>
+      )}
 
       {report.items.length === 0 ? (
         <p className="mt-2 rounded-control border border-line bg-sunken px-2.5 py-2 text-sm text-muted">
@@ -333,7 +353,12 @@ export function ImportReportModal({
             rows={items}
             getKey={keyOf}
             searchable={false}
-            empty={<EmptyState compact title="Nothing in this group" />}
+            empty={
+              <EmptyState
+                compact
+                title={emptyGroupSaid(groups[view], report.items_left_out ?? 0, "import")}
+              />
+            }
             columns={[
               {
                 key: "number",

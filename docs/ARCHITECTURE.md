@@ -25,14 +25,14 @@ three facts:
 ┌───────────────▼──────────────────────────────────────────▼───────────────────┐
 │  FastAPI process  (* server-only routes on center.sabamobela.com via onAServer) │
 │                                                                              │
-│  api/       22 route modules · schemas · auth (gateway/DPoP) · redaction     │
+│  api/       23 route modules · schemas · auth (gateway/DPoP) · redaction     │
 │  ──────────────────────────────────────────────────────────────────────      │
-│  services/  93 modules (inventory, imports, selling, buyers, pricing, AI…)   │
+│  services/  99 modules (inventory, imports, selling, buyers, pricing, AI…)   │
 │  ──────────────────────────────────────────────────────────────────────      │
 │  domain/    PURE: classifier · price parsers · routing · states · sidecar    │
 │  ──────────────────────────────────────────────────────────────────────      │
 │  infra/     telegram gateway │ miniapp │ hub_client │ vault │ db │ secrets   │
-│  worker/    durable asyncio consumer in 7 lanes (49 handlers) · 30 jobs      │
+│  worker/    durable asyncio consumer in 8 lanes (51 handlers) · 32 jobs      │
 └──────┬───────────────┬──────────────────────┬────────────────┬───────────────┘
        │ SQLite (WAL)  │ filesystem           │ HTTP/DPoP      │ network
 ┌──────▼──────┐ ┌──────▼──────┐        ┌──────▼──────────┐ ┌───▼───────────────────────┐
@@ -92,11 +92,11 @@ moment its own task ends — `asyncio.wait(..., FIRST_COMPLETED)`, not `gather`.
 |---|---|---|---|
 | `interactive` | 2 | `lane_interactive_width` | `read_login_code`, `settle_offer`, `end_other_sessions`, `scrub_account`, `reset_cloud_password`, `remove_cloud_password`, `cancel_cloud_password_reset` |
 | `sell` | 4 | `lane_sell_width` | `sell_run`, `watch_hand_sale` |
-| `import` | 1 | `lane_import_width` | `import_path`, `import_delivery`, `export_chat_history`, `import_chat_history`, etc. — wider than one (`importing.one_import_at_a_time`, review I8) |
+| `import` | 1 | `lane_import_width` | `import_path`, `import_delivery`, `export_chat_history`, `import_chat_history`, etc. — wider than one (`importing.one_import_at_a_time`, review I8). One folder at a time is the design: several folders are a queue in this lane (**D264**), and the speed is inside the one import (`import_pairs_at_once`) |
 | `verify` | 4 | `verify_concurrency` | `verify_account`, `reproxy_and_verify`, `conversation_scan`, `provider_exit_and_verify` |
 | `sync` | 1 | `lane_sync_width` | price passes, buyer books, 5-min buyer history top-ups (`buyer_history_seconds=300`, D63) |
 | `maintenance` | 1 | `lane_maintenance_width` | sweeps (`twofa_sweep`, `unreachable_sweep`, `clear_sweep`, `delivery_sweep`), `read_proxy_balances`, `buyer_stats`, `cleanup_sold_accounts`, reconcilers, `ai_brief`, `check_for_update`, `center_keep_alive`, and hub jobs (`hub_handoff`, `hub_sync`, `hub_alerts_check`, `hub_anchor_copy`, wired in `11f5e43e` + `ONLY_WHERE`) |
-| `exclusive` | 1 | — | `backup` — **drains every other lane first**; while they empty, only a login-code read and a sale's sign-out are still admitted (review W4), and nothing is admitted once it has started |
+| `exclusive` | 1 | — | `backup` — **drains every other lane first**; while they empty, only a login-code read and a sale's sign-out are still admitted (review W4), and nothing is admitted once it has started. It does not begin to drain under a selling run, or under a folder being copied (**D264**): while an import is in flight the other lanes go on, and the import and sell lanes alone take nothing new (`HELD_WHILE_A_FOLDER_ENDS`), so the backup goes before the next folder and before a run asked for meanwhile. Under a run that is already going nothing is held, the next folder included |
 
 **A full lane contributes no kinds to the claim.** That single property is what lets an import
 run beside a selling run, and what stops four hundred queued verifications hiding either behind
@@ -178,6 +178,37 @@ slots of its own, so a click is not competing with a sweep for the same one.
 `conversation_scan`, which was the one that did not. A scan queued before a sale and leased after
 it would have signed us back in to an account the buyer was taking sole possession of, which is
 the exact condition that makes a buyer refuse to pay (**B7b**, **D46**).
+
+### 4.1 What a stock of tens of thousands asks of the code (D264)
+
+The owner imported more than 40,000 account files on 2026-12-23 and the app stopped answering.
+Nothing was slow in the database: the code built a Python object for each account or exit in
+order to count them, and named every account in one statement (SQLite takes 32,766 names). What
+holds since, and what a new query is reviewed against:
+
+- **Count, never load.** A figure on a page is a `COUNT` or a `GROUP BY`
+  (`readiness.tally`, `proxies.counts`, `proxy_provider._exit_counts`, the bell). The time
+  of a statement is not the time of a request: 50 ms of SQL was 17 s of objects.
+- **No statement names one value for each account.** A set is asked about by a join or a
+  sub-query, or in parts of 900 (`infra/db.in_parts`).
+- **A page reads its own page,** and an answer has a size: rows that need a person first, the
+  counts of everything, and a field that says what was left out (`items_left_out`, the 500 exits
+  of `GET /proxies` beside `GET /proxies/counts`). A list that is cut is filtered by the database,
+  and a table sorts its rows itself only when they are all there (`exitList.everyExitIsShown`).
+- **Long work is asked for, then asked about.** A pre-scan (`services/prescans.py`) is started by
+  `POST /imports/prescans` and read by `GET /imports/prescans/{id}`; it lives in memory, one
+  folder is read at a time, fifty may be unfinished at once, and giving it up stops it. A check
+  of more than 100 exits is queued in parts of 500.
+- **Several folders are one request and one queue** (`POST /imports/batch`, at most 50). They are
+  taken one after another by the import lane; the page shows the queue.
+- **A request looks first and writes last.** Its first write takes SQLite's one writer until the
+  request ends, so nothing on a disk or a network is done after it: the batch request looks at
+  every folder, then queues them.
+- **One import holds several pairs in hand** (`import_pairs_at_once`, default 4): the files of
+  the pairs are written side by side, and each pair still has its own lock, its own transaction
+  and its own commit, counted in the folder's order.
+- **The queue is read by an index** (`e7b2c4a9d615`): the claim, the tasks of an account, and the
+  two orders Inventory is read in.
 
 ## 5. The Telegram gateway
 
@@ -523,42 +554,43 @@ Besides `GET /events` (`services/live`), two dedicated SSE streams are live:
 
 ### Backend (`app/server/`, `app/hub/`, `app/mcp/`)
 
-*Verified on 2026-11-29: `app/server/` holds **22** route modules, **93** services (incl. 5 under
-`services/ai/`), **49** worker handlers, **30** scheduled jobs, **48** SQLite tables across **90**
-Alembic migrations (head `a8c4e9f1b2d3`), **70** `Settings` fields (`config.py`), and **34** UI
-overrides (`app_settings.py`). Beside it live `app/hub/` (**28** files, **16** PostgreSQL 18 RLS
-tables, **14** migrations `h001`–`h014`) and `app/mcp/` (local stdio MCP).*
+*Verified on 2026-12-23, by counting: `app/server/` holds **23** route modules, **99** services
+(incl. 6 under `services/ai/`), **51** worker handlers in **8** lanes, **32** scheduled jobs,
+**48** SQLite tables across **94** Alembic migrations (head `e7b2c4a9d615`), **72** `Settings`
+fields (`config.py`), and **33** UI overrides (`app_settings.py`). Beside it live `app/hub/`
+(**28** modules at its top, **16** PostgreSQL 18 RLS tables, **14** migrations `h001`–`h014`) and
+`app/mcp/` (local stdio MCP).*
 
 ```
 app/server/
-├── main.py                  # FastAPI app + lifespan, ActorContext, loopback/proxy guards, 22 route modules
+├── main.py                  # FastAPI app + lifespan, ActorContext, loopback/proxy guards, 23 route modules
 ├── serving.py  banner.py    # uvicorn + proxy-header config; start banner
 ├── preflight.py             # pre-serve checks
-├── config.py                # pydantic-settings — 70 settings in docs/env.md; no .env is read (D101)
-├── worker.py                # durable consumer + 49 @handler task kinds across 7 lanes
-├── lanes.py  jobs.py        # lane widths/balancer (D74); 30 scheduled jobs (4 SWITCHES, 4 ONLY_WHERE, 3 AUTO_DISABLED)
-├── schema.py                # ensure_schema() — upgrades SQLite to head a8c4e9f1b2d3 at startup
+├── config.py                # pydantic-settings — 72 settings, each in docs/env.md; no .env is read (D101)
+├── worker.py                # durable consumer + 51 @handler task kinds across 8 lanes
+├── lanes.py  jobs.py        # lane widths/balancer (D74); 32 scheduled jobs (4 SWITCHES, 6 ONLY_WHERE, 3 AUTO_DISABLED)
+├── schema.py                # ensure_schema() — upgrades SQLite to head e7b2c4a9d615 at startup
 ├── cli.py                   # doctor · import · accounts · stats · verify · proxy-refresh · buyers · reconcile · sales · backup · users · serve
 ├── tools_setup.py           # Account Lab tool downloader/verifier (D95)
 ├── api/
 │   ├── deps.py  errors.py  schemas.py  reference.py  downloads.py  delivery_guard.py  idempotent.py  openapi.py  callers.py
 │   └── routes/  accounts  ai  api_keys  approvals  auth  buyers  cleanup  device_permissions  health
-│                hub  imports  mcp  me  network  ops  sales  sellers  selling  site_settings  tglab  users  window
-├── services/                # 93 modules (incl. services/ai/: assistant, providers, tools, context, __init__):
+│                desktop  hub  imports  mcp  me  network  ops  sales  sellers  selling  site_settings  tglab  users  window
+├── services/                # 99 modules (incl. services/ai/: assistant, providers, schedule, store, tools, __init__):
 │   │                        # inventory · importing · hub · hub_mode · hub_offers · cloud_password · selling · ...
 ├── domain/                  # PURE — stdlib only, zero I/O or Telethon
 ├── infra/                   # db (48 tables) · telegram/ (ONLY place Telethon lives) · miniapp/ · hub_client · vault · secrets
-└── migrations/              # alembic — 90 revisions, head a8c4e9f1b2d3_hub_offer_marks.py
+└── migrations/              # alembic — 94 revisions, head e7b2c4a9d615_a_large_inventory_is_read_by_an_index.py
 ```
 
-**34 settings** in `services/app_settings.py` can be toggled without a restart (including hub
+**33 settings** in `services/app_settings.py` can be toggled without a restart (including hub
 switches `work_from_the_hub`/`send_imports_to_the_hub`, `clear_cloud_passwords_automatically`, AI
 settings on server, safety/lanes/backups).
 
 ### Frontend & Desktop (`app/web/`, `desktop/`, `client-desktop/`, `deploy/`)
 
-*Verified on 2026-11-29: React 19 + TypeScript 7 + Vite 8 + Tailwind 4, **459** node tests across
-61 files, `check-contrast.mjs` (52 text pairs + 4 focus pairs per theme), `style-gate.mjs` (empty
+*Verified on 2026-12-23: React 19 + TypeScript 7 + Vite 8 + Tailwind 4, **527** node tests across
+67 files (64 beside the code, 3 in `scripts/`), `check-contrast.mjs` (52 text pairs + 4 focus pairs per theme), `style-gate.mjs` (empty
 allow-list). Also `desktop/` (`v0.2.3` shipped, `0.2.4` on `dev` with **D251** data-folder move; 11 `node --test` files), `client-desktop/` (`v0.1.0`, clients'
 sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, `hub`, `hub-staff`,
 `hub-worker`, `hub-postgres`, `hub-migrate`).*
@@ -568,7 +600,7 @@ sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, 
 | Concern | Single PC | Live Hosted & Fleet (`2026-11-29`) |
 |---|---|---|
 | Process model | FastAPI + worker + scheduler in one process | Docker `saba-center` + `hub` + `hub-staff` + `hub-worker` + `hub-postgres` |
-| Database | SQLite WAL (48 tables, 92 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
+| Database | SQLite WAL (48 tables, 93 revs) | SQLite WAL on center/PCs + PostgreSQL 18 (16 RLS tables, `h001`–`h014`) on hub |
 | Buyers & concurrency | 4 active buyers (`bot_chat` + `mini_app`); concurrent runs per free connected seller | Same core engine (`domain/`, ports, lanes) unchanged |
 | Auth | `center.sabamobela.com` gateway (**D115**) + PIN (**D80**); a PC started from source checks its own sign-ins while the gateway is closed (**D261**) | Two-step sign-in (**D207**), Keep me signed in (**D208**), browser PKCE + DPoP (**D210**), `sabamobela.com` IdP |
 

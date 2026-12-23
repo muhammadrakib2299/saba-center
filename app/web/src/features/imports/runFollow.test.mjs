@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { runToFollow, scanSettles } from "./runFollow.ts";
+import { runToFollow, scanPollMs, scanSettles, workPollMs } from "./runFollow.ts";
 
 /* Found on the owner's installed app, 2026-11-29 (0.2.3): *This page could not be drawn* on
    Imports, React's "Maximum update depth exceeded", thrown from the title of *Take delivery*.
@@ -80,4 +80,40 @@ test("a run handed back while the list still names it is not picked up again", (
   state = { taskId: null, importId: null, finished: 1 };
 
   assert.equal(runToFollow([live], state), null);
+});
+
+/* With a dozen folders queued (D264) the copy goes on for an hour, and the panel followed
+   whatever was running: *Start over* handed the folder step back and the next poll took it
+   away again, so nothing could be added to the queue until the queue was empty. */
+
+test("a panel the operator has taken back follows nothing until asked to", () => {
+  assert.equal(runToFollow([live, queued], { ...nothing, letGo: true }), null);
+  assert.equal(runToFollow([live], { ...nothing, letGo: false }), live);
+});
+
+/* The scan's answer is read from every account of the import. Every second and a half is
+   right for forty accounts, whose dials end while the operator watches; for forty thousand it
+   was a question that takes the server a moment, asked for hours. */
+
+test("a large import's health scan is asked about less often", () => {
+  assert.equal(scanPollMs(0), 1500);
+  assert.equal(scanPollMs(40), 1500);
+  assert.equal(scanPollMs(300), 1500);
+  assert.equal(scanPollMs(301), 4000);
+  assert.equal(scanPollMs(3000), 4000);
+  assert.equal(scanPollMs(3001), 10000);
+  assert.equal(scanPollMs(40000), 10000);
+});
+
+/* While anything is pending the page re-reads the history, the held-aside files and the health
+   of the app every three seconds, to keep counts that are moving true. A health scan of forty
+   thousand accounts is pending for hours, and three requests every three seconds for hours is
+   the page keeping the server from the work it is waiting on. */
+
+test("with a great deal waiting, the page looks less often", () => {
+  assert.equal(workPollMs(0), 3000);
+  assert.equal(workPollMs(40), 3000);
+  assert.equal(workPollMs(3000), 3000);
+  assert.equal(workPollMs(3001), 10000);
+  assert.equal(workPollMs(40008), 10000);
 });

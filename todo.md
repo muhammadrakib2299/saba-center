@@ -10,7 +10,36 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-12-22 (`C:\Projects\SBPro\saba-center`, a PC cloned that day; `dev`, version 0.2.4)
+## Now — 2026-12-23 (`C:\Projects\SBPro\saba-center`; `dev`, version 0.2.4)
+
+**2026-12-23, D264 -- on `dev`, pushed, not merged (§50).** The owner imported more than 40,000 account
+files; the app then stopped answering and Inventory did not open. Reproduced on a scratch database of
+40,000 made-up accounts and exits (the owner's data was not on this PC): past 32,766 accounts the
+stock's count raised an error on every page, and the pages counted by building every account and
+exit. Mended (**D264**): counts are asked of the database, a page reads its own page, long answers
+have a size. The import flow is rebuilt for many folders: a folder a line (fifty at most), one table
+of pre-scans, one request, a queue; a pre-scan says how far it is; four pairs in hand; a backup waits
+for the folder being copied and holds the next folder and the next run. Reviewed the same day, and
+what the review found is mended (`bugs.md`). Run on a scratch copy with twelve folders of made-up
+pairs: all twelve pre-scanned and queued, the first imported at 14.4 pairs a second with every page
+answering; the PC's own clean-up of the temp folder then deleted the scratch files, so **nothing was
+seen at 40,000 in a running app**. **Next, the owner's:** close and start the app when no import runs
+(the database takes four indexes then), and say whether it answers with the real stock. What is still
+slow at that size, and what the review left open, is listed in §50.
+
+**2026-12-23 -- on `dev`, pushed, not merged.** A number a buyer has is not dialled by any door or
+pass, also when only the buyer's chat says so, **unless it is for sale** (**D140**, §43, §44). A
+connected account that Telegram signs out is shown as signed out, with a warning (§44). The paths
+stored under the old data folder are followed whichever separator they are written with (§43). The
+app on the owner's PC runs with it since 02:25 that day. **Before anything else, the owner's:** Contabo
+is asked in writing to keep the old server's disk (`docs/OPERATIONS.md` §13).
+
+**2026-12-23, later -- on `dev`, pushed, not merged (§49).** The numbers for sale that a buyer already
+has are put to a person on Inventory (**D263**); the proxy check asks Telegram itself; local mode queues
+nothing for the closed server; an index, a price pass that gives its account back, and two tests.
+**Next, the owner's:** close and start the app when no import is running (the database is updated then,
+and a copy is kept first), connect the Telegram account again, answer the list on Inventory before the
+next run, and watch what the stricter proxy check says of the exits.
 
 **Also 2026-12-22, later -- Claude Code is set up for the repository (D262, §42).** `CLAUDE.md`,
 `.claude/settings.json`, five skills and two review agents are tracked. Start a new Claude Code
@@ -19,8 +48,8 @@ session in the folder, or open `/hooks` once, for them to load. Nothing of the a
 **Now, 2026-12-22, evening -- the server is closed, and the project runs from source on a PC.**
 The one server behind center.sabamobela.com, hub.sabamobela.com and sabamobela.com
 (185.174.252.24, Contabo) was switched off over a bill; all four names time out. The owner means to
-buy a server from another provider; no date. `main` = `c807c6c0` (PR #162) is the last thing
-deployed; `dev` is ahead of it and takes all of today's work (the owner: no other branch). Done
+buy a server from another provider; no date. `c807c6c0` (PR #162) is the last thing deployed;
+`main` is `2d1d0945` (PR #163, merged that day, its deploy failed: §43). `dev` takes all of today's work (the owner: no other branch). Done
 today, §41: `start.bat` mended (the list is there), and **local mode** (**D261**), so that a PC can be
 signed in to while the sign-in server gives no answer. **Next, the owner's:** sign in on this PC in
 local mode (an email and a password chosen there, the recovery key saved somewhere that is not this
@@ -2107,7 +2136,161 @@ The owner: *"our system can't sell automatically to botstart"*. Read from the re
       agent files, the ignore rules, the secret scan (`SESSION.md`, this day's entry)
 - [!] The owner: start a new Claude Code session in the folder (or open `/hooks` once) and trust
       the folder, so the settings and the hook load; `/permissions` and `/hooks` show them
-- [!] The owner: `git config user.name` and `git config user.email` on this PC. It has none, and
-      this day's two commits carry the author of the commits before them
+- [x] The owner: `git config user.name` and `git config user.email` on this PC. It had none, and
+      this day's two commits carry the author of the commits before them. *Set, seen 2026-12-23*
 - [ ] When center answers again and a key can be made: add the app's MCP server to your own
       user settings, never to a file in this folder (`docs/MCP.md`)
+
+## 43. A number a buyer has is not dialled by *Verify*; paths with either separator (2026-12-23)
+
+- [x] `inventory.refuse_dial` and `inventory.fresh_exit_can_reach` ask the books as the import does
+      (`tests/test_verify_does_not_dial_a_number_a_buyer_has.py`)
+- [x] `data_folder._moved` compares with either separator; the test red on this PC since
+      2026-12-22 is green (`tests/test_stored_paths_follow_the_renamed_data_folder.py`)
+- [x] Committed and pushed to `dev` on the owner's word, 2026-12-23. `main` is as it was
+- [x] The seven other ways to dial such a number: refused where the dial is built
+      (`verification.build_credential`), at each door in words, and left out by the two passes
+      (`tests/test_no_door_dials_a_number_a_buyer_has.py`)
+- [x] What the review of it found: the end of a waiting period, numbers not set aside but not for
+      sale either, TG Lab, a fresh exit queued earlier, and a question that took 8.6 seconds
+- [x] An index for *which buyer has this number* (`buyer_messages.event_phone`), on the owner's word
+      (§49). The live database gets it at the app's next start
+- [x] `price_sync`: close an account whose *who are you* raises (§49)
+- [!] **The owner, urgent:** the old server's disk, kept and copied whole (`docs/OPERATIONS.md` §13).
+      No copy of it was found on this PC on 2026-12-23 (searched by file name), and GitHub holds
+      only the pipeline's SSH access
+- [ ] `main` is `2d1d0945` (PR #163, merged 2026-12-22). Its checks passed and its deploy stopped at
+      a server that does not answer (run `51099545601`). Nothing more goes to `main` before the old
+      server's disk is copied: a deploy that finds a server writes to it
+
+## 44. What the owner's imports of 2026-12-22 and 23 showed (`bugs.md`, 2026-12-23)
+
+- [x] A receipt known only from the buyer's chat holds its number back (**D140**)
+      (`tests/test_a_receipt_read_in_the_chat_holds_the_number_back.py`)
+- [x] Whoever reads *dead* from a connected account files it signed out, and the bell says so;
+      `seller_health` stays off (**D175**)
+      (`tests/test_a_signed_out_account_does_not_read_connected.py`)
+- [x] The owner started the app again on 2026-12-23 at 02:25, so it runs with both
+- [!] The owner: connect the Telegram account again (*Profile*, *Reconnect*), if it is not yet
+- [!] The owner: numbers **for sale** that a buyer has. They are not asked about, because a run dials
+      what is for sale. Of 82 noted *sold before* and not held, 5 had signed in at the last count.
+      Read the note before verifying or selling one: *took it* or *would not verify it* is a number
+      the buyer has, *refused it* is not
+- [x] Set those aside by the app instead of by eye: it finds them, as soon as a receipt is read, and
+      asks a person before any is moved (**D263**, §49)
+
+## 45. The proxy check asks what *Fresh exit* asks (`bugs.md`, 2026-12-23; done, §49)
+
+- [x] `proxies.probe` connects to `api.telegram.org:443`, not to a data centre, and passes exits that
+      then fail to carry Telegram. Ask `exit_carries_telegram`, as *Fresh exit* has since 2026-11-18
+
+## 46. Jobs that cannot run in local mode are not queued (`bugs.md`, 2026-12-23; done, §49)
+
+- [x] `hub_sync` (once a minute) and `bring_connections`: skipped each time, with a warning each time
+
+## 47. A test asks the real internet (`bugs.md`, 2026-12-23; done, §49)
+
+- [x] Stand in for the *Device access* page's internet check and for the look-up of this PC's own
+      address, and keep every connection out of the PC blocked in `tests/conftest.py`, so that a new
+      one fails
+
+## 48. A test waits for the launcher and not for the server (`bugs.md`, 2026-12-23; done, §49)
+
+- [x] `tests/test_a_stale_lock_never_blocks_a_start.py`: after `kill()`, wait for the server's own
+      process (`server.pid`) before asking for its lock
+
+## 49. Numbers for sale that a buyer has, the proxy check, and what was open beside them (D263, 2026-12-23)
+
+- [x] `services/with_a_buyer.py`, its three calls, the banner, the list and the notice
+- [x] `proxies.probe` asks a data centre; `no_telegram`; the account's own data centre where it is known,
+      *Change proxy* among them
+- [x] Local mode: `hub_sync`, `hub_lease_renew` and `bring_connections` are not queued
+- [x] The index (`d1a6f3c8b047`), the price pass, no test out of the PC, two tests a busy PC failed
+- [x] Seen on a scratch copy in a browser: the banner, the bell, the list, both answers
+- [ ] The proxy check against the real Telegram: the first check on the owner's PC is the proof. If many
+      exits read *degraded* that then sign accounts in, the question is wrong, not the exits
+- [!] The owner: close and start the app when no import runs; the database is updated then
+- [!] The owner: answer the list on Inventory before the next run. Until then a run can offer them
+- [x] A backup due during a long import holds every other job until the import ends (`bugs.md`,
+      2026-12-23, later): let the drain wait for an import as it waits for a run (done, **D264**, §50)
+- [ ] *Device access* asks Windows for its version by a query that failed once under load, and the test
+      process ended after it (`bugs.md`): read it another way if it is seen again
+- [ ] A set-aside number whose own sale owes a sign-out and has no exit: released by hand only
+
+## 50. A stock of tens of thousands, and folders as a queue (D264, 2026-12-23)
+
+Asked by the owner after more than 40,000 account files were imported and the app stopped answering:
+the causes and their cure, twelve folders handed over at once, and a better pre-scan and import.
+The defects, each with its test, are in `bugs.md` (2026-12-23, D264); the reasons in D264.
+
+- [x] The stock is counted by groups, in the database: the footer, Inventory's header, the *Ready* tab
+- [x] A page of Inventory reads its own rows; the sold filters are the database's
+- [x] The health scan is read by groups and queued in one statement; the claim reads an index
+      (migration `e7b2c4a9d615`, four indexes)
+- [x] No statement names one value for each account (`infra/db.in_parts`, 19 places)
+- [x] The pre-scan is asked for, then asked about (`services/prescans.py`): how far it is, *Stop*,
+      and an answer with a size (48 exits tried, 1,000 rows, the counts of everything)
+- [x] Several folders: a folder a line, one table of pre-scans, `POST /imports/batch`, a queue on
+      the page with *Watch* and *Cancel*
+- [x] One import holds four pairs in hand (`import_pairs_at_once`); each pair still commits alone
+- [x] The report of an import, the list of exits, the proxy account card and the bell: counted, cut,
+      and said (`items_left_out`, `GET /proxies/counts`)
+- [x] A check of more than 100 exits is queued in parts of 500
+- [x] A backup waits for the folder being copied and holds the next folder and the next run
+      (§49's open line). Under a run that is already going nothing is held: a decision, in D264
+- [x] Seen on a scratch copy in a browser, with made-up accounts and the in-memory Telegram: twelve
+      folders pre-scanned and queued, a folder of 1,300 (progress, the cut review, the report and
+      its spreadsheet), the queue cancelled, the exits list cut at 500 and its check queued
+- [x] Reviewed by the project's `code-reviewer` (it edits nothing). Mended, each by a test that
+      failed first: the batch request looks at every folder before it writes; a backup's wait holds
+      the next run too; fifty unfinished pre-scans at most (409 past that), the answer there before
+      *done*, *File Read* on the answer, a reader that reads as whoever asked; the exits table sorts
+      only a whole list and has no column filters; the report's counts are the server's; *Watch*
+      gives pre-scans up; a failed question is asked again; past fifty folders the page says so
+      before reading; a group of thousands no longer opens as *Nothing*; a test that could not fail
+- [x] Run on a scratch copy (port 8791, in-memory Telegram, local mode, a made-up owner) with twelve
+      folders of 3,334 made-up pairs: all twelve pre-scanned in 482 s, one folder at a time, each
+      row saying how far it is; queued by one press; folder 1 imported in 231 s (14.4 pairs a
+      second) while every request the pages make was asked every 20 to 25 s: 1,134 answers, none
+      failed, the middle one 188 ms during the import and the slowest 4.9 s (the stock's count, once)
+- [ ] **Not seen at 40,000 in a running app.** The run above ended at 5,598 accounts: the PC's daily
+      clean-up of the temp folder deleted the made-up deliveries and the scratch copy under it
+      (`bugs.md`, NOT OURS). The figures at 40,000 are of single requests against a made-up database
+- [!] The owner: close and start the app when no import runs. The database takes four indexes then,
+      and a copy of it is kept first, so the disk needs room for one more copy
+- [!] The owner: say whether the app answers with the real stock. Nothing here was seen on it
+- [ ] `GET /accounts/stats` takes about 0.6 s at 40,000 accounts and every page asks it every 30
+      seconds; `GET /accounts/facets` 0.5 to 0.6 s. Enough to answer; a kept count would be less
+- [ ] Inventory's *All* rows is 2,000 rows: 2.9 s at 40,000 accounts, 0.12 s of it in the database.
+      The rest is building the rows, and the table draws all of them
+- [ ] `unreachable_sweep` takes 1.4 s a pass at 40,000 accounts (1.2 s in two statements)
+- [ ] The hourly backup with a vault of 40,000 accounts was not measured. It copies the database and
+      packs the whole vault while nothing else runs
+- [ ] The parts of a queued exit check hold the `maintenance` lane (width 1) while they run
+- [ ] A whole delivery of 40,000 pairs was not timed again with four pairs in hand: about three
+      times as fast on a smaller one, and 14.4 pairs a second for 3,334 in the running app (at that
+      rate 40,000 are about 46 minutes; not seen). Beside a health scan it was slower (about 6 to 9
+      pairs a second seen): both write, and the database takes one writer. One pair, alone, is
+      62 ms: 30 ms of it is three files opened and confirmed by the disk, 5 ms the commit
+- [ ] Inventory says *Totals do not reconcile; bulk actions paused* while the stock moves: the
+      list and the counts are two requests of two moments. Seconds with a small stock, most of the
+      time while tens of thousands are imported or scanned. Older than this work; the likely mend
+      is one answer that carries both (`bugs.md`, 2026-12-23)
+- [ ] A queue whose folders have gone *completes* with nothing found, quietly. An import that
+      finds none where its pre-scan found thousands could say so
+- [ ] Giving a pre-scan up frees the page at once, and the one-folder turn only when the step in
+      hand returns (a listing, a read that stalls on a share). A `.zip` is unpacked inside the
+      request that starts its pre-scan
+- [ ] An unfinished pre-scan is shared by every tab and operator that asks about the folder: *Stop*
+      in one ends the other's row. *Stop* pressed while the start requests are being sent is lost
+- [ ] The picker of saved exits lists 500 at most (the failing first); *Watch* replaces what was
+      typed in the folder box with the watched folder
+- [ ] The health scan of tens of thousands of accounts is hours of dialling, by design
+- [ ] Named by a read-only sweep and not verified: other places that build a whole set
+      (`list_dead_tasks`, the ids of `resolve_quarantine`, `with_a_buyer.py`, `notifications.py`,
+      `selling.py` near its end, `live.py`, `hub_mode.py`, `api/routes/selling.py`,
+      `unreachable.due`, `scrubbing.sweep`, `possession.sweep`, `cleanup.run_cleanup_job`, the
+      exports) and a find-or-make race in `proxies.get_or_create`
+- [ ] History's *Hub* column says *going to the hub* for every import while the hub is closed. True,
+      and it does not say that the hub is closed
+- [ ] The Review's tiles write `1300` where the lines under them write `1,300`

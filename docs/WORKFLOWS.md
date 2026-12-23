@@ -58,7 +58,7 @@ source tree is never modified** (**[Q8]**).
 
 ```
 POST /api/v1/imports {source_path}  → 202, import row created
-        ▼   worker: import_path   (ONE PAIR AT A TIME — each committed on its own)
+        ▼   worker: import_path   (EACH PAIR COMMITTED ON ITS OWN — four in hand at a time, D264)
  1. scan     list *.session and *.json, pair by stem
  2. classify complete pair            → candidate
              session without sidecar  → quarantine(orphan_session)      [F2]
@@ -73,6 +73,7 @@ POST /api/v1/imports {source_path}  → 202, import row created
              **a number a buyer already has** — a sale it has not refused, or an
              open receipt — is taken in but SET ASIDE and NOT dialled, with a
              dated line naming the buyer; a person releases it by hand  [D140]
+             (every other dial refuses it too, but the sign-out that ends its sale)
  4. copy     into vault/accounts/<phone>/  (temp + fsync + rename)       [I1]
  5. derive   country from E.164 · proxy tuple → registry · api_hash and
              twoFA encrypted · canonical credential extracted            [B4, V2]
@@ -81,7 +82,8 @@ POST /api/v1/imports {source_path}  → 202, import row created
              → release the quarantine entry, note it in the report       [B2]
  8. enqueue  verify_account (the verify lane's width, `verify_concurrency`, default 4 —
              D74) · check_proxies naming ONLY the exits
-             these accounts use — and nothing at all when they use none, since an
+             these accounts use, in parts of 500 (D264) — and nothing at all when
+             they use none, since an
              empty scope is not "check them all" · optionally one conversation_scan
              per account that verification then proves sellable       (Workflow I)
  9. admit    Telegram's answer decides: alive/2FA stay, dead/banned leave inventory
@@ -89,6 +91,38 @@ POST /api/v1/imports {source_path}  → 202, import row created
         ▼   events: import.progress per pair
    IMPORT REPORT MODAL, then verification lands in the background
 ```
+
+**Before it, the pre-scan is asked for and then asked about (D264).** `POST /imports/prescans
+{source_path}` answers at once with an id; `GET /imports/prescans/{id}` says how far it is
+(*Listing the folder*, *Read 386 of 1,300 pairs*, *Trying the exits*) and, once it is done, the
+answer; `DELETE` gives it up, as *Stop* and *Start over* do. Nothing is copied. The pairs are read
+eight at a time; at most 48 of the folder's distinct exits are dialled, a sample spread across the
+folder, and the review says so (*of the 48 exits tried, out of 60*); the answer has at most 1,000
+rows, those that need attention first, beside the counts of the whole folder. Fifty pre-scans
+may be unfinished at once, as many folders as one request queues; one more is refused (409). It
+was one request that answered when the whole folder had been read, with a row for each pair and
+a dial for each exit: at 40,000 pairs it did not answer.
+
+**Several folders are one request and one queue (D264).** The folder box takes a folder a line,
+fifty at most, and past fifty the page says so before any folder is read. *Pre-scan N folders*
+reads them one after another into one table: a row for each
+folder with its pairs, new, already held, needing attention and exits failing; a folder that
+could not be read says why in its row and is left out of the import. *Import N folders* is
+`POST /imports/batch`: an import for each folder, taken in the order given by the import lane,
+one at a time. The queue is drawn under the panel (*Next*, *Waiting · 3 ahead*, *Importing 49 of
+120*) with *Watch*, *Cancel* for one and *Cancel the N waiting*, and folders can be added while
+it runs. A folder already waiting or being copied is not queued twice. The request looks at
+every folder before it writes anything, so nothing else waits while a disk is read. Twelve
+imports at the same moment were decided against: the database takes one writer, and the folders
+of one delivery share their exits.
+
+**A backup that falls due meanwhile waits for the folder being copied (D264).** Everything else
+goes on; the next folder and a selling run asked for in that wait start after the backup. While a
+run is already going nothing is held, and the backup is made when the run and the folder then
+being copied have ended.
+
+**The report of a large import answers with the rows that fit (D264):** 1,000 rows, those that
+need a person first, the counts of everything, and *Every row (.csv)* for the rest.
 
 **A password placeholder is never dialled** (`bugs.md`, 2026-11-18). A registrator writes a
 provider's placeholder where the password goes — `KOOKEEY_AUTHPWD-…`, `NODEMAVEN_PROXYPWD` — and
@@ -110,9 +144,16 @@ carries Telegram — a plain `req_pq_multi` to the data centre named in the acco
 through the exit, never the account's key (`reproxy.py`, gateway `exit_carries_telegram`). An
 answer keeps the exit (a working exit is never changed); a line closed at once, a provider's web
 page, a reset or a timeout counts as the exit's miss, and the first fresh exit in the account's
-own country that answers the same question takes the account before it is verified. The proxy
-health check and the import preview still probe `api.telegram.org`, which says only that the
-exit opens a connection: two exits passed it on 2026-11-18 and could not carry Telegram.
+own country that answers the same question takes the account before it is verified.
+
+**Every other check of an exit asks the same question since 2026-12-23**: the health check (after an
+import and from its button; its hourly job is switched off, **D175**), the
+import preview, *Test*, the connect of a proxy account and *Change proxy*. Until then they opened a
+connection to `api.telegram.org`, which says only that the exit opens a connection: 972 of 973
+checks said *ok* on the owner's PC while 48 dials through the same gateway failed. The data centre is
+the one in the session of an account on that exit, or Telegram's first where there is none. An exit
+that connects and carries no answer reads `no_telegram`: *degraded*, and *dead* after three in a
+row, like any other miss. `domain/telegram_hello.py` has the question; no key and no account is in it.
 
 **The full pipeline is not optional.** These were three operator switches; they were removed
 from the screen and forced on in the backend (SESSION §58). A half-checked import is a
@@ -299,6 +340,16 @@ until 2026-11-18) turns the ladder off; the *Fresh exit* button stays either way
 2026-10-18 to 2026-11-18 the ladder was off whatever that switch said (**D175**). Each stuck row
 on Inventory says when it is tried again — *unreachable · retry in 2h 5m* — from the row's
 `retry_at`, or that nothing retries it and which two buttons are a person's.
+
+**A number for sale that a buyer already has is asked about too (D263).** The import holds such a
+number back; one that was in stock before the buyer's receipt was read stays for sale, and a run could
+offer it to somebody else. The app finds them in the books and moves none: a banner on Inventory and
+a notice in the bell open the list, with the buyer, the day and why. *Set aside* files the ticked
+numbers as the import does. *Keep for sale* is a person's word that the buyer does not have them,
+about what the row said; the number is asked about again when the books say something else. A release
+by hand is the same word, about what this PC had read by then. A number whose sale stands cannot be
+kept: no run offers it to anybody else before that sale is marked refused. **Until somebody answers,
+a run can still offer the ones known from a receipt or a chat.**
 
 Rejection keeps the evidence. The pair is copied into quarantine with Telegram's verdict in
 `note` *before* the vault directory goes, and `account.rejected` is audited against the phone,
@@ -883,7 +934,8 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
         └─ D57, unchanged: from the account's own connection, before a hand-over
            and never after one, and Telegram refuses it for a day after signup.
            Nobody has to remember that date: the hourly `possession_sweep` does
-           it the moment the day is up and the row goes ready on its own, so this
+           it the moment the day is up and the row goes ready on its own (not a number
+           a buyer has: that one stays where it is, D140), so this
            button — and its bulk form — are ways of asking *sooner*.
            *Never after* is enforced since 2026-11-11 (review S3): a number a
            buyer has — `offered` by a run, `offered` by hand once a login code
@@ -1287,7 +1339,10 @@ directory.
 **A connected account is then kept honest and managed:**
 
 ```
-every 5 min    seller_health sweep: a cheap whoami ONLY per authorised account, never stock (a
+at each read   whichever pass asks the account who it is (prices: every minute) files a signed-
+               out one: authorized=0, a reconnect reason, a warning in the bell
+every 5 min    (switched off, D175)
+               seller_health sweep: a cheap whoami ONLY per authorised account, never stock (a
                snapshot enumerates up to 500 dialogs — doing THAT every few minutes earns a flood
                wait, §49 E — so the routine sweep is whoami only) · a DEAD session flips
                authorized=0 with a reconnect reason (never a sign-out) · UNREACHABLE never
@@ -1764,7 +1819,7 @@ ever wanted, reintroduce it then.
 
 The import worker scans once, commits each account pair atomically, and publishes throttled progress. The file-copy phase is kept separate from Telegram verification: the copy task can finish while the health scan continues to verify sessions and proxy exits. This makes the final report accurate without holding the import transaction open during network work.
 
-ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes.
+ZIP review does not need to pay the extraction cost twice. An unchanged archive reuses its validated staging tree between preview and accepted import; changing the archive invalidates that tree. Same-named archives from different source locations are isolated by their source identity. Never raise import concurrency to make this faster: overlapping deliveries can race on phone uniqueness. If more throughput is needed, tune the separate verification lane gradually and monitor Telegram/proxy outcomes. Inside one import, four pairs are in hand at a time since **D264** (`import_pairs_at_once`, `docs/env.md`): their files are written side by side, one number is never in hand twice, and each pair writes its rows alone and commits alone. That is one delivery made faster, not two deliveries overlapping.
 
 `start.bat` validates the project virtual environment before using it (the one launcher
 since 2026-11-09; `desktop.bat` hands to it, and `tunnel.bat` was removed in **D219**). If its recorded Python installation is gone, the stale environment is removed so the next startup can rebuild it with a working interpreter. One that a first start, cut short, left without its pip is made again before anything is installed into it (2026-12-22).

@@ -19,6 +19,7 @@ import {
   type Tone,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { folderParts } from "./manyFolders";
 
 /* ============================================================ error messages */
 
@@ -80,10 +81,11 @@ export const PREVIEW_GROUPS = [
 /** What the exit answered when the preview dialled Telegram through it.
  *
  *  A bare TCP connect proves almost nothing — a dead exit accepts TCP and so does a wrong
- *  password — so the preview runs a real SOCKS5 handshake. "gone" and "rejected our
+ *  password — so the preview runs a real SOCKS5 handshake and waits for Telegram's answer. "gone" and "rejected our
  *  credentials" need different fixes, and the second is invisible to every cheaper check. */
 export const EXIT_LABEL: Record<string, string> = {
   reachable: "reachable",
+  no_telegram: "does not carry Telegram",
   auth_failed: "credentials rejected",
   refused: "refused",
   unreachable: "not answering",
@@ -377,6 +379,21 @@ export function Outcome({
           {value}
         </span>
         <span className="text-muted">{label}</span>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** A folder by its own name, with where it is beneath: History's way of showing a source, for
+ *  the table of several folders and the queue (D264). The folders of one delivery differ in
+ *  their last part, so a path cut at its end drew twelve rows alike. The whole path is the tip. */
+export function FolderName({ path, className }: { path: string; className?: string }) {
+  const { name, parent } = folderParts(path);
+  return (
+    <Tooltip tip={path}>
+      <span className={cx("block min-w-0", className)}>
+        <span className="block truncate font-mono text-xs text-ink">{name || path}</span>
+        {parent && <span className="block truncate text-2xs leading-tight text-faint">{parent}</span>}
       </span>
     </Tooltip>
   );

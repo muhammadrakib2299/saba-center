@@ -14,6 +14,12 @@
  * There is no separate confirm step. An import copies and never moves (**B20**) and duplicates
  * are a normal outcome (**B1**), so there is nothing to be sure about that Review does not
  * already say.
+ *
+ * **Several folders** (D264). The folder box takes one path a line. One folder walks the rail
+ * as it always did; several are pre-scanned into a table (`BatchReview`) and imported as a
+ * queue, one import each in the order typed, which the page draws under this panel
+ * (`ImportQueue`). The pre-scan says how far it is and can be stopped: it is asked for and
+ * then asked about, where it was one request that lasted as long as the folder was large.
  */
 
 import { useRef, useState } from "react";
@@ -31,7 +37,9 @@ import {
   plural,
   useArrivals,
 } from "../../components/ui";
+import { BatchReview } from "./BatchReview";
 import { HealthScan } from "./HealthScan";
+import { prescanSaid } from "./manyFolders";
 import { PreviewReview } from "./PreviewReview";
 import type { Stage } from "./useImportRun";
 import type { useImportRun } from "./useImportRun";
@@ -115,8 +123,9 @@ export function ImportWizard({
             onOpenTwofaWaiting={onOpenTwofaWaiting}
           />
         )}
-        {stage === "prescan" && <PrescanStep path={run.path} />}
-        {stage === "review" && run.preview && (
+        {stage === "prescan" && !run.many && <PrescanStep run={run} />}
+        {(stage === "prescan" || stage === "review") && run.many && <BatchReview run={run} />}
+        {stage === "review" && !run.many && run.preview && (
           <PreviewReview
             preview={run.preview}
             stale={run.pathChanged}
@@ -156,8 +165,10 @@ function SourceStep({
   onOpenAccounts: (importId: number) => void;
   onOpenTwofaWaiting: () => void;
 }) {
-  const ready = run.path.trim().length > 0;
-  const folders = run.folders.data ?? [];
+  // More folders than one request takes are said here, before any of them is read.
+  const ready = run.folders.length > 0 && run.tooMany === null;
+  const several = run.folders.length > 1;
+  const recent = run.recent.data ?? [];
   // The copy on a server (D125) cannot open a folder on the operator's PC: the path box there
   // could only ever answer "could not be opened" (twice on 2026-11-18). The upload box below
   // is the way in, so on a server it is the only one offered.
@@ -175,26 +186,56 @@ function SourceStep({
       {run.finished !== null && (
         <FinishedStrip run={run} onOpenAccounts={onOpenAccounts} onOpenTwofaWaiting={onOpenTwofaWaiting} />
       )}
+      {run.refused.length > 0 && (
+        <Callout
+          tone="warn"
+          compact
+          title={`${plural(run.refused.length, "folder")} could not be queued`}
+          action={
+            <Button size="sm" variant="ghost" onClick={run.dismissRefused}>
+              Dismiss
+            </Button>
+          }
+        >
+          <ul className="mt-1 space-y-0.5">
+            {run.refused.map((folder) => (
+              <li key={folder.path} className="text-sm">
+                <span className="font-mono text-xs">{folder.path}</span> — {folder.error}
+              </li>
+            ))}
+          </ul>
+        </Callout>
+      )}
       {onAServer && (
         <p className="text-sm text-muted">
           This copy runs on the server and cannot open a folder on your PC. Choose the sessions
           folder (or a ZIP) below to upload it.
         </p>
       )}
+      {run.tooMany && <Callout tone="warn" compact title={run.tooMany} />}
       <div className="flex flex-wrap items-end gap-2.5">
         <div className={cx("w-full min-w-0 flex-1 sm:min-w-[280px]", onAServer && "hidden")}>
-          <Field label="Folder">
-            <input
-              className={cx(inputClass, "font-mono text-sm")}
+          {/* One path a line (D264): a delivery day is ten or twelve folders, and this box took
+              one. It grows with what is in it, to eight lines, then scrolls. Enter asks, as it
+              did when this was a single line; Shift+Enter starts the next folder, and a list
+              pasted in keeps its lines. */}
+          <Field label={several ? `Folders · ${run.folders.length}` : "Folder"}>
+            <textarea
+              className={cx(
+                inputClass.replace("h-[30px]", "h-auto min-h-[30px]"),
+                "resize-none py-1 font-mono text-sm leading-snug",
+              )}
+              rows={Math.min(8, Math.max(1, run.path.split("\n").length))}
+              wrap="off"
               value={run.path}
-              placeholder="D:\…"
+              placeholder="D:\… (several folders: one a line)"
               spellCheck={false}
               autoComplete="off"
               onChange={(event) => run.setPath(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key === "Enter" && ready && !run.prescan.isPending) {
-                  run.prescan.mutate(run.path);
-                }
+                if (event.key !== "Enter" || event.shiftKey) return;
+                event.preventDefault();
+                if (ready && !run.reading) run.prescan.mutate(run.path);
               }}
             />
           </Field>
@@ -212,23 +253,27 @@ function SourceStep({
         </div>
         <Button
           variant="primary"
-          loading={run.prescan.isPending}
+          loading={run.reading}
           disabled={!ready}
           onClick={() => run.prescan.mutate(run.path)}
           className={cx("w-full sm:w-auto", onAServer && "hidden")}
         >
           <Icon.Scan size={12} {...ICON} />
-          Pre-scan folder
+          {several ? `Pre-scan ${run.folders.length} folders` : "Pre-scan folder"}
         </Button>
         <Button
           disabled={!ready}
-          loading={run.start.isPending}
-          onClick={() => run.start.mutate()}
+          loading={several ? run.startMany.isPending : run.start.isPending}
+          onClick={() => (several ? run.startMany.mutate(run.folders) : run.start.mutate())}
           className={cx("w-full sm:w-auto", onAServer && "hidden")}
-          title="The same checks run either way; the pre-scan shows them first"
+          title={
+            several
+              ? "Each folder is its own import, taken one after another in this order"
+              : "The same checks run either way; the pre-scan shows them first"
+          }
         >
           <Icon.Imports size={12} {...ICON} />
-          Import without pre-scan
+          {several ? `Import ${run.folders.length} folders` : "Import without pre-scan"}
         </Button>
       </div>
 
@@ -324,14 +369,14 @@ function SourceStep({
           choosing a folder *is* asking what it holds. A folder already taken in is marked
           rather than hidden, because re-importing after files were added is the normal way
           to work (B1). Hidden on the server copy, where paths belong to the container. */}
-      {!onAServer && folders.length > 0 && (
+      {!onAServer && recent.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
           <span>or pick a recent delivery</span>
           <select
             className={cx(inputClass, "h-[30px] w-auto max-w-full py-0 text-sm")}
             value=""
             aria-label="Recent deliveries"
-            disabled={run.prescan.isPending}
+            disabled={run.reading}
             onChange={(event) => {
               const chosen = event.target.value;
               if (!chosen) return;
@@ -340,7 +385,7 @@ function SourceStep({
             }}
           >
             <option value="">Recent deliveries…</option>
-            {folders.map((folder) => (
+            {recent.map((folder) => (
               <option key={folder.path} value={folder.path}>
                 {folder.name} · {dayLabel(folder.modified_at)} · {plural(folder.pairs, "pair")}
                 {folder.imported_as ? ` · imported #${folder.imported_as}` : ""}
@@ -430,19 +475,40 @@ function FinishedStrip({
 
 /* ---------------------------------------------------------------- 2 · pre-scan */
 
-function PrescanStep({ path }: { path: string }) {
+/** One folder being read. It says how far it is — the pairs are counted as they are read —
+ *  and it can be stopped: nothing has been written, so stopping costs nothing. It was a
+ *  spinner over five grey bars for as long as the folder was large (D264). */
+function PrescanStep({ run }: { run: Run }) {
+  const row = run.scanRows[0];
+  const counted = row !== undefined && (row.total ?? 0) > 0;
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 text-base font-semibold text-ink">
-        <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
-        Reading <span className="truncate font-mono text-sm font-normal text-muted">{path}</span>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="flex min-w-0 items-center gap-2 text-base font-semibold text-ink">
+          <Icon.Spinner size={13} {...ICON} className="shrink-0 animate-spin text-accent" />
+          {prescanSaid(row)}
+        </span>
+        <span className="min-w-0 truncate font-mono text-sm text-muted">{row?.input ?? run.path}</span>
+        <span className="ml-auto">
+          <Button size="sm" onClick={run.stopPrescan}>
+            <Icon.Stop size={11} {...ICON} />
+            Stop
+          </Button>
+        </span>
       </div>
-      <p className="text-sm text-muted">Checking every pair — nothing is copied</p>
-      <div className="space-y-1.5">
-        {[0, 1, 2, 3, 4].map((row) => (
-          <div key={row} className="shimmer h-[22px] rounded-control" style={{ animationDelay: `${row * 90}ms` }} />
-        ))}
-      </div>
+      <Progress value={row?.done ?? 0} max={counted ? (row?.total ?? 1) : 1} />
+      <p className="text-sm text-muted">
+        {row?.stage === "exits"
+          ? "Every pair is read — dialling the exits they name. Nothing is copied"
+          : "Checking every pair — nothing is copied"}
+      </p>
+      {!counted && (
+        <div className="space-y-1.5">
+          {[0, 1, 2].map((line) => (
+            <div key={line} className="shimmer h-[22px] rounded-control" style={{ animationDelay: `${line * 90}ms` }} />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -516,7 +582,9 @@ function ImportingStep({ run }: { run: Run }) {
   if (run.queuedBehindWork) {
     return (
       <Callout tone="info" title="Queued" action={stop} icon={<Icon.Pending size={13} {...ICON} />}>
-        Behind {run.aheadInQueue > 0 ? plural(run.aheadInQueue, "other job") : "other work"}; it starts on its own
+        {run.aheadInQueue > 0
+          ? `Behind ${plural(run.aheadInQueue, "other folder")}; it starts on its own`
+          : "It starts on its own"}
       </Callout>
     );
   }
@@ -562,7 +630,7 @@ function ImportingStep({ run }: { run: Run }) {
           <Outcome label="failed" value={progress.failed} tone="bad" />
         </div>
       ) : (
-        <p className="text-sm text-muted">One pair at a time; the source folder is not modified</p>
+        <p className="text-sm text-muted">The source folder is not modified</p>
       )}
 
       {run.seen.length > 0 && (

@@ -53,7 +53,7 @@ VALID_STATES = {"verified", "needs_elevation", "unavailable", "not_granted"}
 
 
 @pytest.fixture(autouse=True)
-def isolate_device_permissions(tmp_path, monkeypatch):
+def isolate_device_permissions(tmp_path, monkeypatch, a_network):
     """Isolate device permissions file to temporary directory so tests never touch production data."""
     test_file = tmp_path / "device_permissions.json"
     monkeypatch.setattr(
@@ -496,3 +496,18 @@ def test_a_crashing_verifier_does_not_take_down_the_run(monkeypatch):
     assert "the disk caught fire" in broken["detail"]
     assert len(summary["results"]) == len(ALL_CAPABILITY_NAMES)
     assert summary["results"]["File Write"]["ok"] is True
+
+
+def test_the_internet_check_opens_a_connection_and_sends_nothing(a_network):
+    """The page's own words for it: *reached api.telegram.org:443*."""
+    assert dp._v_api_access() == (True, "reached api.telegram.org:443")
+    assert a_network == [("api.telegram.org", 443)]
+
+
+def test_with_no_way_out_the_internet_check_says_so(monkeypatch, a_network):
+    def refused(self, _address):
+        raise OSError("no route")
+
+    monkeypatch.setattr(dp.socket.socket, "connect", refused)
+    assert dp._v_api_access()[0] is False
+    assert dp._probe_network()[0] is False

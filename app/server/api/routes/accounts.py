@@ -86,6 +86,11 @@ from ..schemas import (
     TwofaRecoveryBatchPreviewRequest,
     UnreachableAccountOut,
     UnreachableProposalOut,
+    WithABuyerAccountOut,
+    WithABuyerAnswerOut,
+    WithABuyerKeep,
+    WithABuyerProposalOut,
+    WithABuyerRequest,
 )
 
 router = APIRouter(prefix="/accounts", tags=["inventory"])
@@ -148,17 +153,29 @@ def _sales_for(session: Session, accounts: list, *, any_state: bool = False) -> 
 
 
 def _proxy_health(session: Session) -> dict[int, str]:
-    """One query, not one per row: the exit is part of every account's health."""
-    return {row.id: row.health for row in session.scalars(select(Proxy))}
+    """One query, not one per row: the exit is part of every account's health.
+
+    Two columns, not the rows: the export asks about every exit there is, and building 40,000
+    of them to read one word from each was most of its time (D264).
+    """
+    return dict(session.execute(select(Proxy.id, Proxy.health)).all())
 
 
-def _proxy_info(session: Session) -> dict[int, tuple[str, str, str]]:
-    """One query, not one per row: (health, host, provider) for every proxy."""
+def _proxy_info(session: Session, accounts: list) -> dict[int, tuple[str, str, str]]:
+    """(health, host, provider) for the exits of these accounts — one query, not one per row.
+
+    **Of these accounts**, not of the inventory: with an exit for each account this built
+    every one of them on every request to name the fifty on the page — 40,000 after the
+    owner's import of 2026-12-23, by each open tab every few seconds (D264).
+    """
+    from ...infra.db import in_parts
     from ...services import proxies
 
+    wanted = sorted({account.proxy_id for account in accounts if account.proxy_id})
     return {
         row.id: (row.health, row.host, proxies.provider_of(row.host))
-        for row in session.scalars(select(Proxy))
+        for part in in_parts(wanted)
+        for row in session.scalars(select(Proxy).where(Proxy.id.in_(part)))
     }
 
 
@@ -340,7 +357,7 @@ def list_accounts(
     )
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
     cutoff: datetime = stale_before()  # type: ignore[assignment]
-    proxy_info = _proxy_info(session)
+    proxy_info = _proxy_info(session, rows)
     # One source of truth for "ready to sell": the readiness service, evaluated once for
     # the whole page (one price index, one capacity pass — never one query per row).
     ready_map = readiness.evaluate(session, rows)
@@ -747,6 +764,67 @@ def unreachable_mark_dead(
     from ...services import unreachable
 
     return unreachable.mark_dead(session, payload.phones, actor=actor)
+
+
+@router.get("/with-a-buyer:proposal", response_model=WithABuyerProposalOut)
+def with_a_buyer_proposal(
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> WithABuyerProposalOut:
+    """The numbers for sale that a buyer already has, and which buyer (**D263**). Read from the
+    books: nothing is dialled and nothing is moved."""
+    from ...services import with_a_buyer
+
+    return WithABuyerProposalOut(
+        accounts=[
+            WithABuyerAccountOut(
+                phone=found.account.phone,
+                phone_masked=mask(found.account.phone),
+                country_iso=found.account.country_iso,
+                country_name=country_name(found.account.country_iso),
+                buyer=found.held.buyer_name,
+                at=found.held.at,
+                why=found.held.words,
+                evidence=with_a_buyer.evidence(found.held),
+            )
+            for found in with_a_buyer.proposal(session)
+        ]
+    )
+
+
+@router.post(
+    "/with-a-buyer:set-aside",
+    response_model=WithABuyerAnswerOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def with_a_buyer_set_aside(
+    payload: WithABuyerRequest,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """The buyer has these: set aside, as the import sets such a number aside (**D140**)."""
+    from ...services import with_a_buyer
+
+    return with_a_buyer.set_aside(session, payload.phones, actor=actor)
+
+
+@router.post(
+    "/with-a-buyer:keep",
+    response_model=WithABuyerAnswerOut,
+    dependencies=[Depends(require_permission("inventory.write"))],
+)
+def with_a_buyer_keep(
+    payload: WithABuyerKeep,
+    session: Session = Depends(db_session),
+    actor: str = Depends(require_operator),
+) -> dict:
+    """The buyer does not have these: a person's word, kept on the trail. They stay for sale and
+    are not asked about again until the books say something else than what was read. Refused for a
+    number whose sale stands: no run offers it before that sale is marked refused."""
+    from ...services import with_a_buyer
+
+    shown = {row.phone: row.evidence for row in payload.accounts}
+    return with_a_buyer.keep(session, shown, actor=actor)
 
 
 @router.post(
@@ -1296,6 +1374,7 @@ def login_code(
     account = inventory.get_account(session, phone)
     if account.availability is Availability.SOLD:
         raise ConflictError("That account is sold; its session is gone.")
+    inventory.refuse_a_buyers_number(account)
     inventory.refuse_undialable(account)
     task = enqueue(
         session,

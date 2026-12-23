@@ -3,7 +3,8 @@
 > **Current live checkpoint & active checklists live in root [`todo.md`](../todo.md)** (currently
 > **`2026-12-22`**: the server closed over a bill and the project run from source on a PC until a
 > new one stands, `origin/main` at `c807c6c0`, `v0.2.3` the last release, `0.2.4` on `main` and
-> `dev` and not tagged; `§41` is that day's). Historical backlog items below remain as a reference
+> `dev` and not tagged; `§41` is that day's, and `§50` is 2026-12-23's: a stock of tens of thousands, and
+> folders as a queue, **D264**). Historical backlog items below remain as a reference
 > archive: what they say of the server is as it was when written.
 
 The backlog and open operational notes below follow `ROADMAP.md` (*phases and why*) and `SESSION.md` (*history*).
@@ -20,7 +21,8 @@ tried again (`todo.md` → *Stuck accounts are fixed by the app*). Left:
       gateway's in-memory exit check). The first hourly pass on the operator's PC is the
       proof: `unreachable.sweep` and `reproxy.*` in `app.jsonl`, and `account.exit_moved`
       (`automatic`) on the trail of an account that changed provider.
-- [ ] **The hand move still asks the Bot API.** *Change proxy → From a proxy account*
+- [x] **The hand move asked the Bot API** (mended 2026-12-23: it asks the account's own data centre).
+      *Change proxy → From a proxy account*
       (`provider_exits.move_and_verify`) tests its fresh exits with `proxies.probe_many` — a
       TCP connect to `api.telegram.org` — where the re-proxy asks the account's own data
       centre (`exit_carries_telegram`; `bugs.md`, 2026-11-18). That is how the Iraqi number

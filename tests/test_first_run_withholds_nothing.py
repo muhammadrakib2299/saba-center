@@ -18,6 +18,8 @@ from app.server.services.device_permissions import (
     save_device_permissions,
 )
 
+pytestmark = pytest.mark.usefixtures("a_network")
+
 
 @pytest.fixture(autouse=True)
 def isolate(tmp_path, monkeypatch):

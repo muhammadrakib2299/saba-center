@@ -24,6 +24,10 @@ hub's test database goes to the same worker, one after another (``pytest_xdist_m
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
+import ipaddress
+import socket
 import sqlite3
 from pathlib import Path
 
@@ -187,6 +191,131 @@ def _throwaway_data_dir(tmp_path, monkeypatch, request, _database_at_head):
     reset_engine()
     _cached_settings.cache_clear()
     app_settings.reset_cache()
+
+
+def _is_a_number(host: object) -> bool:
+    """An address already: looking it up asks nobody."""
+    try:
+        ipaddress.ip_address(str(host).split("%")[0])
+    except ValueError:
+        return False
+    return True
+
+
+def _on_this_pc(host: object) -> bool:
+    name = str(host or "localhost").split("%")[0]
+    if name == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(name)
+    except ValueError:
+        return False  # a name: even the look-up asks a server outside
+    return address.is_loopback or address.is_unspecified
+
+
+@contextlib.contextmanager
+def no_host_outside():
+    """No test reaches a host outside this PC. The attempt is refused, and it fails the test.
+
+    Refused alone would not show: the app takes *no network* as an answer and goes on. One test
+    asked ``api.telegram.org`` for months that way, and four pointed a socket at ``8.8.8.8``
+    (``bugs.md``, 2026-12-23). The list is each address that was asked for; a test that means to
+    be refused empties it.
+    """
+    asked: list[str] = []
+
+    def refuse(host: object, port: object) -> None:
+        if not _on_this_pc(host):
+            asked.append(f"{host}:{port}")
+            raise ConnectionRefusedError(f"a test does not reach {host}:{port}")
+
+    connect, connect_ex, look_up = (
+        socket.socket.connect,
+        socket.socket.connect_ex,
+        socket.getaddrinfo,
+    )
+
+    def address_of(sock: socket.socket, address) -> None:
+        if sock.family in (socket.AF_INET, socket.AF_INET6):
+            refuse(*address[:2])
+
+    def guarded_connect(self, address):
+        address_of(self, address)
+        return connect(self, address)
+
+    def guarded_connect_ex(self, address):
+        address_of(self, address)
+        return connect_ex(self, address)
+
+    def guarded_look_up(host, port, *args, **kwargs):
+        if isinstance(host, bytes):
+            host = host.decode()
+        if host != socket.gethostname() and not _is_a_number(host):
+            refuse(host, port)
+        return look_up(host, port, *args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(socket.socket, "connect", guarded_connect)
+        patch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
+        patch.setattr(socket, "getaddrinfo", guarded_look_up)
+        if hasattr(asyncio, "IocpProactor"):  # Windows: asyncio connects without `socket.connect`
+            overlapped = asyncio.IocpProactor.connect
+
+            def guarded_overlapped(self, conn, address):
+                address_of(conn, address)
+                return overlapped(self, conn, address)
+
+            patch.setattr(asyncio.IocpProactor, "connect", guarded_overlapped)
+        yield asked
+    if asked:
+        pytest.fail(f"this test asked for a real host: {', '.join(asked)}. Stand in for it.")
+
+
+@pytest.fixture(autouse=True)
+def outside_connections():
+    """:func:`no_host_outside` around every test."""
+    with no_host_outside() as asked:
+        yield asked
+
+
+@pytest.fixture
+def a_network(monkeypatch) -> list[tuple]:
+    """A network for the two screens that look whether there is one, *Device access* and *Network*:
+    their own checks run, on a socket that connects to anything and reaches nothing. The list is
+    every address they asked for."""
+    from types import SimpleNamespace
+
+    from app.server.api.routes import network
+    from app.server.services import device_permissions
+
+    asked: list[tuple] = []
+
+    class _Socket:
+        def __init__(self, *_args) -> None:
+            pass
+
+        def settimeout(self, _seconds) -> None:
+            pass
+
+        def connect(self, address) -> None:
+            asked.append(address)
+
+        def getsockname(self) -> tuple[str, int]:
+            return ("192.168.1.20", 50000)
+
+        def close(self) -> None:
+            pass
+
+    stand_in = SimpleNamespace(
+        socket=_Socket,
+        AF_INET=socket.AF_INET,
+        SOCK_STREAM=socket.SOCK_STREAM,
+        SOCK_DGRAM=socket.SOCK_DGRAM,
+        gethostname=socket.gethostname,
+    )
+    monkeypatch.setattr(network, "socket", stand_in)
+    monkeypatch.setattr(device_permissions, "socket", stand_in)
+    return asked
 
 
 @pytest.fixture

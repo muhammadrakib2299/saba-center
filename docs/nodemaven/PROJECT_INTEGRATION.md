@@ -97,7 +97,7 @@ In the Connect modal (`app/web/src/features/profile/ProxyModals.tsx`), the NodeM
 When submitted:
 1. The backend tests the key against `https://api.nodemaven.com/api/v2/base/account/` with header `Authorization: x-api-key <token>`.
 2. If `proxy_username` or `proxy_password` are not supplied, it auto-retrieves defaults from `GET /users/me`.
-3. If traffic is allowed, the backend performs a live test dial to `api.telegram.org:443` through `gate.nodemaven.com` on the selected protocol and port using user credentials to confirm full gateway connectivity before sealing.
+3. If traffic is allowed, the backend asks one of Telegram's data centres a question through `gate.nodemaven.com`, on both ports, with the user's credentials, before sealing (until 2026-12-23: a connection to `api.telegram.org:443`).
 4. If traffic is exhausted (`traffic_allowed: false`), it reports `code='quota_exhausted'` with the remaining balance, allowing the connection to complete while displaying guidance to top up data.
 5. All credentials are encrypted and sealed in the application vault (`secret_box`).
 6. Since 2026-11-09 the card re-reads `/account/` every two minutes (`GET /proxy-provider/accounts`)

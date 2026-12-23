@@ -11,17 +11,21 @@ The breaker exists to make that loud. Consecutive connection failures, or consec
 from __future__ import annotations
 
 import contextlib
+import os
 import socket
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import String, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain import telegram_hello
+from ..domain.credential import data_centre
 from ..domain.errors import AppError, LockedError, ProxyAccountMissing
 from ..domain.proxy_kind import clean_host, is_nodemaven_host, kind_for
 from ..domain.sidecar import (
@@ -30,10 +34,13 @@ from ..domain.sidecar import (
     placeholder_provider,
 )
 from ..domain.sidecar import Proxy as ProxyValue
-from ..infra.db import utcnow
+from ..domain.states import TaskState
+from ..domain.telegram_hello import DataCentre, NoAnswer
+from ..infra.db import in_parts, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Proxy
+from ..infra.models import Account, Proxy, Task
 from ..infra.secrets import secret_box
+from ..infra.vault import Vault
 
 log = get_logger("proxies")
 
@@ -41,11 +48,11 @@ BREAKER_FAILURES = 3
 BREAKER_UNKNOWNS = 3
 DIAL_TIMEOUT_S = 8
 
-#: Where a probe dials *through* the exit. Telegram's own host, deliberately: reaching
-#: example.com proves the exit is up, which is not the question. The question is whether
-#: this exit can reach Telegram.
-PROBE_TARGET = ("api.telegram.org", 443)
 PROBE_TIMEOUT_S = 6
+
+#: The probe's word for an exit that opens connections and does not carry Telegram: it closed the
+#: line to the data centre, reset it, kept quiet, or answered with a page of its own.
+NO_TELEGRAM = "no_telegram"
 
 #: PySocks numeric proxy types, keyed by the sidecar's own spelling.
 _SOCKS_KIND = {"socks4": 1, "socks5": 2, "http": 3}
@@ -93,13 +100,14 @@ class ProxyProbe:
 
     ``check_one`` opens a bare TCP socket to the exit and can therefore say nothing about
     the SOCKS handshake — a dead exit that still accepts TCP passes it, and so does a wrong
-    password. This goes all the way through: handshake, authentication, and a connection to
+    password. This goes all the way through: handshake, authentication, and an answer from
     Telegram out the far side.
     """
 
     ok: bool
     code: str
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported ·
+    """reachable · no_telegram (the exit opens connections, and Telegram did not answer through
+    it) · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported ·
     tcp_only (the vault was locked, so only reachability could be tested) · not_connected (the
     password is a provider's placeholder and no account for it is connected here — not dialled)"""
     detail: str
@@ -146,8 +154,19 @@ def _is_auth_failure(exc: BaseException) -> bool:
     return "authentication" in text or "username/password" in text
 
 
-def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> ProxyProbe:
-    """Dial :data:`PROBE_TARGET` through ``proxy`` and report what happened.
+def probe(
+    proxy: ProxyValue | None,
+    *,
+    timeout_s: float = PROBE_TIMEOUT_S,
+    centre: DataCentre = telegram_hello.FIRST,
+) -> ProxyProbe:
+    """Ask a Telegram data centre one question through ``proxy``, and report what happened.
+
+    The question is a sign-in's first (``domain.telegram_hello``), the one *Fresh exit* asks: no
+    account and no key. It was a connection to ``api.telegram.org``, the Bot API's web front, which
+    exits reach while they close every connection to a data centre: 972 of 973 checks said *ok* on
+    a day when 48 dials through the same gateway failed (``bugs.md``, 2026-12-23). ``centre`` is
+    the account's own where the caller knows the account.
 
     Pure network, no database: it takes the parsed sidecar value so it can run at *preview*
     time, before a Proxy row exists. Every failure mode is mapped to a distinct code,
@@ -192,7 +211,8 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
             password=proxy.password,
         )
         try:
-            s.connect(PROBE_TARGET)
+            s.connect((centre.address, centre.port))
+            _ask(s, timeout)
             elapsed = int((time.monotonic() - t0) * 1000)
             return True, elapsed, None
         except Exception as exc:
@@ -210,9 +230,19 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
         return ProxyProbe(
             True,
             "reachable",
-            f"reached Telegram through the exit in {ms} ms",
+            f"Telegram's data centre {centre.id} answered through the exit in {ms} ms",
             ms,
             detected_kind=initial_kind_str,
+        )
+
+    if isinstance(exc, NoAnswer):
+        # The exit took the login and opened the connection, so its protocol is the right one and
+        # asking in the other cannot help.
+        return ProxyProbe(
+            False,
+            NO_TELEGRAM,
+            f"the exit opens a connection, and Telegram's data centre {centre.id} did not answer "
+            f"through it: {exc}",
         )
 
     # If DNS resolution failed, the host cannot be reached regardless of protocol.
@@ -250,7 +280,8 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
             return ProxyProbe(
                 True,
                 "reachable",
-                f"reached Telegram through the exit in {alt_ms} ms ({alt_kind_str})",
+                f"Telegram's data centre {centre.id} answered through the exit in {alt_ms} ms "
+                f"({alt_kind_str})",
                 alt_ms,
                 detected_kind=alt_kind_str,
             )
@@ -272,8 +303,42 @@ def probe(proxy: ProxyValue | None, *, timeout_s: float = PROBE_TIMEOUT_S) -> Pr
     return ProxyProbe(False, "unreachable", f"connection failed: {exc}")
 
 
+def _ask(s: socket.socket, timeout: float) -> None:
+    """Telegram's answer on an open connection, or :class:`NoAnswer` with what came instead."""
+    nonce = os.urandom(16)
+    ends = time.monotonic() + timeout
+
+    def receive(count: int) -> bytes:
+        s.settimeout(max(0.01, ends - time.monotonic()))
+        return s.recv(count)
+
+    try:
+        s.sendall(telegram_hello.question(nonce, now=time.time()))
+        telegram_hello.hear(receive, nonce)
+    except TimeoutError as exc:
+        raise NoAnswer(f"no answer within {timeout:g} s") from exc
+    except OSError as exc:
+        raise NoAnswer(f"the connection broke ({exc})") from exc
+
+
+def data_centres(accounts: Iterable[tuple[ProxyValue | None, Path | None]]) -> dict:
+    """``{exit's identity: data centre}``, from the session files of the accounts on those exits:
+    what :func:`probe_many` takes as ``centres``. The first account that names one speaks for an
+    exit that several share."""
+    out: dict[tuple, DataCentre] = {}
+    for proxy, session_path in accounts:
+        if proxy is None or session_path is None or proxy.identity in out:
+            continue
+        if (centre := data_centre(session_path)) is not None:
+            out[proxy.identity] = centre
+    return out
+
+
 def probe_many(
-    proxies: Sequence[ProxyValue | None], *, timeout_s: float = PROBE_TIMEOUT_S
+    proxies: Sequence[ProxyValue | None],
+    *,
+    timeout_s: float = PROBE_TIMEOUT_S,
+    centres: Mapping[tuple, DataCentre] | None = None,
 ) -> dict[tuple, ProxyProbe]:
     """Probe each *distinct* configuration once, concurrently, keyed by the full identity.
 
@@ -291,11 +356,17 @@ def probe_many(
     results: dict[tuple, ProxyProbe] = {}
     with ThreadPoolExecutor(max_workers=min(8, len(unique))) as pool:
         futures = {
-            pool.submit(probe, proxy, timeout_s=timeout_s): key for key, proxy in unique.items()
+            pool.submit(probe, proxy, timeout_s=timeout_s, **_at(centres, key)): key
+            for key, proxy in unique.items()
         }
         for future in as_completed(futures):
             results[futures[future]] = future.result()
     return results
+
+
+def _at(centres: Mapping[tuple, DataCentre] | None, key: tuple) -> dict:
+    """The data centre to ask through this exit, where one is known."""
+    return {"centre": centres[key]} if centres and key in centres else {}
 
 
 def probe_key(proxy: ProxyValue | None) -> tuple | None:
@@ -333,7 +404,7 @@ def _tcp_only(proxy: Proxy) -> ProxyProbe:
 
 
 def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
-    """A full SOCKS5 handshake and a connection to Telegram *through* the exit.
+    """A full SOCKS5 handshake and an answer from Telegram *through* the exit.
 
     This used to be a bare TCP connect, which could only answer "did something accept a
     socket on that port". It could not tell a working exit from one whose subscription had
@@ -347,17 +418,22 @@ def check_one(session: Session, proxy: Proxy) -> ProxyHealth:
     on a test that cannot see authentication is how the silent outage happened in the first
     place, and so is letting an older claim stand unchallenged.
     """
-    return _apply(session, proxy, _probe_row(proxy))
+    ((_, result),) = _probe_rows([proxy], _phones_on(session, [proxy]))
+    return _apply(session, proxy, result)
 
 
-def _probe_row(proxy: Proxy) -> ProxyProbe:
-    """Dial one stored exit. Pure network: no session is touched, so it can run for as long
-    as an unreachable exit takes without holding a lock anybody else needs."""
-    authenticated = secret_box.unlocked or proxy.password_enc is None
-    if not authenticated:
-        return _tcp_only(proxy)
-    value = _dialable(proxy)
-    return value if isinstance(value, ProxyProbe) else probe(value, timeout_s=DIAL_TIMEOUT_S)
+def _phones_on(session: Session, rows: list[Proxy]) -> dict[int, list[str]]:
+    """The accounts on each of these exits: one of them says which data centre to ask."""
+    out: dict[int, list[str]] = {}
+    # In parts: every exit in service is more names than one question takes (D264).
+    for part in in_parts(sorted(row.id for row in rows)):
+        for proxy_id, phone in session.execute(
+            select(Account.proxy_id, Account.phone)
+            .where(Account.proxy_id.in_(part), Account.deleted_at.is_(None))
+            .order_by(Account.id)
+        ):
+            out.setdefault(proxy_id, []).append(phone)
+    return out
 
 
 def _dialable(proxy: Proxy) -> ProxyValue | ProxyProbe:
@@ -372,7 +448,9 @@ def _dialable(proxy: Proxy) -> ProxyValue | ProxyProbe:
         return _tcp_only(proxy)
 
 
-def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
+def _probe_rows(
+    rows: list[Proxy], phones: Mapping[int, list[str]]
+) -> list[tuple[Proxy, ProxyProbe]]:
     """Dial every exit first, concurrently, and only then hand the results back to be written.
 
     The sweep used to dial one exit and write its verdict, dial the next and write, on one
@@ -395,7 +473,13 @@ def _probe_rows(rows: list[Proxy]) -> list[tuple[Proxy, ProxyProbe]]:
         else:
             values[row.id] = value
     if values:
-        probed = probe_many(list(values.values()), timeout_s=DIAL_TIMEOUT_S)
+        vault = Vault()
+        centres = data_centres(
+            (value, vault.session_path(phone))
+            for row_id, value in values.items()
+            for phone in phones.get(row_id, ())
+        )
+        probed = probe_many(list(values.values()), timeout_s=DIAL_TIMEOUT_S, centres=centres)
         for row_id, value in values.items():
             results[row_id] = probed.get(
                 probe_key(value), ProxyProbe(False, "unreachable", "the probe returned no result")
@@ -592,14 +676,21 @@ def retire_unused(session: Session) -> tuple[int, int]:
 
 
 def check_all(session: Session) -> list[ProxyHealth]:
-    """Every exit **in service** — the hourly job. Dials first, writes last (`_probe_rows`).
+    """Every exit **in service**, in one task: the ``check_proxies`` job with no list. Dials
+    first, writes last (`_probe_rows`).
+
+    As a schedule that job is switched off (**D175**, ``jobs.AUTO_DISABLED_JOBS``); it runs
+    when an operator runs it. It is **not** in parts: with tens of thousands of exits, *Check
+    exits* is the way to ask (``queue_check``, parts of ``EXITS_A_CHECK``), and this is hours
+    in one task (``todo.md`` §50).
 
     Reads ``retired_at``; never sets it. Retirement is :func:`retire_unused`'s job and runs in
     its own transaction, because a write here would hold the database's write lock across
     every dial (§96).
     """
     rows = list(session.scalars(select(Proxy).where(IN_SERVICE)))
-    return [_apply(session, proxy, result) for proxy, result in _probe_rows(rows)]
+    probed = _probe_rows(rows, _phones_on(session, rows))
+    return [_apply(session, proxy, result) for proxy, result in probed]
 
 
 def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
@@ -611,8 +702,11 @@ def check_ids(session: Session, proxy_ids: list[int]) -> list[ProxyHealth]:
     """
     if not proxy_ids:
         return []
-    rows = session.scalars(select(Proxy).where(Proxy.id.in_(proxy_ids))).all()
-    return [_apply(session, proxy, result) for proxy, result in _probe_rows(list(rows))]
+    rows: list[Proxy] = []
+    for part in in_parts(proxy_ids):  # an import's exits are not named in one question (D264)
+        rows.extend(session.scalars(select(Proxy).where(Proxy.id.in_(part))))
+    probed = _probe_rows(rows, _phones_on(session, rows))
+    return [_apply(session, proxy, result) for proxy, result in probed]
 
 
 def breaker_open(session: Session) -> tuple[bool, str]:
@@ -662,14 +756,161 @@ def breaker_open(session: Session) -> tuple[bool, str]:
     return False, ""
 
 
-def summary(session: Session) -> list[dict]:
-    """Host and port only. The credentials exist; they are never displayed (**I7**)."""
+#: How many exits one answer of the list carries (**D264**). A page reads a page: the list
+#: was every exit in service, and after an import of 40,000 accounts that is 40,000 rows — a
+#: minute of this one process to build, and a table no browser draws. Past this many the
+#: failing come first (:data:`_ATTENTION`), and :func:`counts` says what there is of each sort.
+EXITS_LISTED = 500
+
+#: The most rows one answer may be asked for (``limit``).
+EXITS_LISTED_MOST = 1000
+
+#: How many exits *Check exits* dials inside its own request. Eight are dialled at a time with
+#: eight seconds each at most, so this many is under two minutes at the worst; more than this
+#: is queued (:func:`queue_check`), and the request answers at once.
+EXITS_CHECKED_NOW = 100
+
+#: How many exits one queued ``check_proxies`` task is given — an import's, and *Check exits*
+#: past :data:`EXITS_CHECKED_NOW`. A part is over in under ten minutes at the worst and its
+#: verdicts are written then, not when the last exit of forty thousand has been asked.
+EXITS_A_CHECK = 500
+
+#: The key of a check of every exit that *Check exits* queued, part by part. While one of
+#: them waits or runs, the button queues nothing more.
+_CHECK_ASKED_FOR = "check:exits:"
+
+#: The order of a list that does not fit: what is failing, then what nobody has tested, then
+#: what answers. The exits a person opens the list for are the ones that need them.
+_ATTENTION = case(
+    (Proxy.health == "dead", 0),
+    (Proxy.health == "degraded", 1),
+    (Proxy.health == "unknown", 2),
+    else_=3,
+)
+
+#: An account dials through the exit — any account, as the *Accounts* figure of its row counts
+#: them, so *In use* and *Idle* list exactly the rows whose figure says so.
+_CARRIES = select(Account.id).where(Account.proxy_id == Proxy.id).exists()
+
+
+def _asked_for(
+    *,
+    health: str | None = None,
+    saved: bool | None = None,
+    kind: str | None = None,
+    provider: str | None = None,
+    usage: str | None = None,
+    q: str | None = None,
+) -> list:
+    """The page's filters, as conditions for the database (**D264**).
+
+    They were applied in the browser to the whole list. With a list that is cut, a filter must
+    be asked of every exit, or *Failing* would be the failing among the first five hundred.
+    """
+    wanted = [IN_SERVICE]
+    if health == "ok":
+        wanted.append(Proxy.health == "ok")
+    elif health == "failing":
+        wanted.append(Proxy.health.in_(("dead", "degraded")))
+    elif health == "untested":
+        wanted.append(Proxy.health == "unknown")
+    if saved is not None:
+        wanted.append(Proxy.saved_at.is_not(None) if saved else Proxy.saved_at.is_(None))
+    if kind:
+        wanted.append(func.lower(Proxy.kind) == kind.lower())
+    if provider:
+        wanted.append(func.lower(Proxy.host).contains(provider.lower(), autoescape=True))
+    if usage == "in_use":
+        wanted.append(_CARRIES)
+    elif usage == "idle":
+        wanted.append(~_CARRIES)
+    if q and q.strip():
+        # What the search box always looked through: the exit as it is written, and what the
+        # last check said of it. As typed — a `%` is looked for, it is not a wildcard.
+        said = q.strip().lower()
+        written = func.lower(Proxy.kind) + "://" + func.lower(Proxy.host) + ":"
+        wanted.append(
+            or_(
+                (written + cast(Proxy.port, String)).contains(said, autoescape=True),
+                func.lower(func.coalesce(Proxy.last_code, "")).contains(said, autoescape=True),
+                func.lower(func.coalesce(Proxy.last_detail, "")).contains(said, autoescape=True),
+            )
+        )
+    return wanted
+
+
+def counts(session: Session, **asked) -> dict:
+    """How many exits are in service, by health, and how many the filters match (**D264**).
+
+    One question, and no exit is built to answer it: the tab's badge on *Connects* asked for
+    the whole list to count the dead ones in the browser.
+    """
+
+    def of(condition) -> object:
+        return func.coalesce(func.sum(case((condition, 1), else_=0)), 0)
+
+    total, ok, degraded, dead, unknown, saved = session.execute(
+        select(
+            func.count(Proxy.id),
+            of(Proxy.health == "ok"),
+            of(Proxy.health == "degraded"),
+            of(Proxy.health == "dead"),
+            of(Proxy.health == "unknown"),
+            of(Proxy.saved_at.is_not(None)),
+        ).where(IN_SERVICE)
+    ).one()
+    filtered = any(value not in (None, "") for value in asked.values())
+    matching = (
+        session.scalar(select(func.count(Proxy.id)).where(*_asked_for(**asked))) or 0
+        if filtered
+        else total
+    )
+    return {
+        "total": total,
+        "ok": ok,
+        "degraded": degraded,
+        "dead": dead,
+        "unknown": unknown,
+        "saved": saved,
+        "matching": matching,
+    }
+
+
+def summary(session: Session, *, limit: int | None = None, **asked) -> list[dict]:
+    """Host and port only. The credentials exist; they are never displayed (**I7**).
+
+    At most ``limit`` rows (:data:`EXITS_LISTED` when none is given) of the exits the filters
+    match. A list that fits is in the order it always had, by host. One that does not is the
+    failing first — and :func:`counts` is how the page knows there are more.
+    """
     # Retired rows are kept, not shown: 157 leftovers at `unknown` for ever is not a list of
     # your exits, it is the thing that made this list unreadable.
-    return [
-        describe(session, proxy)
-        for proxy in session.scalars(select(Proxy).where(IN_SERVICE).order_by(Proxy.host))
-    ]
+    wanted = _asked_for(**asked)
+    most = limit or EXITS_LISTED
+    matching = session.scalar(select(func.count(Proxy.id)).where(*wanted)) or 0
+    by_name = (Proxy.host, Proxy.port, Proxy.id)
+    order = by_name if matching <= most else (_ATTENTION, *by_name)
+    rows = list(session.scalars(select(Proxy).where(*wanted).order_by(*order).limit(most)))
+    carried = _accounts_on(session, [proxy.id for proxy in rows])
+    return [_described(proxy, carried.get(proxy.id, 0)) for proxy in rows]
+
+
+def _accounts_on(session: Session, proxy_ids: Sequence[int]) -> dict[int, int]:
+    """How many accounts dial through each of these exits, counted together (**D264**).
+
+    One question for each exit was 40,000 questions for the list of a large inventory: a
+    minute, of which the database's own share was three seconds.
+    """
+    carried: dict[int, int] = {}
+    for part in in_parts(proxy_ids):
+        carried.update(
+            session.execute(
+                select(Account.proxy_id, func.count(Account.id))
+                .where(Account.proxy_id.in_(part))
+                .group_by(Account.proxy_id)
+            ).all()
+        )
+    return carried
 
 
 def describe(session: Session, proxy: Proxy) -> dict:
@@ -677,6 +918,43 @@ def describe(session: Session, proxy: Proxy) -> dict:
     accounts = (
         session.scalar(select(func.count(Account.id)).where(Account.proxy_id == proxy.id)) or 0
     )
+    return _described(proxy, accounts)
+
+
+def queue_check(session: Session) -> tuple[int, bool]:
+    """Queue a check of every exit in service, in parts, the failing first (**D264**).
+
+    For *Check exits* when there are more exits than a request can dial
+    (:data:`EXITS_CHECKED_NOW`): 40,000 of them inside the request was hours of a request
+    nobody was still waiting for, and pressing the button again started the hours again.
+    Each part is one ``check_proxies`` task naming its exits, as an import queues the check of
+    its own. Returns how many tasks were queued, and whether an earlier press is still being
+    worked through — in which case nothing is queued.
+    """
+    from ..worker import Queued, enqueue_many
+
+    waiting = session.scalar(
+        select(func.count(Task.id)).where(
+            Task.kind == "check_proxies",
+            Task.state.in_((TaskState.PENDING, TaskState.LEASED)),
+            Task.idempotency_key.startswith(_CHECK_ASKED_FOR, autoescape=True),
+        )
+    )
+    if waiting:
+        return 0, True
+    ids = session.scalars(select(Proxy.id).where(IN_SERVICE).order_by(_ATTENTION, Proxy.id)).all()
+    queued = enqueue_many(
+        session,
+        "check_proxies",
+        [
+            Queued({"proxy_ids": part}, f"{_CHECK_ASKED_FOR}{index}")
+            for index, part in enumerate(in_parts(ids, EXITS_A_CHECK))
+        ],
+    )
+    return queued, False
+
+
+def _described(proxy: Proxy, accounts: int) -> dict:
     return {
         "id": proxy.id,
         "kind": proxy.kind,

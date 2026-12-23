@@ -406,24 +406,34 @@ def _the_hub_is_connected() -> bool:
     return hub_staff.connected()
 
 
+def _the_server_is_closed() -> bool:
+    """Local mode (**D261**): the sign-ins are checked on this PC, so nobody holds a sign-in the
+    server gave, and the hub is on that server. A job that needs either only answers *nobody here
+    is signed in with this computer's key*: a task row and a warning a minute (``bugs.md``,
+    2026-12-23). It is due again as soon as the server checks the sign-ins."""
+    from .services import local_mode
+
+    return local_mode.active()
+
+
 def _this_desk_uses_the_hub() -> bool:
     """A desk's half: it works from the hub (H-32) or sends what it imports there (H-36)."""
     from .services import hub_mode, hub_upload
 
-    return hub_mode.enabled() or hub_upload.enabled()
+    return not _the_server_is_closed() and (hub_mode.enabled() or hub_upload.enabled())
 
 
 def _this_desk_works_from_the_hub() -> bool:
     """Only a desk that holds leases has any to renew (H-32)."""
     from .services import hub_mode
 
-    return hub_mode.enabled()
+    return not _the_server_is_closed() and hub_mode.enabled()
 
 
-def _on_a_pc() -> bool:
+def _on_a_pc_that_center_knows() -> bool:
     from .config import get_settings
 
-    return not get_settings().server_mode
+    return not get_settings().server_mode and not _the_server_is_closed()
 
 
 #: Jobs that are one kind of copy's alone, and what says this copy is that kind. Each of
@@ -438,7 +448,7 @@ ONLY_WHERE: dict[str, Callable[[], bool]] = {
     "hub_sync": _this_desk_uses_the_hub,
     "hub_lease_renew": _this_desk_works_from_the_hub,
     # D259: a PC asks center for its member's connections; center has them already.
-    "bring_connections": _on_a_pc,
+    "bring_connections": _on_a_pc_that_center_knows,
 }
 
 

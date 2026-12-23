@@ -24,13 +24,16 @@ import json
 import shutil
 import threading
 import time
-from collections import Counter
-from collections.abc import Callable
+from collections import Counter, deque
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, bindparam, case, exists, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from ..config import Settings, get_settings
@@ -48,12 +51,13 @@ from ..domain.states import (
     QuarantineReason,
     TaskState,
 )
-from ..infra.db import iso_millis, session_scope, utcnow
+from ..infra.db import in_parts, iso_millis, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, ImportItem, ImportRun, Proxy, QuarantineItem, Task
 from ..infra.secrets import secret_box
 from ..infra.vault import Vault
 from . import audit
+from .proxies import EXITS_A_CHECK as _EXITS_A_CHECK
 
 log = get_logger(__name__)
 
@@ -237,7 +241,8 @@ class PreviewItem:
     proxy_label: str | None = None
     """``host:port`` of the exit this pair dials through. Credentials are never shown (**I7**)."""
     proxy_code: str | None = None
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    """reachable · no_telegram · auth_failed · refused · unreachable · dns_failed · no_proxy ·
+    unsupported"""
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """``kookeey`` · ``other`` · ``none``. Which provider this pair's exit belongs to.
@@ -309,27 +314,130 @@ class ImportPreview:
     account is wiped and the number is free to register again. The session dials dead; the
     registrator's fresh pair re-imports over the row."""
     legacy: int = 0
+    exits: int = 0
+    """How many distinct exits the folder's pairs dial through."""
+    exits_tried: int = 0
+    """How many of them this pre-scan dialled: all of them, up to
+    :data:`PREVIEW_EXITS_TRIED`; a sample spread across the folder beyond that."""
     by_country: dict[str, int] = field(default_factory=dict)
     warnings: list[str] = field(default_factory=list)
     items: list[PreviewItem] = field(default_factory=list)
+    items_left_out: int = 0
+    """Rows :func:`bounded` took out of ``items``. The counts above are still of everything."""
 
 
-def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
+#: How many pairs of a pre-scan are read at once (**D264**). Reading is opening two files a
+#: pair, and on a PC each first opening waits for the virus scanner: 12 ms, one after another,
+#: for 80,000 files. Waiting is what several threads do side by side.
+PREVIEW_READERS = 8
+
+#: The most distinct exits one pre-scan dials (**D264**). A delivery where every account has
+#: an exit of its own had every one of them dialled before a byte was copied: eight at a time
+#: and up to eight seconds each, hours for 40,000, to learn what the health scan after the
+#: import finds out anyway, for every exit, in the background. Up to this many, all are tried
+#: as before; beyond it a sample spread across the folder is, and the answer says so.
+PREVIEW_EXITS_TRIED = 48
+
+#: The most rows a pre-scan's answer carries (**D264**). The counts are of everything; the
+#: rows are for reading, and nobody reads 40,000. Past this the rows that need a person come
+#: first — what cannot be read, what is half a pair — and the answer says how many it left out.
+PREVIEW_ROWS = 1000
+
+#: The most failing exits a pre-scan names, one line each (**D264**). A provider that is down
+#: fails every exit on it, and one line an exit was then every line of the answer.
+PREVIEW_EXITS_NAMED = 20
+
+#: The statuses a person has to do something about: the rows an answer leads with.
+_NEEDS_ATTENTION = ("unreadable", "incomplete", "orphan", "legacy")
+
+
+def bounded(report: ImportPreview) -> ImportPreview:
+    """``report`` with at most :data:`PREVIEW_ROWS` rows, saying how many it left out.
+
+    A folder that fits is answered whole and in its own order, as it always was. Past the
+    ceiling the rows that need a person come first, then the others, each in the folder's
+    order. Done to the report itself, once: a pre-scan that is kept for the page to collect
+    keeps the rows it will answer with, and not the forty thousand it read.
+    """
+    if len(report.items) <= PREVIEW_ROWS:
+        return report
+    first = [item for item in report.items if item.status in _NEEDS_ATTENTION]
+    rest = (item for item in report.items if item.status not in _NEEDS_ATTENTION)
+    shown = first[:PREVIEW_ROWS]
+    for item in rest:
+        if len(shown) >= PREVIEW_ROWS:
+            break
+        shown.append(item)
+    report.items_left_out += len(report.items) - len(shown)
+    report.items = shown
+    return report
+
+
+class _Once:
+    """A fact about a whole delivery, worked out when it is first asked for, and once."""
+
+    def __init__(self, work: Callable[[], object]) -> None:
+        self._work = work
+        self._lock = threading.Lock()
+        self._said: object = _NOT_READ
+
+    def __call__(self):
+        with self._lock:
+            if self._said is _NOT_READ:
+                self._said = self._work()
+            return self._said
+
+
+def preview(
+    source: Path,
+    *,
+    check_proxies: bool = True,
+    progress: Callable[[int, int, str], None] | None = None,
+) -> ImportPreview:
     """What an import would do — now including whether each pair could actually be used.
 
     Two questions the old preview could not answer, both settled here without copying a byte
     and without dialling Telegram: is the sidecar complete enough to build a client from,
     and does its SOCKS5 exit still accept our credentials? The exits are probed once per
     distinct identity, concurrently, so a folder of 500 pairs on one provider is one probe.
+
+    **For a folder of any size** (D264). The pairs are read :data:`PREVIEW_READERS` at a
+    time and counted in the folder's order; what a lone session would borrow is worked out
+    when one asks; and of more than :data:`PREVIEW_EXITS_TRIED` exits a sample is dialled.
+    ``progress`` is told ``(pairs read, pairs in all, "reading" or "exits")`` as it goes, and
+    may raise to give the pre-scan up: nothing has been written that would need undoing.
     """
     candidates, warnings = scan(source)
-    # What a lone session would be given, read once for the whole delivery.
-    borrowed = delivery_credentials(candidates)
+    # What a lone session would be given: a fact about the whole delivery, read through for
+    # when a pair asks. It was read before the first pair, for every delivery — every
+    # sidecar opened twice — and most deliveries have no pair that borrows.
+    borrowed = _Once(lambda: delivery_credentials(candidates))
     report = ImportPreview(source_path=str(source), warnings=list(warnings))
     counts: Counter[str] = Counter()
-    sidecars: dict[str, Sidecar] = {}
+    # Each readable sidecar's exit, by the pair's name: ``None`` for a pair that names none.
+    # The exit is all that is asked of a sidecar after its verdict, and it was the whole
+    # parsed file that was kept, for every pair of the folder, until the pre-scan ended.
+    exits: dict[str, ProxyValue | None] = {}
+    session_files: dict[str, Path | None] = {}
 
-    with session_scope() as session:
+    def read(cand: _Candidate) -> tuple[PreviewItem, Sidecar | None]:
+        with session_scope() as session:  # a reader's own: a session is one thread's
+            return _preview_one(session, cand, borrowed)
+
+    with_files = [c for c in candidates if c.session is not None or c.sidecar is not None]
+    done = 0
+    if progress:
+        progress(0, len(with_files), "reading")
+    readers = ThreadPoolExecutor(max_workers=max(1, PREVIEW_READERS), thread_name_prefix="prescan")
+    try:
+        # Handed out together and collected in the folder's order, whichever is read first.
+        # Each in a copy of *this* thread's context, made here: made inside the reader it
+        # was a copy of the reader's own, which is empty, and who is acting and what the log
+        # lines are bound to did not reach the reading.
+        verdicts = readers.map(
+            lambda given: given[0].run(read, given[1]),
+            [(copy_context(), cand) for cand in with_files],
+        )
         for cand in candidates:
             has_pair = cand.session is not None and cand.sidecar is not None
             for extra in cand.extras:
@@ -351,9 +459,13 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
             if cand.session is None and cand.sidecar is None:
                 continue
 
-            item, sidecar = _preview_one(session, cand, borrowed)
+            item, sidecar = next(verdicts)
+            done += 1
+            if progress:
+                progress(done, len(with_files), "reading")
             if sidecar is not None:
-                sidecars[item.stem] = sidecar
+                exits[item.stem] = sidecar.proxy
+                session_files[item.stem] = cand.session
             report.items.append(item)
             report.found += 1
             if item.status in ("new", "resolves_orphan", "reimport"):
@@ -388,17 +500,23 @@ def preview(source: Path, *, check_proxies: bool = True) -> ImportPreview:
                 report.incomplete += 1
             else:
                 report.unreadable += 1
+    finally:
+        # A pre-scan given up, or one that failed, reads no further: what is being read is
+        # finished and what has not been started is not begun.
+        readers.shutdown(wait=True, cancel_futures=True)
 
-    if check_proxies and sidecars:
-        _attach_proxy_health(report, sidecars)
-    if sidecars:
-        _say_proxy_accounts(report, sidecars)
+    if check_proxies and exits:
+        if progress:
+            progress(done, len(with_files), "exits")
+        _attach_proxy_health(report, exits, session_files)
+    if exits:
+        _say_proxy_accounts(report, exits)
 
     report.by_country = dict(counts.most_common())
     return report
 
 
-def _say_proxy_accounts(report: ImportPreview, sidecars: dict[str, Sidecar]) -> None:
+def _say_proxy_accounts(report: ImportPreview, exits: dict[str, ProxyValue | None]) -> None:
     """Say, before a byte is copied, when the folder's exits go through a proxy account that
     cannot carry them — no balance left, little left, or not connected here when they need it.
 
@@ -417,8 +535,7 @@ def _say_proxy_accounts(report: ImportPreview, sidecars: dict[str, Sidecar]) -> 
 
     on: dict[str, int] = {}
     needs: dict[str, int] = {}
-    for sidecar in sidecars.values():
-        exit_ = sidecar.proxy
+    for exit_ in exits.values():
         provider = proxy_service.provider_of(exit_.host) if exit_ is not None else None
         if provider not in proxy_provider.PROVIDERS:
             continue
@@ -458,8 +575,13 @@ def _accounts(count: int) -> str:
     return f"{count} account dials" if count == 1 else f"{count} accounts dial"
 
 
-def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) -> None:
-    """Probe each distinct exit once and hang the verdict on every pair that uses it.
+def _attach_proxy_health(
+    report: ImportPreview,
+    exits: dict[str, ProxyValue | None],
+    session_files: dict[str, Path | None],
+) -> None:
+    """Probe each distinct exit once and hang the verdict on every pair that uses it. Each is
+    asked about the data centre that its account's own session file names.
 
     A failing exit is reported, never a blocker: an expired proxy subscription is a fact
     about the exit, not about the account, and the pair is still worth taking custody of
@@ -476,26 +598,52 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
     # login at the provider per pair, before a byte was copied. It is answered in words instead.
     resolved: dict[str, proxy_service.ProxyValue | None] = {}
     refused: dict[str, proxy_service.ProxyProbe] = {}
-    for stem, sc in sidecars.items():
+    for stem, exit_ in exits.items():
         try:
-            resolved[stem] = proxy_service.resolved_value(sc.proxy)
+            resolved[stem] = proxy_service.resolved_value(exit_)
         except (ProxyAccountMissing, LockedError) as exc:
             refused[stem] = proxy_service.ProxyProbe(
                 False, proxy_service.NOT_CONNECTED, exc.message
             )
-    results = proxy_service.probe_many(list(resolved.values()))
+    # Every exit, up to :data:`PREVIEW_EXITS_TRIED`; beyond that a sample spread evenly
+    # across the folder, first and last included, so one country's subfolder is not all of it.
+    distinct = list(
+        dict.fromkeys(key for value in resolved.values() if (key := proxy_service.probe_key(value)))
+    )
+    report.exits = len(distinct)
+    if len(distinct) > PREVIEW_EXITS_TRIED:
+        step = (len(distinct) - 1) / max(PREVIEW_EXITS_TRIED - 1, 1)
+        sample = {distinct[round(index * step)] for index in range(PREVIEW_EXITS_TRIED)}
+        tried = {
+            stem: value
+            for stem, value in resolved.items()
+            if proxy_service.probe_key(value) in sample
+        }
+        report.warnings.append(
+            f"tried {len(sample)} of {len(distinct)} exits, a sample spread across the folder "
+            "— every exit is checked by the health scan after the import"
+        )
+    else:
+        sample, tried = set(distinct), resolved
+    report.exits_tried = len(sample)
+    results = proxy_service.probe_many(
+        list(tried.values()),
+        centres=proxy_service.data_centres(
+            (value, session_files.get(stem)) for stem, value in tried.items()
+        ),
+    )
     for item in report.items:
-        sidecar = sidecars.get(item.stem)
-        if sidecar is None:
-            continue
-        if sidecar.proxy is None:
+        if item.stem not in exits:
+            continue  # no sidecar that could be read: nothing is known of its exit
+        exit_ = exits[item.stem]
+        if exit_ is None:
             item.proxy_provider = proxy_service.NO_PROVIDER
             item.proxy_code = "no_proxy"
             item.proxy_detail = "this pair would dial over your own IP"
             report.proxy_failing += 1
             continue
-        item.proxy_label = f"{sidecar.proxy.host}:{sidecar.proxy.port}"
-        item.proxy_provider = proxy_service.provider_of(sidecar.proxy.host)
+        item.proxy_label = f"{exit_.host}:{exit_.port}"
+        item.proxy_provider = proxy_service.provider_of(exit_.host)
         result = refused.get(item.stem) or results.get(
             proxy_service.probe_key(resolved.get(item.stem))
         )
@@ -510,8 +658,16 @@ def _attach_proxy_health(report: ImportPreview, sidecars: dict[str, Sidecar]) ->
         for item in report.items
         if item.proxy_code and item.proxy_code != "reachable" and item.proxy_label
     }
-    for label, detail in sorted(failing):
+    named = sorted(failing)
+    for label, detail in named[:PREVIEW_EXITS_NAMED]:
         report.warnings.append(f"exit {label}: {detail}")
+    if len(named) > PREVIEW_EXITS_NAMED:
+        # Not *each row says which*: of a large folder the answer carries a thousand rows.
+        report.warnings.append(
+            f"… and {len(named) - PREVIEW_EXITS_NAMED} more exits that do not answer. The "
+            "health scan after the import tries every exit, and the list of exits shows the "
+            "ones that fail first"
+        )
 
     foreign = sorted(
         {
@@ -867,13 +1023,22 @@ def _waits_for_a_password(sidecar: Sidecar) -> bool:
 
 
 def _preview_one(
-    session: Session, cand: _Candidate, borrowed: tuple[int, str] | None = None
+    session: Session,
+    cand: _Candidate,
+    borrowed: tuple[int, str] | Callable[[], tuple[int, str] | None] | None = None,
 ) -> tuple[PreviewItem, Sidecar | None]:
     """One candidate's verdict, plus its parsed sidecar so the caller can probe exits.
 
     The sidecar is handed back rather than re-read: a folder of 500 pairs should be parsed
     once, not once for the verdict and again for the proxy.
+
+    ``borrowed`` is what the delivery agrees on, or how to find that out: asked only by a
+    pair that borrows (D264).
     """
+
+    def lent() -> tuple[int, str] | None:
+        return borrowed() if callable(borrowed) else borrowed
+
     masked = phones.mask(cand.phone) if cand.phone else cand.stem
     if not phones.is_plausible(cand.phone):
         return (
@@ -932,7 +1097,7 @@ def _preview_one(
     # A session with no sidecar is rebuilt on import, so the gate must say so. It read
     # "would wait in quarantine for it", which is the one thing that will not happen — and a
     # pre-scan describing the old behaviour is worse than no pre-scan.
-    if session_file is not None and sidecar_file is None and borrowed is not None:
+    if session_file is not None and sidecar_file is None and (pair := lent()) is not None:
         country = phones.resolve_country(cand.phone, None)
         return (
             PreviewItem(
@@ -945,7 +1110,7 @@ def _preview_one(
                     "Telegram decides again"
                     if reimport
                     else "no sidecar — one will be rebuilt from the number and this delivery's own "
-                    f"API credentials (api_id {borrowed[0]}), then Telegram decides"
+                    f"API credentials (api_id {pair[0]}), then Telegram decides"
                 ),
                 country_iso=country.iso,
                 country_name=phones.country_name(country.iso),
@@ -981,7 +1146,7 @@ def _preview_one(
 
     country = phones.resolve_country(cand.phone, sidecar.reg_country)
     missing = sidecar.missing_required
-    if missing and borrowed is not None:
+    if missing and (pair := lent()) is not None:
         # The import borrows the delivery's own pair for this file rather than shelving it,
         # so the gate says so. A pre-scan describing the old behaviour is worse than none.
         #
@@ -990,7 +1155,7 @@ def _preview_one(
         # one will be. What was absent is in the sentence, where the operator reads it.
         status, detail = (
             "reimport" if reimport else "new",
-            f"sidecar has no {', '.join(missing)} — api_id {borrowed[0]} will be borrowed from "
+            f"sidecar has no {', '.join(missing)} — api_id {pair[0]} will be borrowed from "
             "this delivery, the rest of the file is kept, then Telegram decides",
         )
         missing = ()
@@ -1107,10 +1272,9 @@ def name_wall_sessions(
     phones = [account.phone for account in accounts]
     items = {
         item.phone: item
+        for part in in_parts(phones)
         for item in session.scalars(
-            select(ImportItem).where(
-                ImportItem.import_id == import_id, ImportItem.phone.in_(phones)
-            )
+            select(ImportItem).where(ImportItem.import_id == import_id, ImportItem.phone.in_(part))
         )
     }
     named = 0
@@ -1156,22 +1320,28 @@ def schedule_scan(
     only an account that then proves it signs in queues a classification scan — so a dead
     account is never dialled twice.
     """
-    from ..worker import enqueue
+    from ..worker import Queued, enqueue, enqueue_many
 
-    accounts = list(
-        session.scalars(
-            select(Account).where(
-                Account.import_id == import_id,
-                Account.deleted_at.is_(None),
-                Account.availability != Availability.SOLD,
-            )
-        )
-    )
     # A deliberate re-scan is also the repair path for an import taken in before §240: the
     # registrator's own word on a session is read from the vault and written on the row,
-    # so the re-dial that follows lands under a note that says why. It is handed the rows
-    # this pass already holds rather than selecting the same set a second time.
-    wall_named = name_wall_sessions(session, import_id, accounts=accounts) if rerun else 0
+    # so the re-dial that follows lands under a note that says why.
+    wall_named = name_wall_sessions(session, import_id) if rerun else 0
+    # What the scan needs of each account, and no more: forty thousand accounts built whole
+    # to read five facts of each was seconds of work and hundreds of megabytes (D264).
+    accounts = session.execute(
+        select(
+            Account.id,
+            Account.phone,
+            Account.availability,
+            Account.proxy_id,
+            Account.dialable.label("dialable"),
+            Account.twofa_password_enc.is_not(None).label("holds_password"),
+        ).where(
+            Account.import_id == import_id,
+            Account.deleted_at.is_(None),
+            Account.availability != Availability.SOLD,
+        )
+    ).all()
     # A row nothing can dial is left out and counted (§258). *Scan again* re-queued every
     # unsold row of an import, and the numbers **D69** gave back have no credentials: on the
     # operator's other machine that was 27 rows and 81 failed attempts, three each, nothing filed.
@@ -1185,52 +1355,57 @@ def schedule_scan(
     #: on *Scan again*: the number is the buyer's. Released by a person, it is dialled as usual.
     held_back = held_back_by_a_sale(session, accounts)
     if verify:
+        proofs: list[Queued] = []
         for account in accounts:
             if not account.dialable:
                 continue
             if account.phone in held_back:
                 continue
-            if (
-                account.availability is Availability.LOCKED_2FA
-                and account.twofa_password_enc is None
-            ):
+            if account.availability is Availability.LOCKED_2FA and not account.holds_password:
                 twofa_waiting += 1
                 continue
-            # The first scan is idempotent per account, so a retried import task cannot
-            # queue the same proof twice. A deliberate re-scan gets fresh tasks.
-            enqueue(
-                session,
-                "verify_account",
-                {
-                    "phone": account.phone,
-                    "import_id": import_id,
-                    "scan_conversations": scan_conversations,
-                    # An import finishes the job: an account left `unreachable` had its exit
-                    # fail, not its session, so it is given a fresh exit and asked again
-                    # (**D43**) rather than being left as an unexplained "awaiting proof". One
-                    # retry, bounded by the handler's idempotency key.
-                    "retry_unreachable": True,
-                },
-                account_id=account.id,
-                idempotency_key=None if rerun else f"verify:import:{import_id}:{account.phone}",
+            proofs.append(
+                Queued(
+                    {
+                        "phone": account.phone,
+                        "import_id": import_id,
+                        "scan_conversations": scan_conversations,
+                        # An import finishes the job: an account left `unreachable` had its
+                        # exit fail, not its session, so it is given a fresh exit and asked
+                        # again (**D43**) rather than being left as an unexplained "awaiting
+                        # proof". One retry, bounded by the handler's idempotency key.
+                        "retry_unreachable": True,
+                    },
+                    # The first scan is idempotent per account, so a retried import task
+                    # cannot queue the same proof twice. A deliberate re-scan gets fresh tasks.
+                    None if rerun else f"verify:import:{import_id}:{account.phone}",
+                    account.id,
+                )
             )
-            queued += 1
+        # All of them at once, each by the rule for one (`worker.enqueue_many`, D264).
+        enqueue_many(session, "verify_account", proofs)
+        queued = len(proofs)
     exits = 0
     proxy_ids: list[int] = []
     if proxies:
         # The exit check follows the import context: only the exits these accounts use.
-        # "Check every configured exit" stays the hourly job's job (proxies.check_all).
+        # "Check every exit" is the `check_proxies` job with no list (proxies.check_all),
+        # which is switched off as a schedule (D175) and run by hand, and *Check exits*.
         proxy_ids = sorted({account.proxy_id for account in accounts if account.proxy_id})
         # No exits in this import's context means there is nothing to check — *not* "check
         # them all". The worker reads a missing `proxy_ids` as the hourly job's "every
         # exit", and an empty list is falsy, so queuing one here used to dial every exit in
         # the system. Re-running an import over a folder already held (B1 calls that the
         # intended way to work) creates no accounts, so it hit this every time. 2026-08-31.
-        if proxy_ids:
+        #
+        # In parts (D264). One task for forty thousand exits named them all in one question,
+        # which the database refuses past 32,766; it wrote no verdict until the last exit
+        # had been dialled, hours later; and it held its lane for all of that time.
+        for part in in_parts(proxy_ids, EXITS_A_CHECK):
             # `import_id` rides along so *Stop importing* can withdraw this one too — the
             # handler reads only `proxy_ids`.
-            enqueue(session, "check_proxies", {"proxy_ids": proxy_ids, "import_id": import_id})
-            exits = 1
+            enqueue(session, "check_proxies", {"proxy_ids": part, "import_id": import_id})
+            exits += 1
     audit.record(
         session,
         action="import.scan_scheduled",
@@ -1239,7 +1414,10 @@ def schedule_scan(
         after={
             "verify_queued": queued,
             "proxy_check": bool(exits),
-            "proxy_ids": proxy_ids,
+            # How many, and the first of them: the list itself is on the tasks, and an import
+            # of forty thousand exits wrote forty thousand numbers into this one line.
+            "exits": len(proxy_ids),
+            "proxy_ids": proxy_ids[:AUDIT_EXITS_NAMED],
             "scan_conversations": scan_conversations,
             "wall_named": wall_named,
             "undialable": undialable,
@@ -1257,18 +1435,32 @@ def schedule_scan(
     }
 
 
-def held_back_by_a_sale(session: Session, accounts: list[Account]) -> set[str]:
+#: How many exits one `check_proxies` task of an import is given: the same part *Check exits*
+#: queues (``proxies.EXITS_A_CHECK``), under the name this module's callers and tests use.
+EXITS_A_CHECK = _EXITS_A_CHECK
+
+#: How many exit ids the audit line of a scan names; ``exits`` beside them says how many
+#: there were.
+AUDIT_EXITS_NAMED = 20
+
+
+def held_back_by_a_sale(session: Session, accounts: Sequence) -> set[str]:
     """Which of these are set aside because a buyer has the number (**D140**).
 
     Asked of the books each time (`ledger.sold_before`), not of a mark on the row: a sale the
     person marks refused lets the number go at the next ask, with nothing to clear.
+
+    ``accounts`` are accounts, or rows that carry a ``phone`` and an ``availability``.
     """
     from . import ledger
 
     aside = [
         account.phone for account in accounts if account.availability is Availability.QUARANTINED
     ]
-    return set(ledger.sold_before(session, aside)) if aside else set()
+    held: set[str] = set()
+    for part in in_parts(aside, 400):  # each question names its numbers (`db.IN_LIST`)
+        held |= set(ledger.sold_before(session, part))
+    return held
 
 
 #: What a withdrawn dial's task row says, and what :func:`scan_status` reads it back by. One
@@ -1297,24 +1489,27 @@ def stop_scan(session: Session, import_id: int, *, actor: str) -> dict:
     Nothing dials here and nothing is undone: every pair copied stays in the vault, every
     verdict already written stands.
     """
-    accounts = session.scalars(
-        select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
-    ).all()
-    ids = [account.id for account in accounts]
-    stopped = finishing = 0
-    if ids:
-        for task in session.scalars(
-            select(Task).where(
-                Task.kind.in_(SCAN_KINDS),
-                Task.account_id.in_(ids),
-                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-            )
-        ):
-            if task.state is TaskState.LEASED:
-                finishing += 1
-                continue
-            task.withdraw(STOPPED_BY_OPERATOR)
-            stopped += 1
+    # The import's accounts are named by a question of their own, never listed: a list of
+    # them is more names than the database takes past 32,766 accounts, and the one button
+    # that stops a large import was the one that could not (D264).
+    its_accounts = select(Account.id).where(
+        Account.import_id == import_id, Account.deleted_at.is_(None)
+    )
+    its_dials = (Task.kind.in_(SCAN_KINDS), Task.account_id.in_(its_accounts))
+    finishing = (
+        session.scalar(
+            select(func.count(Task.id)).where(*its_dials, Task.state == TaskState.LEASED)
+        )
+        or 0
+    )
+    # Every waiting one in one statement that writes what `Task.withdraw` writes. Forty
+    # thousand of them were built one by one to be changed, with the write lock held (D264).
+    stopped = session.execute(
+        update(Task)
+        .where(*its_dials, Task.state == TaskState.PENDING)
+        .values(**Task.withdrawn(STOPPED_BY_OPERATOR))
+        .execution_options(synchronize_session=False)
+    ).rowcount
     exit_checks = 0
     for task in session.scalars(
         select(Task).where(Task.kind == "check_proxies", Task.state == TaskState.PENDING)
@@ -1369,51 +1564,152 @@ def _scan_bucket(account: Account) -> str:
     return str(account.verify_result)
 
 
+#: How many rows of exits a scan's answer carries at most. They come back by endpoint and
+#: health (:func:`_scan_exits`), so a real import has a handful; the ceiling is for a provider
+#: whose every refusal reads differently.
+SCAN_EXIT_ROWS = 200
+
+
+def _scan_exits(session: Session, import_id: int) -> list[dict]:
+    """This import's exits, **by endpoint and health** — one row for all the credentials alike.
+
+    The page has always drawn them that way (`Exits.tsx` groups by ``host:port``): a provider
+    that varies only the credential gives every account a row of its own with the same
+    ``host:port``, and the answer carried each one — 40,000 rows for the owner's import of
+    2026-12-23, every second and a half, built by fetching each exit by itself and then walking
+    every account once per exit (**D264**). The database groups them now. ``credentials`` says
+    how many exits a row stands for; ``id`` is the first of them.
+    """
+    mine = (Account.import_id == import_id, Account.deleted_at.is_(None))
+    detail = func.substr(func.coalesce(Proxy.last_detail, ""), 1, 200)
+    key = (Proxy.host, Proxy.port, Proxy.kind, Proxy.health, Proxy.last_code, detail)
+    rows = session.execute(
+        select(
+            *key,
+            func.min(Proxy.id),
+            func.count(func.distinct(Proxy.id)),
+            func.count(Account.id),
+            func.max(Proxy.last_check_at),
+        )
+        .join(Account, Account.proxy_id == Proxy.id)
+        .where(*mine)
+        .group_by(*key)
+        # The ones to look at first, should the ceiling ever cut the list: what is failing,
+        # then what carries the most accounts.
+        .order_by((Proxy.health == "ok"), func.count(Account.id).desc(), func.min(Proxy.id))
+        .limit(SCAN_EXIT_ROWS)
+    ).all()
+    # What tells one exit from another on screen. A provider that puts the country in the
+    # *password* — kookeey does — gives every row the same `host:port` and the same username,
+    # so the report showed seven identical chips reading "gate.kookeey.info:1000 · dead · 1
+    # account". The credential can never be displayed (**I7**); the countries it dials for can.
+    countries: dict[tuple, set[str]] = {}
+    for *group, iso in session.execute(
+        select(*key, Account.country_iso)
+        .join(Account, Account.proxy_id == Proxy.id)
+        .where(*mine, Account.country_iso.is_not(None))
+        .distinct()
+    ):
+        countries.setdefault(tuple(group), set()).add(iso)
+    out = []
+    for host, port, kind, health, code, text, first, credentials, accounts, checked_at in rows:
+        out.append(
+            {
+                "id": first,
+                "host": host,
+                "port": port,
+                "kind": kind,
+                "health": health,
+                "last_check_at": checked_at,
+                "accounts": accounts,
+                "credentials": credentials,
+                "countries": sorted(countries.get((host, port, kind, health, code, text), ())),
+                "code": code,
+                "detail": text,
+            }
+        )
+    return out
+
+
 def scan_status(session: Session, import_id: int) -> dict:
-    """How far the health scan of one import has got, from facts already recorded."""
+    """How far the health scan of one import has got, from facts already recorded.
+
+    **Read by groups** (D264). This is asked every second and a half while a scan runs, and
+    it built every account of the import to count them: at 40,000 accounts that is seconds of
+    work per poll and, past 32,766, a question that names more accounts than the database
+    takes. One grouped statement now says how many accounts stand where — by their newest
+    dial, their state and their verdict — and the places are decided once for each group, by
+    the same ladder as before.
+    """
     from ..domain.states import TaskState
     from ..infra.models import Task
+    from . import inventory
+    from . import readiness as readiness_service
 
     run = session.get(ImportRun, import_id)
-    accounts = list(
-        session.scalars(
-            select(Account).where(Account.import_id == import_id, Account.deleted_at.is_(None))
-        )
-    )
-    ids = [a.id for a in accounts]
-    verify_tasks_total = 0
-    #: account id → its most recent ``verify_account`` task. *This* is the current scan,
-    #: however it was queued: a fresh import, one "Scan again", or several.
-    newest: dict[int, Task] = {}
-    if ids:
-        for task in session.scalars(
-            select(Task)
-            .where(Task.kind == "verify_account", Task.account_id.in_(ids))
-            .order_by(Task.id)
-        ):
-            verify_tasks_total += 1
-            if task.account_id is not None:
-                newest[task.account_id] = task  # ordered by id, so the last write wins
-    # Verification is "skipped" only when the operator asked to skip it *and* no one has
-    # since queued a proof for these accounts ("Scan again" on a skipped import queues
-    # real tasks, and the scan then reports on them instead of pretending they are absent).
-    verification_skipped = run is not None and not run.verify_after and verify_tasks_total == 0
+    mine = (Account.import_id == import_id, Account.deleted_at.is_(None))
+    open_states = [TaskState.PENDING, TaskState.LEASED]
 
+    #: Where an account's most recent ``verify_account`` task stands. *This* is the current
+    #: scan, however it was queued: a fresh import, one "Scan again", or several. ``NULL`` is
+    #: an account nobody has asked about.
+    newest_dial = (
+        select(
+            case(
+                (Task.state.in_(open_states), "open"),
+                (
+                    and_(Task.state == TaskState.DEAD, Task.last_error == STOPPED_BY_OPERATOR),
+                    "stopped",
+                ),
+                else_="closed",
+            )
+        )
+        .where(Task.kind == "verify_account", Task.account_id == Account.id)
+        .order_by(Task.id.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
     # Accounts being given a fresh exit right now (**D43**). Their last verdict is
     # `unreachable`, and it is *already being superseded* — reporting that as a settled result
     # would show the operator a number the app is in the middle of correcting, and make the
     # scan look finished while a second pass is still running.
-    retrying: set[int] = set()
-    if ids:
-        for task in session.scalars(
-            select(Task).where(
-                Task.kind == "reproxy_and_verify",
-                Task.account_id.in_(ids),
-                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-            )
-        ):
-            if task.account_id is not None:
-                retrying.add(task.account_id)
+    fresh_exit = exists().where(
+        Task.kind == "reproxy_and_verify",
+        Task.account_id == Account.id,
+        Task.state.in_(open_states),
+    )
+    kind = (
+        newest_dial.label("dial"),
+        fresh_exit.label("retrying"),
+        Account.availability.label("availability"),
+        (func.coalesce(Account.waiting_kind, "") == "twofa_reset").label("reset"),
+        Account.verify_result.label("verdict"),
+        Account.disposition.label("fate"),
+        func.coalesce(Account.twofa_wall, False).label("wall"),
+    )
+    inner = select(Account.id.label("id"), *kind).where(*mine).subquery()
+    keys = [inner.c[column.name] for column in kind]
+    groups: Counter[tuple] = Counter()
+    for *key, count in session.execute(select(*keys, func.count()).group_by(*keys)):
+        groups[tuple(key)] += count
+
+    # Set aside because a buyer has the number, and never dialled (**D140**): asked of the
+    # books each time (`ledger.sold_before`), so these are named one by one — the accounts
+    # set aside that nobody has dialled, and no others. Each keeps its row in every count
+    # below but one: its place is *a buyer has it*, whatever else its group says.
+    held_back: Counter[tuple] = Counter()
+    aside = session.execute(
+        select(Account.phone, *kind).where(
+            *mine, Account.availability == Availability.QUARANTINED, newest_dial.is_(None)
+        )
+    ).all()
+    if aside:
+        from . import ledger
+
+        held: set[str] = set()
+        for part in in_parts([row[0] for row in aside], 400):
+            held |= set(ledger.sold_before(session, part))
+        held_back.update(tuple(key) for phone, *key in aside if phone in held)
 
     # Progress is about *this* scan, so it is read from the tasks rather than from
     # `verify_result` — which is the last verdict an account ever got, however old.
@@ -1424,147 +1720,107 @@ def scan_status(session: Session, import_id: int) -> dict:
     # exit was rejecting. A verdict that has been superseded by a queued proof is not a
     # result yet — it is waiting. Found on the operator's own screen, 2026-08-31.
     outcomes: Counter[str] = Counter()
-    checked = 0
-    pending = 0
-    held_back = held_back_by_a_sale(session, accounts)
-    for account in accounts:
-        task = newest.get(account.id)
-        if account.phone in held_back and task is None:
-            # Set aside because a buyer has the number, and never dialled (**D140**). Its place
-            # is decided, like a 2FA Waiting row's below, so it is counted where it is and the
-            # scan can finish rather than reading *waiting* for a dial that will not come.
-            checked += 1
-            outcomes["sold_before"] += 1
-        elif account.id in retrying:
+    availability: Counter[str] = Counter()
+    total = checked = pending = retrying = rejected = sellable = twofa_wall = 0
+    dialled = False
+    for key, members in groups.items():
+        dial, is_retrying, state, reset, verdict, fate, wall = key
+        dialled = dialled or dial is not None
+        total += members
+        availability[state.value] += members
+        if fate in inventory.SESSION_FATES:
+            rejected += members
+        if state is Availability.SELLABLE:
+            sellable += members
+        if wall:
+            twofa_wall += members
+        if is_retrying:
+            retrying += members
+        # Set aside for a buyer: its place is decided, like a 2FA Waiting row's below, so it
+        # is counted where it is and the scan can finish rather than reading *waiting* for a
+        # dial that will not come.
+        with_a_buyer = held_back[key]
+        checked += with_a_buyer
+        outcomes["sold_before"] += with_a_buyer
+        count = members - with_a_buyer
+        if not count:
+            continue
+        # `_scan_bucket`, for a group: a `locked_2fa` row, or one already waiting on its
+        # reset, is *cloud password* — however the dial went.
+        cloud_password = state is Availability.LOCKED_2FA or (
+            bool(reset) and state is Availability.QUARANTINED
+        )
+        if is_retrying:
             # Being re-dialled through a fresh exit. Not a result, and not "waiting" either.
-            pending += 1
-            outcomes["retrying"] += 1
-        elif task is not None and task.state in (TaskState.PENDING, TaskState.LEASED):
-            pending += 1
-            outcomes["pending"] += 1
-        elif account.verify_result:
-            checked += 1
-            outcomes[_scan_bucket(account)] += 1
-        elif _scan_bucket(account) == "needs_2fa":
+            pending += count
+            outcomes["retrying"] += count
+        elif dial == "open":
+            pending += count
+            outcomes["pending"] += count
+        elif verdict:
+            checked += count
+            outcomes["needs_2fa" if cloud_password else str(verdict)] += count
+        elif cloud_password:
             # In 2FA Waiting since the import, on the registrator's word, and never dialled
             # (todo.md §3). Not waiting for a dial: its place is decided, so it is counted
             # where it is — *cloud password* — and the scan can finish.
-            checked += 1
-            outcomes["needs_2fa"] += 1
-        elif (
-            task is not None
-            and task.state is TaskState.DEAD
-            and task.last_error == STOPPED_BY_OPERATOR
-        ):
+            checked += count
+            outcomes["needs_2fa"] += count
+        elif dial == "stopped":
             # Withdrawn by *Stop importing* before it was dialled (`stop_scan`): not a verdict
             # and not waiting for one — *Scan again* is the way to ask. Counted apart so the
             # bar can finish and the panel can say what happened.
-            outcomes["stopped"] += 1
+            outcomes["stopped"] += count
         else:
             # Finished without a verdict (a task that went DEAD), or never asked.
-            outcomes["pending"] += 1
+            outcomes["pending"] += count
+    if not outcomes["sold_before"]:
+        del outcomes["sold_before"]
 
-    proxy_rows = []
-    proxy_ids = sorted({a.proxy_id for a in accounts if a.proxy_id})
-    for proxy_id in proxy_ids:
-        proxy = session.get(Proxy, proxy_id)
-        if proxy is None:
-            continue
-        mine = [a for a in accounts if a.proxy_id == proxy.id]
-        proxy_rows.append(
-            {
-                "id": proxy.id,
-                "host": proxy.host,
-                "port": proxy.port,
-                "kind": proxy.kind,
-                "health": proxy.health,
-                "last_check_at": proxy.last_check_at,
-                "accounts": len(mine),
-                # What tells one exit from another on screen. A provider that puts the
-                # country in the *password* — kookeey does — gives every row the same
-                # `host:port` and the same username, so the report showed seven identical
-                # chips reading "gate.kookeey.info:1000 · dead · 1 account". The credential
-                # can never be displayed (**I7**); the countries it dials for can.
-                "countries": sorted({a.country_iso for a in mine if a.country_iso}),
-                "code": proxy.last_code,
-                "detail": (proxy.last_detail or "")[:200],
-            }
-        )
+    # Verification is "skipped" only when the operator asked to skip it *and* no one has
+    # since queued a proof for these accounts ("Scan again" on a skipped import queues
+    # real tasks, and the scan then reports on them instead of pretending they are absent).
+    verification_skipped = run is not None and not run.verify_after and not dialled
 
-    duplicates = (
-        session.scalar(
-            select(func.count(ImportItem.id)).where(
-                ImportItem.import_id == import_id,
-                ImportItem.outcome == ImportItemOutcome.DUPLICATE,
-            )
-        )
-        or 0
+    items = dict(
+        session.execute(
+            select(ImportItem.outcome, func.count(ImportItem.id))
+            .where(ImportItem.import_id == import_id)
+            .group_by(ImportItem.outcome)
+        ).all()
     )
-    # Accounts this import brought in that were refused — counted off the **accounts**, by the
-    # History row's own rule, so the report and the row one click apart say the same thing
-    # (§262). This counted `QuarantineItem` rows, which is where a refusal went while a refusal
-    # deleted the account (**D41**); **D69** keeps the row, sets it aside as `dead` or `banned`
-    # and writes nothing to quarantine, so from then on the count was always 0 and the refused
-    # rows were counted as *admitted*: "All 43 admitted · Refused 0" beside 36 dead. The rows
-    # D69's migration gave back are counted here too, which is why the old table is not also
-    # read — it would count them twice. Each refused row is already in `outcomes` under the
-    # verdict its own dial wrote.
-    from . import inventory
-
-    rejected = sum(1 for account in accounts if account.disposition in inventory.SESSION_FATES)
-
-    sellable = sum(1 for a in accounts if a.availability is Availability.SELLABLE)
-    quarantined = (
-        session.scalar(
-            select(func.count(ImportItem.id)).where(
-                ImportItem.import_id == import_id,
-                ImportItem.outcome == ImportItemOutcome.QUARANTINED,
-            )
-        )
-        or 0
-    )
-    # Sessions the registrator saved at the cloud-password wall (§240). Counted from the
-    # **accounts**, on the column that holds the fact — not by matching a 61-character prose
-    # sentence against `ImportItem.detail`, which made the wording of a note the key of a
-    # count: rewording it would have zeroed every historical figure with nothing failing, and
-    # a re-import that wrote a different detail already reported 0.
-    twofa_wall = (
-        session.scalar(
-            select(func.count(Account.id)).where(
-                Account.import_id == import_id,
-                Account.deleted_at.is_(None),
-                Account.twofa_wall.is_(True),
-            )
-        )
-        or 0
-    )
-
-    # The verdict, not the raw verify outcomes: where the accounts this import created have
-    # actually ended up. "31 imported" says nothing an operator can act on; "3 sellable, 24
-    # dead, 2 banned" is the answer they came for.
-    availability: Counter[str] = Counter(a.availability.value for a in accounts)
-
-    from . import readiness as readiness_service
-
-    summary = readiness_service.summarise(session, accounts)
+    # Accounts this import brought in that were refused are counted off the **accounts**
+    # (`rejected` above), by the History row's own rule, so the report and the row one click
+    # apart say the same thing (§262). This counted `QuarantineItem` rows, which is where a
+    # refusal went while a refusal deleted the account (**D41**); **D69** keeps the row, sets it
+    # aside as `dead` or `banned` and writes nothing to quarantine, so from then on the count
+    # was always 0 and the refused rows were counted as *admitted*: "All 43 admitted · Refused
+    # 0" beside 36 dead. Sessions the registrator saved at the cloud-password wall (§240) are
+    # counted the same way, on the column that holds the fact (`twofa_wall`) — not by matching
+    # a 61-character prose sentence against `ImportItem.detail`.
+    #
+    # `availability` is the verdict, not the raw verify outcomes: where the accounts this
+    # import created have actually ended up. "31 imported" says nothing an operator can act
+    # on; "3 sellable, 24 dead, 2 banned" is the answer they came for.
+    summary = readiness_service.summarise(session, scope=lambda stmt: stmt.where(*mine))
 
     return {
         "import_id": import_id,
         # Custody: every number this import took in. Since D69 a refused one keeps its row, so
         # the rows *are* the custody and the progress bar cannot run backwards as Telegram
         # refuses them — `admitted + rejected` is this.
-        "total": len(accounts),
+        "total": total,
         "checked": checked,
         "pending": pending,
         # How many are being re-dialled through a fresh exit right now (**D43**).
-        "retrying": len(retrying),
-        "admitted": len(accounts) - rejected,
+        "retrying": retrying,
+        "admitted": total - rejected,
         "rejected": rejected,
         "sellable": sellable,
         "outcomes": dict(outcomes),
-        "proxies": proxy_rows,
-        "duplicates": duplicates,
-        "quarantined": quarantined,
+        "proxies": _scan_exits(session, import_id),
+        "duplicates": items.get(ImportItemOutcome.DUPLICATE, 0),
+        "quarantined": items.get(ImportItemOutcome.QUARANTINED, 0),
         "twofa_wall": twofa_wall,
         # Dials withdrawn by *Stop importing* before they ran — neither checked nor waiting.
         "stopped": outcomes.get("stopped", 0),
@@ -1578,14 +1834,14 @@ def scan_status(session: Session, import_id: int) -> dict:
             "revenue_cents": summary.revenue_cents,
         },
         "verification_skipped": verification_skipped,
-        # The scan is done when nothing is left queued. Requiring `checked == len(accounts)`
-        # too would hang forever on a verification task that went DEAD without a verdict —
-        # the account then legitimately stays "waiting", and the operator can scan again.
+        # The scan is done when nothing is left queued. Requiring `checked == total` too
+        # would hang forever on a verification task that went DEAD without a verdict — the
+        # account then legitimately stays "waiting", and the operator can scan again.
         #
         # **And never while the copy is still running**: then nothing is queued *yet*, which
         # is not nothing left (`_still_being_copied`).
         "done": not _still_being_copied(session, run)
-        and (verification_skipped or not accounts or pending == 0),
+        and (verification_skipped or not total or pending == 0),
     }
 
 
@@ -1846,15 +2102,102 @@ def one_import_at_a_time(number: str):
                 _taking.pop(number, None)
 
 
+@lru_cache(maxsize=1)
+def _named_by_the_books():
+    """:meth:`Importer._the_books_name` as one statement, built once: it is put for every
+    pair of every delivery."""
+    from ..infra.models import BuyerMessage, Offer, Sale
+
+    phone = bindparam("phone")
+    return select(
+        or_(
+            exists().where(Sale.account_phone == phone),
+            exists().where(Offer.account_phone == phone),
+            exists().where(BuyerMessage.event_phone == phone),
+        )
+    )
+
+
+#: One pair writes its rows at a time, in this process (**D264**).
+#:
+#: Several pairs of a delivery are in hand at once, and what takes a pair's time — three files
+#: written and waited for — they do side by side. What a pair that is taken in then writes to
+#: the database (its exit, its account, its rows) it writes alone, from the first of them to
+#: its commit. *Found, or made* is why: the exit a whole delivery shares was looked for by two
+#: pairs at once, found by neither and made by both, and the second was refused for it
+#: (``uq_proxy_identity_v2``) and filed as a broken pair. SQLite takes one writer at a time
+#: whatever is asked of it, so nothing is given up by saying so here. Taken after the number's
+#: own lock, never before it.
+#:
+#: A candidate that is not taken in — already held, refused, set aside, failed — writes its one
+#: row without waiting here. None of those looks for a row before it makes one, and SQLite
+#: puts them in turn by itself.
+_one_writer = threading.Lock()
+
+#: Asked for before a lone session's delivery has been read through.
+_NOT_READ = object()
+
+
 class Importer:
     def __init__(self, settings: Settings | None = None, vault: Vault | None = None) -> None:
         self.settings = settings or get_settings()
         self.vault = vault or Vault(self.settings)
-        #: The api credentials this delivery's own sidecars agree on, read once per run and
-        #: used to rebuild a sidecar the registrator did not write. ``None`` until `run` has
-        #: scanned, and ``None`` afterwards for a delivery with nothing readable to learn
-        #: from — in which case a lone session waits in quarantine exactly as it used to.
-        self._borrowed: tuple[int, str] | None = None
+        #: The delivery in hand, for :attr:`_borrowed` to read through if a pair asks.
+        self._delivery: list[_Candidate] = []
+        self._agreed: object = _NOT_READ
+        self._reading_through = threading.Lock()
+        #: What the pair this thread has in hand is holding until its commit.
+        self._pair = threading.local()
+
+    @property
+    def _borrowed(self) -> tuple[int, str] | None:
+        """The api credentials this delivery's own sidecars agree on, used to rebuild a
+        sidecar the registrator did not write. ``None`` for a delivery with nothing readable
+        to learn from — in which case a lone session waits in quarantine exactly as it used to.
+
+        **Read when a pair asks, once** (D264). Every sidecar of the delivery was opened
+        before the first pair was copied, to be ready for a lone session or a thin sidecar
+        that most deliveries do not have: 40,000 files read to answer a question nobody
+        went on to put. The answer is a fact about the whole delivery and the delivery does
+        not change under an import, so it is the same whenever it is worked out.
+        """
+        with self._reading_through:
+            if self._agreed is _NOT_READ:
+                self._agreed = delivery_credentials(self._delivery)
+            return self._agreed  # type: ignore[return-value]
+
+    def _rows_in_turn(self) -> None:
+        """From here to its commit, the pair in hand is the only one writing rows.
+
+        See :data:`_one_writer`. A pair taken outside :meth:`_take` holds nothing and is
+        not made to wait.
+        """
+        held = getattr(self._pair, "until_committed", None)
+        if held is not None and not self._pair.writing:
+            held.enter_context(_one_writer)
+            self._pair.writing = True
+
+    def _take(self, import_id: int, candidate: _Candidate) -> ImportItemResult | None:
+        """One candidate, from *do we already hold this?* to its commit, on whichever
+        thread it was given to.
+
+        One number is one import's at a time (review I8): the lock is let go after the
+        commit, so the next to ask sees the row. The rows are written in turn — for a whole
+        pair from the moment its files are stored, so that the copying of several overlaps;
+        for anything else (half a pair, a marker) from the start, because such a candidate
+        may write a row before it has copied anything.
+        """
+        whole = candidate.session is not None and candidate.sidecar is not None
+        with contextlib.ExitStack() as until_committed:
+            self._pair.until_committed, self._pair.writing = until_committed, False
+            try:
+                with one_import_at_a_time(candidate.phone or candidate.stem):
+                    if not whole:
+                        self._rows_in_turn()
+                    with session_scope() as session:
+                        return self._process(session, import_id, candidate)
+            finally:
+                self._pair.until_committed = None
 
     # -- public ------------------------------------------------------------
     def run(
@@ -1966,9 +2309,9 @@ class Importer:
             self._mark_failed(import_id, exc)
             raise
 
-        # Read once, before the first pair is copied: what a session with no sidecar of its
-        # own will be given. A whole-delivery fact, so it cannot be computed per candidate.
-        self._borrowed = delivery_credentials(candidates)
+        # What a session with no sidecar of its own will be given is a fact about the whole
+        # delivery. It is read through for when a pair asks (:attr:`_borrowed`).
+        self._delivery, self._agreed = candidates, _NOT_READ
 
         report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
         # What the progress bar counts down: candidates that could become an account. A
@@ -1982,84 +2325,138 @@ class Importer:
         if progress:
             progress(report)
 
+        def take(candidate: _Candidate) -> tuple[ImportItemResult | None, bool]:
+            """One candidate's answer, and whether it failed in a way nothing foresaw."""
+            # Every stem is its own transaction: a failure at 24 leaves 23 imported.
+            try:
+                return self._take(import_id, candidate), False
+            except LockedError:
+                # The vault closed under a running import — somebody locked it mid-copy.
+                # Not a broken pair, and not something the next pair will survive either:
+                # the run is closed as failed, saying so, and the error goes up to the
+                # worker, which waits for the vault and runs the folder again — the pairs
+                # already in are then duplicates, which is the normal outcome (B1).
+                raise
+            except Exception as exc:  # pragma: no cover - defensive, must never abort a run
+                log.error("import.item_failed", stem=candidate.stem, error=str(exc))
+                failed = ImportItemResult(
+                    phone=candidate.phone or candidate.stem,
+                    outcome=ImportItemOutcome.QUARANTINED,
+                    detail=f"unexpected failure: {exc}",
+                )
+                with session_scope() as session:
+                    self._record_item(session, import_id, failed)
+                return failed, True
+
+        def count(candidate: _Candidate, result: ImportItemResult | None, failed: bool) -> None:
+            if failed:
+                report.failed += 1
+            # Markers beside a live pair are dropped as noise (Importer._process), so they
+            # are not counted as legacy here either; an orphan marker still is.
+            if candidate.session is None or candidate.sidecar is None:
+                report.legacy += len(candidate.extras)
+            if result is None:
+                # Legacy markers only — quarantined as evidence, counted as legacy, and
+                # deliberately absent from `found` so the report reconciles.
+                if progress:
+                    progress(report)
+                return
+
+            report.items.append(result)
+            report.found += 1
+            if result.outcome is ImportItemOutcome.IMPORTED:
+                report.imported += 1
+                if result.country_iso:
+                    counts[result.country_iso] += 1
+            elif result.outcome is ImportItemOutcome.DUPLICATE:
+                report.duplicates_skipped += 1
+            elif result.outcome is ImportItemOutcome.QUARANTINED:
+                report.quarantined += 1
+            elif result.outcome is ImportItemOutcome.RESOLVED:
+                report.imported += 1
+                report.orphans_resolved += 1
+                if result.country_iso:
+                    counts[result.country_iso] += 1
+
+            if progress:
+                progress(report)
+
+        # Several pairs in hand at once (**D264**). A pair is mostly the disk confirming
+        # three files, and that is waited for side by side; one after another, 40,000 pairs
+        # were close to an hour. What each pair is owed is unchanged — its own lock, its own
+        # transaction, its own commit (:meth:`_take`) — and so is what the operator reads:
+        #
+        # * they are **counted in the folder's order**, oldest in hand first, whatever order
+        #   they finished in, so the report and the bar read as they always did;
+        # * the cancel is **asked before each pair** is handed out: pairs in hand finish,
+        #   none is started after the answer;
+        # * **one number is never in hand twice**: the first file read is the one taken.
+        width = max(1, int(self.settings.import_pairs_at_once))
+        pool = (
+            ThreadPoolExecutor(max_workers=width, thread_name_prefix="import-pair")
+            if width > 1
+            else None
+        )
+        #: Handed out and not yet counted, oldest first: the candidate, its answer to come,
+        #: and the number it holds while a thread has it.
+        in_hand: deque[tuple[_Candidate, Future, str | None]] = deque()
+        numbers_in_hand: set[str] = set()
+
+        def count_the_oldest() -> None:
+            candidate, answer, number = in_hand.popleft()
+            try:
+                result, failed = answer.result()  # waits for it; a locked vault comes up here
+            finally:
+                numbers_in_hand.discard(number)  # type: ignore[arg-type]
+            count(candidate, result, failed)
+
         try:
             for candidate in candidates:
+                # What has finished is counted first, so that the bar has moved before the
+                # next question is put — the order these two have always come in.
+                while in_hand and in_hand[0][1].done():
+                    count_the_oldest()
                 # Between pairs, never inside one: a pair is copied, encrypted and inserted in
                 # one transaction, and the operator's cancel takes effect after it.
                 if task_id is not None and _task_cancelled(task_id):
                     report.cancelled = True
-                    log.info(
-                        "import.cancelled", import_id=import_id, done=report.found, of=report.total
-                    )
                     break
-                # Every stem is its own transaction: a failure at 24 leaves 23 imported.
-                try:
-                    # …and an attempt carrying a run on takes those 23 as answered. The pair
-                    # and its answer were written together, so an answer on record is a
-                    # pair that is in — or was set aside — and is not read a second time.
-                    known = answered.get(candidate.phone) or answered.get(candidate.stem)
-                    if known is not None:
-                        result = known
-                    else:
-                        # One number is one import's at a time (review I8). The lock is
-                        # let go after the commit, so the next to ask sees the row.
-                        with (
-                            one_import_at_a_time(candidate.phone or candidate.stem),
-                            session_scope() as session,
-                        ):
-                            result = self._process(session, import_id, candidate)
-                except LockedError as exc:
-                    # The vault closed under a running import — somebody locked it mid-copy.
-                    # Not a broken pair, and not something the next pair will survive either:
-                    # the run is closed as failed, saying so, and the error goes up to the
-                    # worker, which waits for the vault and runs the folder again — the pairs
-                    # already in are then duplicates, which is the normal outcome (B1).
-                    self._mark_failed(import_id, exc)
-                    raise
-                except Exception as exc:  # pragma: no cover - defensive, must never abort a run
-                    log.error("import.item_failed", stem=candidate.stem, error=str(exc))
-                    report.failed += 1
-                    result = ImportItemResult(
-                        phone=candidate.phone or candidate.stem,
-                        outcome=ImportItemOutcome.QUARANTINED,
-                        detail=f"unexpected failure: {exc}",
-                    )
-                    with session_scope() as session:
-                        self._record_item(session, import_id, result)
-
-                # Markers beside a live pair are dropped as noise (Importer._process), so they
-                # are not counted as legacy here either; an orphan marker still is.
-                if candidate.session is None or candidate.sidecar is None:
-                    report.legacy += len(candidate.extras)
-                if result is None:
-                    # Legacy markers only — quarantined as evidence, counted as legacy, and
-                    # deliberately absent from `found` so the report reconciles.
-                    if progress:
-                        progress(report)
+                # …and an attempt carrying a run on takes what it has as answered. The pair
+                # and its answer were written together, so an answer on record is a pair
+                # that is in — or was set aside — and is not read a second time.
+                known = answered.get(candidate.phone) or answered.get(candidate.stem)
+                answer: Future = Future()
+                if known is not None:
+                    answer.set_result((known, False))
+                    in_hand.append((candidate, answer, None))
                     continue
-
-                report.items.append(result)
-                report.found += 1
-                if result.outcome is ImportItemOutcome.IMPORTED:
-                    report.imported += 1
-                    if result.country_iso:
-                        counts[result.country_iso] += 1
-                elif result.outcome is ImportItemOutcome.DUPLICATE:
-                    report.duplicates_skipped += 1
-                elif result.outcome is ImportItemOutcome.QUARANTINED:
-                    report.quarantined += 1
-                elif result.outcome is ImportItemOutcome.RESOLVED:
-                    report.imported += 1
-                    report.orphans_resolved += 1
-                    if result.country_iso:
-                        counts[result.country_iso] += 1
-
-                if progress:
-                    progress(report)
+                number = candidate.phone or candidate.stem
+                while number in numbers_in_hand or len(in_hand) >= width:
+                    count_the_oldest()
+                if pool is None:
+                    answer.set_result(take(candidate))
+                    in_hand.append((candidate, answer, None))
+                    continue
+                numbers_in_hand.add(number)
+                # In a copy of this thread's context: who is acting, and what the log lines
+                # of this task are bound to, are the same for a pair as for its import.
+                in_hand.append(
+                    (candidate, pool.submit(copy_context().run, take, candidate), number)
+                )
+            while in_hand:
+                count_the_oldest()
+            if report.cancelled:
+                log.info(
+                    "import.cancelled", import_id=import_id, done=report.found, of=report.total
+                )
         except Exception as exc:
             self._mark_failed(import_id, exc)
             raise
         finally:
+            # Before anything is swept: a pair still in hand when the run is ending early
+            # (a locked vault) is finished first, and none that has not started is begun.
+            if pool is not None:
+                pool.shutdown(wait=True, cancel_futures=True)
             # Scratch, not a store. A rebuilt sidecar exists only long enough to be copied
             # into the vault by `store_pair`, and a delivery of 297 lone sessions that mostly
             # fail to read must not leave 297 synthesised files under `data/`. Its own
@@ -2467,13 +2864,19 @@ class Importer:
                     row=cand.phone,
                 ),
             )
+            # The files are stored, side by side with other pairs'. One more thing is done
+            # beside them — the short question to the books, which writes nothing — and
+            # then the rows are written in turn, from here to the commit
+            # (:data:`_one_writer`).
+            named = self._the_books_name(session, cand.phone)
+            self._rows_in_turn()
             if reimport:
                 account = self._update_account(
-                    session, import_id, existing, sidecar, stored.directory
+                    session, import_id, existing, sidecar, stored.directory, named=named
                 )
             else:
                 account = self._create_account(
-                    session, import_id, cand.phone, sidecar, stored.directory
+                    session, import_id, cand.phone, sidecar, stored.directory, named=named
                 )
             if rebuilt_from is not None:
                 self._note_rebuilt_sidecar(session, account, rebuilt_from)
@@ -2557,7 +2960,14 @@ class Importer:
 
     # -- helpers -----------------------------------------------------------
     def _create_account(
-        self, session: Session, import_id: int, phone: str, sidecar: Sidecar, directory: Path
+        self,
+        session: Session,
+        import_id: int,
+        phone: str,
+        sidecar: Sidecar,
+        directory: Path,
+        *,
+        named: bool | None = None,
     ) -> Account:
         country = phones.resolve_country(phone, sidecar.reg_country)
         proxy_id = self._upsert_proxy(session, sidecar.proxy)
@@ -2637,8 +3047,10 @@ class Importer:
                 "twofa_wall": sidecar.twofa_wall,
             },
         )
-        self._note_prior_handover(session, account)
-        self._hold_back_if_sold(session, account)
+        # ``named`` is the caller's answer to :meth:`_the_books_name`, asked a moment ago.
+        if self._the_books_name(session, account.phone) if named is None else named:
+            self._note_prior_handover(session, account)
+            self._hold_back_if_sold(session, account)
         return account
 
     def _update_account(
@@ -2648,6 +3060,8 @@ class Importer:
         account: Account,
         sidecar: Sidecar,
         directory: Path,
+        *,
+        named: bool | None = None,
     ) -> Account:
         """Take an existing dead/banned row back through the ordinary workflow.
 
@@ -2756,8 +3170,10 @@ class Importer:
                 ),
             },
         )
-        self._note_prior_handover(session, account)
-        self._hold_back_if_sold(session, account)
+        # ``named`` is the caller's answer to :meth:`_the_books_name`, asked a moment ago.
+        if self._the_books_name(session, account.phone) if named is None else named:
+            self._note_prior_handover(session, account)
+            self._hold_back_if_sold(session, account)
         log.info(
             "import.reimported",
             phone=f"{account.phone[:5]}…{account.phone[-3:]}",
@@ -3103,6 +3519,20 @@ class Importer:
             phone=f"{account.phone[:5]}…{account.phone[-3:]}",
             api_id=api_id,
         )
+
+    def _the_books_name(self, session: Session, phone: str) -> bool:
+        """Has a sale, an offer or a buyer's message ever named this number?
+
+        One short question, answered by three indexes. The note about an earlier hand-over
+        (:meth:`_note_prior_handover`) and the check that a buyer has the number
+        (:meth:`_hold_back_if_sold`, `ledger.sold_before`) read these three tables **by
+        this number** and nothing else, so for a number none of them names both find
+        nothing. They were put all the same: seven questions for every pair, 15 ms of the
+        85 a pair took, and for a delivery fresh from the registrator forty thousand times
+        seven answers of *nothing* (**D264**). A *yes* changes nothing — the same checks
+        then run as they always did, and decide.
+        """
+        return bool(session.scalar(_named_by_the_books(), {"phone": phone}))
 
     def _note_prior_handover(self, session: Session, account: Account) -> None:
         """A number the record already knows was handed over arrives with that on its note.

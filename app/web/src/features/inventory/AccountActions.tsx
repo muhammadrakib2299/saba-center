@@ -440,7 +440,12 @@ export function ChangeExitDialog({
   const [pressedEmpty, setPressedEmpty] = useState(false);
   const many = phones.length > 1;
 
-  const proxies = useQuery({ queryKey: ["proxies"], queryFn: api.proxies });
+  // The saved ones only, asked for as such (D264): this read every exit in service to pick
+  // out a handful, and after a large import that list is one for every account.
+  const proxies = useQuery({
+    queryKey: ["proxies", "saved"],
+    queryFn: () => api.proxies({ saved: true }),
+  });
   const saved = (proxies.data ?? []).filter((row) => row.saved);
   /* The connected proxy accounts, and what moving *these* accounts onto each would do — read
      before the choice, so it is made against "30 of 37 move" rather than learned afterwards. */

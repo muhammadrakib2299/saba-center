@@ -33,6 +33,12 @@ export type Following = {
   importId: number | null;
   /** The run that settled on this panel most recently, and was handed back. */
   finished: number | null;
+  /** The operator has taken the panel back (*Start over*, *Import another folder*) while
+   *  imports are still in flight: to add folders to the queue, or to read a pre-scan. Nothing
+   *  is followed until they ask for one. Absent on a page just opened, which follows what is
+   *  running (**D264**: with a dozen folders queued the panel was taken away again at the
+   *  next poll, for as long as the queue lasted). */
+  letGo?: boolean;
 };
 
 /**
@@ -43,9 +49,9 @@ export type Following = {
  */
 export function runToFollow<Entry extends ActiveEntry>(
   active: readonly Entry[] | undefined,
-  { taskId, importId, finished }: Following,
+  { taskId, importId, finished, letGo }: Following,
 ): Entry | null {
-  if (taskId !== null || importId !== null) return null;
+  if (letGo || taskId !== null || importId !== null) return null;
   return (
     active?.find((entry) => entry.task_id !== null && (finished === null || entry.import_id !== finished)) ??
     null
@@ -63,4 +69,32 @@ export function scanSettles({
   scanDone: boolean;
 }): boolean {
   return importId !== null && taskId === null && scanDone;
+}
+
+
+/**
+ * How often a run's health scan is asked about, in milliseconds, from how many accounts the
+ * run took (**D264**).
+ *
+ * The answer is read from every account of the import. A second and a half suits forty
+ * accounts, whose dials end while the operator watches. Forty thousand are dialled for hours:
+ * the number moves by a handful between two looks, and each look costs the one process that
+ * is also doing the dialling.
+ */
+export function scanPollMs(total: number): number {
+  if (total > 3000) return 10_000;
+  if (total > 300) return 4000;
+  return 1500;
+}
+
+/**
+ * How often the page re-reads what background work is still changing — the history's counts,
+ * the files held aside, the app's own health — from how many tasks are waiting (**D264**).
+ *
+ * Every three seconds, for work that ends while the operator watches. A health scan of forty
+ * thousand accounts is waiting for hours: three requests every three seconds for all of that
+ * time is the page taking the server from the very work it is waiting on.
+ */
+export function workPollMs(pendingTasks: number): number {
+  return pendingTasks > 3000 ? 10_000 : 3000;
 }

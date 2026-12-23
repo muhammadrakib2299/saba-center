@@ -119,6 +119,17 @@ class NoExitError(ConflictError):
         )
 
 
+class BuyersNumberError(ConflictError):
+    """A number set aside because a buyer has it was about to be dialled (**D140**).
+
+    The number is the buyer's, and a dial can end the buyer's own session. The doors raise this
+    before anything is queued, ``verification.build_credential`` raises it for whatever was queued
+    earlier, and the worker files it as an answer: no retry changes who has the number.
+    """
+
+    code = "account.sold_before"
+
+
 class ProxyAccountMissing(NoExitError):
     """An exit whose password is still a provider's placeholder, with nothing here to fill it in.
 

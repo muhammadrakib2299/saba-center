@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-12-22
+## Where this stands · 2026-12-23
 
 *Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` = `c807c6c0` (PR #162, merged 2026-12-09 14:57 UTC), the last thing deployed. `origin/dev` is five commits past `main`, all pushed: two records commits of 2026-12-10 (`9665ecaf`, `2e2ece1d`: `SESSION.md` and `todo.md`, no code), then three of 2026-12-22: `bd00467c` (`start.bat` mended and local mode, **D261**), `e4406095` (the Claude Code set-up, **D262**), and the records commit after it that brought this row up to date. The owner asked for `dev` and no other branch. The five commits `main` has and `dev` has not are the merges of PR #155 to #158 and #162, with nothing in them that `dev` lacks. A merge to `main` now would carry 22 changed files under `app/`, and so start a deploy that has no server to reach (*Live hosts*). Open on GitHub: three Dependabot branches (electron 45.8.1, a pip group, a web npm group). |
+| **Branch** | `main` = `2d1d0945` (PR #163, merged 2026-12-22 15:43 UTC): local mode (**D261**) and the Claude Code set-up (**D262**). Its release gate passed (Python 3.12 and 3.14, web, desktop, container, secrets) and its deploy failed at *Release*, `ssh: connect to host … port 22: Connection timed out` (run `51099545601`): the server is closed. The last thing deployed is still `c807c6c0` (PR #162, 2026-12-09). `dev` was the same files as `main` at `1cde3cea`. **On top of it, three commits, pushed to `origin/dev` on the owner's word and not merged:** `b859726e`, the fixes of 2026-12-23 (`todo.md` §43, §44); `5af00fdb` (**D263**, `todo.md` §49); and the one with this line in it (**D264**, `todo.md` §50: a stock of tens of thousands, and folders as a queue). Open on GitHub, read 2026-12-23: three Dependabot pull requests (#167 electron 45.8.1, #168 web, #169 pip, with `cryptography` 50 to 51 in it). |
 | **Version** | **0.2.4** on `main` and `dev` in `app/server/__init__.py` and `desktop/package.json`, deployed on 2026-12-09 to the server that is closed since 2026-12-22, **not tagged**; its `RELEASE_NOTES` lines are written (`app/web/src/features/account/whatsNew.ts`). **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141); the website that offers it to installed apps is on the closed server too. 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0`. |
 | **Live hosts** | **None since 2026-12-22.** `center.sabamobela.com`, `hub.sabamobela.com`, `www.sabamobela.com` and `sabamobela.com` are one server (185.174.252.24, Contabo), switched off over a bill: all four time out (probed that day). The owner means to buy a server from another provider; no date. The last deploy was `c807c6c0` (run `48330333825`, 2026-12-09 15:11 UTC). A push to `main` that touches app or deploy files still starts `deploy.yml`, which has no server to reach: nothing goes to `main` until one stands. What was on the server and is not in git, and where the pieces of a new one are: `docs/OPERATIONS.md` §13. Until then the project runs from source on a PC (`start.bat`), signed in to through local mode (**D261**). |
-| **Schema** | Server SQLite: **92 revision files** (head `c9e4a7b2d5f1_bot_star_is_sent_the_login_code.py`, D256, 2026-12-09). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
+| **Schema** | Server SQLite: **94 revision files** (head `e7b2c4a9d615_a_large_inventory_is_read_by_an_index.py`, four indexes, D264, 2026-12-23; before it `d1a6f3c8b047`, an index, D263; the server that is closed had `c9e4a7b2d5f1`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
-| **Tests** | On this PC (Windows 11, Python 3.12, 2026-12-22): `pytest -n 3 --dist loadfile`: **2944 passed, 222 skipped, 1 failed** — `tests/test_stored_paths_follow_the_renamed_data_folder.py::test_the_old_folder_is_matched_as_windows_matches_it`, which fails on the untouched code on this PC as well (a path compared by its letters' case); the skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). **484** passing `app/web` `node --test` tests in **63** files; `tsc -b --noEmit`, `npm run gate`, `npm run contrast` (52 text pairs, 4 focus pairs) and `npm run build` clean; `ruff check` and `ruff format --check` clean on `app/` and `tests/`; **285** `tests/test_*.py` files. Not run this session: `desktop/` (11 test files) and `client-desktop/` (6), untouched. The last Linux and PostgreSQL record is 2964 passed, 6 skipped (2026-11-30); CI runs on `main` only, and its release gate needs the server. |
-| **Next up** | **Owner:** sign in on this PC in local mode and keep the recovery key somewhere that is not this PC; ask Contabo for what was on the old server before it is given up (`docs/OPERATIONS.md` §13 — the hub's master key is nowhere else); buy the new server. **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
+| **Tests** | On this PC (Python 3.12, 2026-12-23, evening), on the code of **D264**: 3,600 tests over 311 files, 3,374 passed, 222 skipped and four failed, all four in `tests/test_ai_on_center.py` for want of `anthropic`, which only the server installs (`test_claude_runs_a_lookup_and_answers_with_fallbacks_on`, `test_claude_is_told_to_answer_once_its_lookups_are_spent`, `test_a_claude_refusal_is_said_not_shown_as_an_answer`, `test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel`); the run took 28 minutes with three workers. One test and the sentence it holds were added after that run began, and its file was run again by itself. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). `app/web`: 527 tests over 67 files, types, gate, contrast and build clean. `ruff check` and `ruff format --check` clean on `app/` and `tests/` (555 files); the secret scan clean; **311** `tests/test_*.py` files. On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without anything of 2026-12-23. |
+| **Next up** | **Owner, first:** ask Contabo in writing to keep the old server's disk, and copy it whole (`docs/OPERATIONS.md` §13 — the hub's keys are nowhere else). Then connect the Telegram account again (*Profile*), if it is not yet; keep the recovery key somewhere that is not this PC; buy the new server. Then close and start the app when no import runs (the database is updated then: an index of D263 and four of **D264**, and a copy of it is kept first, so the disk needs room for one more copy), **say whether the app answers with the real stock of 40,000** (nothing of D264 was seen on it), and answer the list of numbers for sale that a buyer has, on Inventory, before the next run (**D263**). Several folders are handed over together now, a line each, and are taken one after another. **Engineering, now:** see what the stricter proxy check says on the owner's PC (`todo.md` §49); a run of 40,000 made-up pairs in a running app, kept out of the temp folder this time; one answer that carries Inventory's list and its counts, so that it stops reading *Totals do not reconcile* while the stock moves; the rest of `todo.md` §50. **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
 
 ---
 
@@ -29140,3 +29140,201 @@ The *Branch* row above still names the commits as they were before this day's tw
 
 **State.** `dev` = `bd00467c` (local mode and the mended `start.bat`) and this commit after it.
 `main` is unchanged.
+
+## 2026-12-23 — A buyer's number is not dialled unless it is for sale, a signed-out account says so, paths with either separator (D140, D175, D253)
+
+- **Asked.** First: read the history and the records, and suggest the day's work. Then: fix the
+  two defects that turned up, tests first, nothing committed, merged, tagged or deployed, no
+  real *Verify* and nothing in the live data changed; put the old server's data and its master
+  key first, and do not take the backups that exist to be enough. Then: follow the owner's own
+  import for defects and gaps. Last: close every way to dial a buyer's number, the
+  hand-overs known only from a chat included, show a signed-out account as signed out, keep the
+  proxy check and the log noise apart, write the records and commit; then, once every check had
+  passed, push `dev`. No merge, tag or deploy.
+- **Found.** In `run.logs`, the import of 2026-12-22: 117 numbers held back because a buyer has
+  them, and all 117 dialled two hours later. And the one red test of this PC, recorded as a
+  matter of letters' case, was a matter of `/` against `\`.
+- **Done, a buyer's number.** `services/ledger.py`: the four ways a buyer has a number, each
+  written once, the buyer's own chat among them; `sold_before` reads them for a list and
+  `a_buyer_has` for a query. `verification.build_credential` refuses such a number
+  (`BuyersNumberError`), except for the sign-out that ends its sale; the worker files that as
+  an answer. *Verify*, *Fresh exit*, *Change proxy*, *Sign out other devices*, *Clear all
+  data*, *Read login code*, *Scan conversations*, the password reset, the frozen recheck and TG
+  Lab refuse it in words, and the hourly and nightly passes leave it out. Asked of every number
+  that is not for sale; one that is for sale is a run's to dial.
+- **Done, a signed-out account.** `services/sellers.py`: `whoami` on an opened account files
+  *dead*, *banned* and *asks for its password* once, whoever asked; a key refused at the connect
+  and the chat scan file it too; the bell has `seller_signed_out`.
+- **Done, the folder.** `services/data_folder.py`: `_as_windows_compares`.
+- **Reviewed before the commit,** by the project's `code-reviewer`. It found what the tests had not:
+  the end of a waiting period put such a number back on sale, only a set-aside number was asked
+  about, TG Lab opened it, and the question took 8.6 seconds over 20,000 messages. Each was made
+  a failing test (30 of 32 red) and mended the same day.
+- **Tests and records.** Four new files (23, 75, 24 and 24 tests) and 13 more in the folder's.
+  `docs/API.md`, `docs/WORKFLOWS.md`, D140 and D175 (amended), `docs/OPERATIONS.md` §13,
+  `bugs.md`, `lessons.md` §56, `todo.md` §43 to §48, README's count of test files.
+- **Checked.** Red first, each at the number queued, the account still *connected* or the path left
+  behind. Then the whole suite: 3,099 passed, 222 skipped, none failed, over 289 files.
+  Each condition of the fixes was taken out in turn on a scratch copy: 55 of 55 were caught, four
+  of them only once the tests had been made sharper (five tests, run with their files after the
+  suite: 99 passed). The suite ran with every connection out of the PC blocked and written down:
+  no test signs in to Telegram, uses an account or touches the live data. Five files do look
+  outside for this PC's own address (a socket pointed at `8.8.8.8`), and one of them,
+  `tests/test_device_permissions.py`, asks whether there is internet, by opening a bare
+  connection to `api.telegram.org` (`todo.md` §47).
+- **The app was running meanwhile.** The owner started it from this folder at 23:54 on 2026-12-22,
+  with the first fix (*Verify*) and the folder's in it. It was closed, cleanly, at 01:17, not by this
+  work, and started again by the owner at 02:25: it runs with all of the day's fixes since then.
+  Six more imports by 00:22 on the 23rd: 777 files found, 513 taken
+  in, 257 already there, 7 quarantined. None of the 294 numbers held back in all had been dialled
+  since that start when the log was last read. (The log does not say whether *Verify* was pressed
+  on one.)
+- **Found in those imports** (`bugs.md`). Fixed: a receipt known only from a buyer's chat held no
+  number back, and the connected account, signed out since about 23:16 on the 22nd, was called
+  connected. Open, as tasks of their own: the proxy check passes exits that then fail to carry
+  Telegram (§45), and jobs that cannot run in local mode are queued every minute (§46).
+- **Not a defect of the app, as far as the log shows:** of 604 numbers dialled in both sessions,
+  590 are dead at Telegram, nearly all *no longer knows this session's key*.
+- **Leaves open.** A number that is for sale is not asked about, so one that a buyer has and that
+  was in stock already can be dialled or offered again; the account's note names the buyer
+  (`todo.md` §44). An index for the question is a migration (§43). Why Telegram ended the
+  connected account's session is not known.
+- **The old server.** Nothing was asked of it or of Contabo. §13 now names both settings files, the
+  three keys without which the hub's data cannot be opened, and what proves a copy good. No
+  copy was found on this PC, by file name; GitHub's secrets are the pipeline's SSH access only.
+
+## 2026-12-23 (later) — Numbers for sale that a buyer has are put to a person, the proxy check asks Telegram, and what was open beside them (D263, D140, D261)
+
+- **Asked.** Build the check for numbers for sale that a buyer already has, and the proxy check; quiet the
+  log in local mode; the index for the buyer question; the three small fixes, two of them in tests. Then
+  commit and push on `dev`. No merge, tag or deploy.
+- **Done, the numbers for sale.** `services/with_a_buyer.py` and three calls under `/accounts`; a banner and a
+  list on Inventory (`WithABuyerReview.tsx`), a notice in the bell. The app finds them and moves none:
+  *Set aside* or *Keep for sale* is a person's.
+- **Done, the proxy check.** `domain/telegram_hello.py` writes the first question of a sign-in and reads the
+  answer; `proxies.probe` asks it of a data centre through the exit, for the health check, the import's
+  review, *Test*, the connect and *Change proxy*. New verdict `no_telegram`.
+- **Done, the rest.** `jobs._the_server_is_closed`; migration `d1a6f3c8b047` (an index); `price_sync.sync_all`
+  gives back an account it could not ask; `tests/conftest.py` refuses every connection out of the PC
+  and fails the test that tried, which found one more; two tests that a busy PC could fail wait for the
+  thing itself and not for the clock.
+- **Seen in a browser,** on a scratch copy with made-up numbers and the in-memory Telegram: three of five
+  numbers found, the banner, the bell's link, *Keep* for one and *Set aside* for two, the notes and the
+  audit. Two faults of the list showed only there and were mended: a column squeezed to one word a line,
+  and the floating bar over a row (`DataTable`'s `selectionBar`). Looked at again on the final code: a
+  number that arrived while the list was open came in unticked, and *Keep* for two kept one and
+  refused the other, whose sale stands, with the reason.
+- **Reviewed before the commit,** by the project's `code-reviewer`, which found nine things; eight are
+  mended, tests first, and the ninth (the bell's cost on a stock ten times this one) is in D263. The
+  worst: an answer compared with the buyer's clock hid for good a receipt written before it and read
+  after it, which is how the owner's PC reads them. `bugs.md` has the list.
+- **Records.** D263, D140 (amended), `docs/API.md`, `docs/WORKFLOWS.md`, `docs/OPERATIONS.md`, `docs/DATABASE.md`,
+  `docs/ARCHITECTURE.md`, `docs/TODO.md`, the Kookeey and NodeMaven pages, README's counts, `bugs.md`,
+  `lessons.md` §57, `todo.md` §43 to §49.
+- **Checked.** The whole suite on the final code, in small groups beside the owner's import: 3,183 passed, 223
+  skipped, one failed (a timing test, mended after it and passing). Web: 490 tests, types, gate,
+  contrast, build. 63 conditions broken one at a time on a scratch copy: each is caught. Several were not
+  at first and have a test now; the first run of that check counted files that were red before
+  anything was broken, so it was repeated (`lessons.md` §57).
+- **Not checked.** The proxy question against the real Telegram: every exit of the tests is on this PC. No
+  number was dialled and nothing in the live data was read or changed.
+- **The app was running meanwhile,** from this folder, started by the owner at 02:25 with the code of
+  `b859726e`. An import ran from about 03:26 and was still running at 05:01: more than 14,000 accounts in stock by
+  04:53, 485 numbers held back because a buyer has them, and no error in the log. It has none of this until it is started again. The database is updated then, and
+  the app keeps a copy of it first.
+- **Leaves open.** Until the list is answered, a run can still offer a number known from a receipt or a chat.
+  A stricter check may call exits *degraded* or *dead* that read *ok* before. A backup that falls due
+  during a long import holds every other job until it ends (`bugs.md`). In the last rerun one test process
+  ended by itself after a Windows query failed; repeated, it passed (`bugs.md`, open). `todo.md` §49.
+
+## 2026-12-23 (D264) — After 40,000 accounts the app stopped answering: the stock is counted, a pre-scan is asked about, folders are a queue
+
+- **Asked.** By the owner, after pulling `dev` on this PC: more than 40,000 account files were imported, and
+  then the app stuck and Inventory did not answer; find the causes and their cure. Ten or twelve folders
+  handed over at the same time are not handled. Think the pre-scan and the import through again, and
+  apply it.
+- **How it was looked for.** The data folder of that import and its log are on the owner's other PC
+  (`D:\saba-center` in these records); this PC's own data folder is under 1 MB. So the causes were
+  reproduced on a scratch database of 40,000 made-up accounts and 40,000 exits, by timing every request
+  the pages make by themselves, through the app's own routes. Thirteen were found (`bugs.md`), and none
+  is a slow disk or a slow database: one request raised *too many SQL variables* past 32,766 accounts,
+  on every page, every 30 seconds; the others built a Python object for each account or exit in order
+  to count them, or asked one question a row.
+- **Done, the stock.** Counts are asked of the database by groups (`readiness.tally`); a page of
+  Inventory reads its own rows; the sold filters, the bell, the proxy account card and the list of
+  exits are counted or cut, and say what they left out (`GET /proxies/counts`, `items_left_out`); no
+  statement names one value for each account (`infra/db.in_parts`, 19 places); migration
+  `e7b2c4a9d615` adds four indexes, for the claim, the health scan's poll and the list's order.
+- **Done, the import.** A pre-scan is asked for and then asked about (`services/prescans.py`,
+  `POST`, `GET` and `DELETE /imports/prescans`): how far it is, *Stop*, and an answer with a size.
+  Several folders are one request (`POST /imports/batch`) and one queue, a folder a line in the box,
+  one table of pre-scans (`BatchReview.tsx`), a *Queue* card (`ImportQueue.tsx`). One import holds four
+  pairs in hand (`import_pairs_at_once`), each still its own lock, transaction and commit. The health
+  scan is queued in one statement, and a check of more than 100 exits in parts of 500. A backup waits
+  for the folder being copied and holds the next folder and the next run (`worker._fill`), which
+  closes the open entry of the day before.
+- **Measured at 40,000 accounts and 40,000 exits,** before and after, on this PC: the stock's counts from
+  an error to 0.6 s; a page of Inventory from 1.9 s to 0.13 s; the list of exits from 62 s (40,004
+  statements) to 0.24 s (6); the proxy account card from 17 s to 0.26 s; the bell from 2 to 9 s to
+  0.28 s; one claim with 36,670 tasks waiting from 66 to 93 ms to 12 to 16 ms; queueing the health
+  scan of 3,334 accounts from 3.7 to 5.7 s to 0.5 s.
+- **Seen in a browser,** on a scratch copy (port 8791, the in-memory Telegram, local mode, a made-up
+  owner, made-up pairs). First the parts: twelve folders pre-scanned and queued, a folder of 1,300
+  with its progress, the cut review, the report and its spreadsheet, the queue cancelled, the list of
+  exits cut at 500 and its check queued. Two faults showed only there and were mended (`bugs.md`).
+  Then the whole of it, twelve folders of 3,334 pairs: the buttons read *Pre-scan 12 folders* and
+  *Import 12 folders*; all twelve were read in 482 s, one at a time, each row saying *Read 421 of
+  3,334 pairs* or *Waiting for another folder to be read*; the table ended at *Folders 12 / 12 ·
+  Pairs found 40,000 · New 40,000*; one press queued them (*12 folders queued · Taken one after
+  another, in the order given*), and the queue read *Next*, *Waiting · 1 ahead*, then *Importing
+  2,985 of 3,334*. The first folder was imported in 231 s, 14.4 pairs a second. Beside it a script
+  asked every request the pages make by themselves, every 20 to 25 s: 1,134 answers, none failed.
+  The middle answer took 27 ms with nothing running, 70 ms during the pre-scan (the slowest 1.4 s)
+  and 188 ms during the import (19 in 20 under 1.05 s; the slowest 4.9 s, the stock's count, once).
+  Inventory drew its first rows in 1.9 s while the import ran.
+- **How that run ended.** At 19:59 the made-up deliveries began to disappear: the PC's own daily
+  clean-up (`C:\clean_temp.bat`, not started by this work) empties the temp folder, and the scratch
+  copy, its database and the deliveries were in it. 1,070 pairs of the second folder failed with
+  *the system cannot find the file*, the ten folders after it found nothing, and the stock stood at
+  5,598. The clean-up was left alone; this work's own processes were stopped by their ids, port 8791
+  is free, and the repository lost no file. **So nothing was seen at 40,000 in a running app:** the
+  figures at that size are of single requests against the made-up database.
+- **Reviewed before the commit,** by the project's `code-reviewer`, which read the whole change and
+  edited nothing. Mended, tests first: the request that queues several folders held the database's
+  writer while it looked at the later ones; a backup that waited for a folder lost its turn to a run
+  begun meanwhile; nothing counted the pre-scans asked for at once, one could read *done* before its
+  answer was there, its answer was given without *File Read*, and its readers did not read as whoever
+  asked; the table of exits sorted and filtered 500 rows of 40,000; the report counted *Refused* by a
+  page of 200; *Watch* left pre-scans running; one failed question ended a row; more than fifty
+  folders were read and then refused; a group of thousands opened empty; one test could not fail.
+  One point became a decision: under a run that is already going a waiting backup holds nothing
+  (D264). Left open, and in `todo.md` §50: the picker of saved exits, what a give-up frees and
+  when, a pre-scan shared between tabs. It looked for and did not find: a secret in the change, a
+  layer crossed, a fault in the migration, in the importer's threads or in the parts of 900.
+- **Records.** D264 (with what the review changed), `docs/API.md`, `docs/ARCHITECTURE.md` (§4.1, the
+  lane table, and the tree's counts, counted again from the code), `docs/WORKFLOWS.md`,
+  `docs/UI-UX.md`, `docs/OPERATIONS.md` (§5 and the note on a very large import), `docs/DATABASE.md`,
+  `docs/env.md`, `docs/TODO.md`, README's counts, `bugs.md`, `lessons.md` §58, `todo.md` §50.
+- **Checked.** The whole suite on this PC, three workers, 28 minutes: 3,600 tests over 311 files, 3,374
+  passed, 222 skipped, four failed. The four are `tests/test_ai_on_center.py`
+  (`test_claude_runs_a_lookup_and_answers_with_fallbacks_on`,
+  `test_claude_is_told_to_answer_once_its_lookups_are_spent`,
+  `test_a_claude_refusal_is_said_not_shown_as_an_answer`,
+  `test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel`): *No module named
+  'anthropic'*, which only the server installs, and they fail here on untouched code. One test and the
+  sentence it holds (a pre-scan's line about exits it does not name) were added after that run had
+  begun; that file was run again by itself and passes. `ruff check` and `ruff format --check`: clean,
+  555 files. The secret scan: clean. Web: 527 tests, types, gate, contrast (52 text pairs and 4 focus
+  pairs in both themes), build. Each test of the review was seen to fail first, and the test of two
+  files for one number was proved by taking the guard out.
+- **Not checked.** Nothing at 40,000 in a running app (above). Nothing on the owner's real stock: its
+  data folder is on another PC. What the review changed on the pages (the fifty-folder line, the
+  exits table without column filters, the report's counts, the words for an empty group, a question
+  asked again) is held by tests, types and the build, and was **not seen in a browser**: the scratch
+  copy was gone by then, and the owner asked for the push. The hourly backup with a vault of 40,000
+  accounts. No real account was dialled, and nothing in the live data folder was read or changed.
+- **Leaves open.** The owner: close and start the app when no import runs (four indexes; a copy of the
+  database is kept first), and say whether it answers with the real stock. Inventory reads *Totals
+  do not reconcile* while the stock moves, which with tens of thousands being imported or scanned
+  is most of the time (older than this work). A queue whose folders have gone completes quietly.
+  The stock's count is 0.6 s every 30 s at 40,000 accounts. The rest is `todo.md` §50.

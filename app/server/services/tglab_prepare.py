@@ -27,12 +27,13 @@ from typing import Any
 
 from ..domain.errors import ConflictError
 from ..domain.phones import country_name
+from ..domain.states import Availability
 from ..infra.db import session_scope
 from ..infra.logging import get_logger
 from ..infra.vault import Vault
 from . import device_permissions, exit_bridge
 from . import softwares as sw
-from .inventory import get_account
+from .inventory import get_account, refuse_a_buyers_number
 
 log = get_logger("tglab_prepare")
 
@@ -46,9 +47,17 @@ def _account_context(phone: str) -> dict[str, Any]:
 
     Read-only and best-effort on the sidecar: a rebuilt sidecar may lack a device, and that is
     not a reason to refuse preparing the client.
+
+    Refused for a number a buyer has (**D140**) or has paid for. A client signed in here connects
+    as the number the moment it starts, and one that is not asks for a new sign-in on it.
     """
     with session_scope() as session:
         account = get_account(session, phone)
+        if account.availability is Availability.SOLD:
+            raise ConflictError(
+                f"{phone} is sold, so no Telegram is opened as it.", code="account.sold"
+            )
+        refuse_a_buyers_number(account)
         ctx = {
             "phone": account.phone,
             "country_iso": account.country_iso,

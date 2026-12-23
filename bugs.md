@@ -5550,3 +5550,409 @@ day. Nine defects, each found on that PC or in what was built to mend the one be
   test_the_old_folder_is_matched_as_windows_matches_it` fails on this PC on the untouched code as
   well (a path compared by its letters' case); it is the one failure the records name for another
   PC on 2026-12-09.
+
+---
+
+## 2026-12-23 — a number a buyer has was dialled by *Verify*, and a slash read as a letter's case
+
+Found on 2026-12-22 in the log of a real import on the owner's PC, and by reading the one test
+that had been red on this PC and another since 2026-12-09.
+
+- **RESOLVED, high — *Verify* dialled numbers a buyer already has (D140).** The import took in
+  338 accounts at 15:10 UTC and held 117 back, undialled, as D140 decides. All 117 were
+  dialled between 17:19 and 17:25: Telegram answered *no longer knows this session* for 113,
+  and 4 were not reached. No harm is seen this time, because a key that is already gone can end
+  nobody's session; one that still worked could have ended the buyer's. (The log masks the
+  numbers, so the counts are of masked numbers, and it does not name the button. The timing and
+  the tasks are those of *Verify* over a selection.) *Cause:* the import's scan asks the books
+  (`importing.held_back_by_a_sale`); the door behind *Verify now*, *Fresh exit* and *Change
+  proxy* (`inventory.refuse_dial`) read the row alone, where such a number is *set aside* like
+  any other. *Fresh exit · N* acts on a query with no door behind it
+  (`inventory.fresh_exit_can_reach`) and had the same hole. *Fix:*
+  `inventory.refuse_a_buyers_number`, asked by that door and restated in that query: 409
+  `account.sold_before`, naming the buyer and the date. A sale marked refused, or a release by
+  hand, lets the number go as D140 says.
+  `tests/test_verify_does_not_dial_a_number_a_buyer_has.py` (23 tests; the 7 that
+  press a door are red on the old code; each of the fix's twelve conditions was taken out in turn
+  on a scratch copy, and each time a test failed).
+- **RESOLVED, low — a stored path written with `/` was not followed to the renamed data folder on
+  Windows.** `data_folder._moved` compared the old folder's letters without regard to case and its
+  separators exactly, so `C:/Users/…/TG Sell Automations/backups` was not *under*
+  `C:\Users\…\TG Sell Automations`. The entry of 2026-12-22 (evening), and *Where this stands*,
+  called this *a path compared by its letters' case* and NOT OURS. Both were wrong: the case was
+  handled, the separator was not, and the fault was the code's. Linux never showed it, because
+  both paths have `/` there. No row the app writes itself is known to have had it (imports and
+  the *Backup folder* are written with Windows' own separator). *Fix:* both sides are compared in
+  one spelling, and what is stored keeps the rest of the path as it was written. Thirteen tests
+  more in `tests/test_stored_paths_follow_the_renamed_data_folder.py`, twelve of them with
+  Windows' own spellings given as text, so that a Linux run asks them too.
+- **RESOLVED, high — seven other ways still dialled a number a buyer has.** Measured on scratch
+  data with the first fix in place, for a sale and for an open receipt alike. *Sign out other
+  devices* and *Clear all data* ran to their end against the in-memory Telegram, and both end the
+  other devices, the buyer's own sign-in among them: their guard, `possession.with_a_buyer`, knew
+  *offered* and *held*, not *set aside*. *Read login code*, *Scan conversations again* and the
+  frozen recheck were queued. By themselves, the hourly retry took such a number once it was filed
+  *Dead* while unreachable, and the nightly pass once it was *Dead* and *alive*. *Fix:* the
+  refusal is where every dial of a stock account is built (`verification.build_credential`, which
+  raises `BuyersNumberError`), so a task queued before the hold opens nothing either, and ends as
+  an answer instead of three failures. The doors say it earlier, with the buyer's name, and the
+  two passes leave the number out. One dial still goes through, the sign-out that ends the buyer's
+  own sale (`ends_the_sale`, `settlement`). `tests/test_no_door_dials_a_number_a_buyer_has.py`
+  (75 tests with the next entry's; 42 of the first 44 red on the old code).
+- **RESOLVED, high — what a review of that fix found before it was committed.** 30 of 32 new tests
+  red on it.
+  - *The end of a waiting period put the number back on sale.* The hourly pass
+    (`possession.sweep`) released a set-aside number whose date had come and queued its *Verify*, or
+    the sign-out of its other devices; on sale, the guard no longer asked about it. The pass leaves
+    it where it is. A cloud-password reset due on such a number was queued every hour; it is
+    refused, and the hourly reset passes leave the number out.
+  - *Only a set-aside number was asked about.* One never verified, held for its sign-out, or locked
+    behind a password was dialled. The books are asked about those too (`inventory.who_has_it`).
+    A held one can still be given a new exit: its sign-out needs one that works.
+  - *TG Lab opened it.* Telegram Portable or the Android one, signed in, connects as the number the
+    moment it starts. Refused, and for a sold number too.
+  - *A fresh exit queued before the hold* still looked for a new exit for it. It looks for none.
+  - *The question was slow.* Its first form looked through all messages once per message: 8.6
+    seconds for the count behind *Fresh exit · N*, which Inventory asks for every few seconds (1,500
+    accounts and 20,000 messages, made up). It reads them once now: 0.3 seconds, on a busy PC.
+    Never in a running app.
+- **RESOLVED later the same day (the next entry), medium — a number that is for sale is not asked about.** A run dials what is for sale, and a
+  person's release puts a number there, so the guard leaves that state alone. So a number that was
+  in stock and *sellable* before its receipt was read is dialled, and can be offered to another
+  buyer: the run's own check reads sales, not receipts (`sold_before(..., receipts=False)`).
+  `todo.md` §44; it waits for the owner's word.
+- **Two of the three RESOLVED later the same day (the next entry), low — three smaller ones from the same review.** No index serves *which buyer has this
+  number* (about 0.1 seconds a question over 20,000 messages); one is a migration of the live
+  database. `price_sync` does not close an account whose *who are you* raises, so it reads *in use*
+  until a restart (older than this change). A set-aside number whose own sale still owes a sign-out
+  and has no exit can only be released by hand.
+
+**Found in the owner's imports of 2026-12-22 and 23, from the log (numbers masked) and the code.
+The two high ones are fixed, the other two are open.**
+
+- **RESOLVED, high — a receipt known only from a buyer's chat held no number back (D140).** The
+  hold asked for a sale, or an offer with `handover_ack_at`. Only a selling run writes that moment
+  (`selling.py`); a receipt read back from the chat (`reconciliation._apply`, *received*) makes a
+  settled offer without it. Measured on scratch data with TG GET's own words: *Account
+  received*, and *Account received* then *Please wait 24 hours*, both left `ledger.sold_before`
+  empty, and the number was imported as ordinary stock with one dial queued. A new PC, whose books
+  are rebuilt from the chats, is where it shows. *Fix:* `ledger.sold_before` also reads the
+  buyer's newest word about the number in its own chat: it took it, waits for it or paid for it,
+  and the number is held; it refused it, and the number is free. A sale a person marked refused
+  since then frees it too. The hold outlives the messages, which go when their Telegram account is
+  deleted. Nothing is written for it: `handover_ack_at` on such an offer would make it owe a
+  sign-out. The same conditions serve the list and the SQL (`ledger.a_buyer_has`), where they
+  were written twice. `tests/test_a_receipt_read_in_the_chat_holds_the_number_back.py` (24 tests).
+  **What it does not reach:** a number that is for sale already (the open entry above). In the log
+  82 numbers were noted *sold before* and not held, 45 of them dialled since 23:54, and 5 of those
+  signed in, which puts a number on sale. The rest are asked about before any dial. How many are such receipts and how many are refusals, which rightly hold nothing,
+  the log does not say: the account's note does (*took it*, *would not verify it*, *refused it*).
+- **RESOLVED, high — a connected account that Telegram had signed out went on reading
+  *connected*.** Its key stopped working between 17:10 and 17:16 UTC on 2026-12-22, for a reason
+  the log does not give. The price pass met *no longer knows this session's key* every minute for
+  hours and still counted it as an account to try (`price_sync.no_seller_reachable`, `tried: 1`),
+  which only an authorised row is. The reconnect was refused with *already connected*, for a QR
+  code after it had been scanned. *Cause:* the one job that files it, `seller_health`, is off
+  whatever the settings say (D175); the price pass, the books, the history and the scan each read
+  *dead* and wrote it nowhere but in their own report. *Fix:* the question itself files the answer
+  (`sellers.open_seller`'s `whoami`), and so does a key that Telegram refuses at the connect. The
+  scan asks no such question and files it from the key's own error. A reader that never asks (a
+  run, a watched hand-sale) files nothing; the prices ask every minute. A network failure still
+  changes nothing, and a database that is busy does not become the reader's answer. The bell
+  names the account and the way back (`seller_signed_out`), also while another account still
+  works. `tests/test_a_signed_out_account_does_not_read_connected.py` (24 tests).
+- **RESOLVED later the same day (the next entry), medium — the proxy check passes an exit that cannot carry Telegram.** 972 of 973 checks said
+  *ok*, and dials through the same gateway failed 48 times in the two sessions, nearly all with a
+  reset (`[WinError 64]`) or a web page (*HTTP 400*). `proxies.probe` asks `api.telegram.org:443`,
+  not the account's data centre. The same was found on 2026-11-18 and mended for *Fresh exit*
+  alone (`exit_carries_telegram`). Most of those accounts were reached on a later try.
+- **RESOLVED later the same day (the next entry), low — a test asks the real internet.** `tests/test_device_permissions.py` runs the *Device
+  access* page's own check (`device_permissions._v_api_access`), which opens a bare connection to
+  `api.telegram.org:443`, then to `8.8.8.8`, and closes it. No account and no data. Four other
+  files point a socket at `8.8.8.8` to learn this PC's own address. All pass with both blocked, but
+  no test should reach a real host. Seen by running the suite with every outside connection
+  written down.
+- **RESOLVED later the same day (the next entry), low — a test that can fail on a busy Windows PC.**
+  `test_a_server_ended_outright_leaves_nothing_that_blocks` failed once in a rerun with three test
+  runs side by side, and passed in the whole suite and three times alone. From a virtualenv it
+  kills the launcher, and the server behind it lives 1 to 3 ms longer (8 of 8 measured), lock
+  and all. The test starts the next one inside that gap. The app is not at fault.
+- **RESOLVED later the same day (the next entry), low — jobs that cannot run in local mode are queued all the same.** `hub_sync` was queued
+  and skipped 76 times, about once a minute, with a warning each time, and `bring_connections` 11
+  times: *nobody here is signed in with this computer's key*. Nothing breaks; the log's real
+  warnings are lost among them.
+
+## 2026-12-23 (later) — the open ones of that day: numbers for sale that a buyer has, the proxy check, local mode's log, and four small ones
+
+- **RESOLVED, medium — a number for sale that a buyer already has was put to nobody (D140, D263).** The
+  app finds them now and asks: a banner on Inventory and a notice in the bell, *Set aside* or *Keep
+  for sale*. It moves none by itself, and **until somebody answers a run can still offer those known
+  from a receipt or a chat**.
+  `tests/test_a_number_for_sale_that_a_buyer_has_is_put_to_a_person.py` (32 tests).
+- **RESOLVED, medium — the proxy check passed an exit that cannot carry Telegram.** *Cause:*
+  `proxies.probe` opened a connection to `api.telegram.org`, the Bot API's web front. *Fix:* it asks a
+  data centre the first question of any sign-in (`req_pq_multi`, `domain/telegram_hello.py`) and takes
+  only Telegram's answer. The data centre is the one in the session of an account on that exit, or
+  Telegram's first. A new verdict, `no_telegram`: the exit connects and Telegram does not answer
+  through it; *degraded*, and *dead* after three in a row. A proxy account whose login was taken is
+  still connected when that one exit says `no_telegram`. *Change proxy* asks the account's own data
+  centre too, open since 2026-11-18 in `docs/TODO.md`. The question is held to Telethon's own bytes by a
+  test. **It was not tried against the real Telegram:** the exits of the tests are a SOCKS5 server on
+  this PC. `tests/test_an_exit_is_healthy_only_when_telegram_answers_through_it.py`.
+- **RESOLVED, low — jobs that cannot run in local mode were queued all the same.** `hub_sync`,
+  `hub_lease_renew` and `bring_connections` are not queued while local mode is on, and are due again as
+  soon as the server checks the sign-ins (`jobs._the_server_is_closed`). In the log of the owner's PC,
+  60 of the 122 warnings of the hour after 02:25 were these.
+  `tests/test_local_mode_queues_nothing_for_the_closed_server.py`.
+- **RESOLVED, low — which buyer has a number was read out of every message.** A partial index on
+  `buyer_messages.event_phone` (migration `d1a6f3c8b047`). Over 40,000 made-up messages: one number
+  62 ms before and 5 after, 500 numbers 108 and 28.
+  `tests/test_which_buyer_has_a_number_is_found_by_an_index.py` reads SQLite's plan, not a clock.
+- **RESOLVED, low — a price pass kept an account it could not ask.** `price_sync.sync_all` gives back
+  every account it opened and does not use, also when *who are you* raised. It read *in use* to
+  everything until a restart. `tests/test_a_price_pass_gives_back_an_account_it_could_not_ask.py`.
+- **RESOLVED, low — a test asked the real internet.** Every connection and name look-up out of the PC is
+  refused in `tests/conftest.py`, and the test that tried fails, with the address. The five files
+  known use a stand-in now (`a_network`). **It found a sixth nobody knew of:**
+  `tests/test_a_members_connections_come_from_center.py` starts the whole app with an account
+  connected, and the worker's price pass asked NewOne's own website. Which of its tests it reached was
+  a matter of timing: two in one run, four in the next. No worker runs in that file now.
+  `tests/test_no_test_reaches_a_real_host.py`.
+- **RESOLVED, low — a test that could fail on a busy Windows PC.** It waits for the server's own process
+  and not only for the launcher (`tests/test_a_stale_lock_never_blocks_a_start.py`). A second one
+  failed once in the full run beside the owner's import: `tests/test_a_lease_outlives_a_long_dial.py`
+  gave a background thread 0.3 seconds to renew a lease. It waits for the renewal now, 15 at most.
+- **RESOLVED before the commit — what a review of these found.** Each was made a failing test first.
+  - *High: an answer hid what nobody had read.* A person's word was compared with the time the buyer
+    wrote. A receipt written before the answer and read after it never came back, and the owner's PC
+    reads its receipts after its stock. *Keep* is filed with what the row said now, and a release is
+    compared with when this PC learned of the receipt.
+  - *Keep for sale* did nothing for a number held by a sale, which no run offers to anybody else, and
+    took its notice away. It is refused, and says to mark the sale refused.
+  - *Set aside* could overwrite a run's claim made in that moment. The row is taken for the write first.
+  - *A dial that never finished* was explained by Telegram's first data centre and not the account's
+    own, and a silent exit held that task for six seconds (`telethon_gateway._who_stalled`).
+  - *One NodeMaven address without Telegram* moved the account to the other door. The door had
+    answered, so it stays.
+  - *A session file with no address, or an IPv6 one,* was asked about as it stood. Telethon replaces
+    both, and the check does now.
+  - *A new test failed on this PC 7 times of 8:* its exit reset the line before Windows had handed
+    over what it had said. The exit reads first now.
+- **OPEN, medium — a backup that falls due during a long import holds every other job until the import
+  ends.** Seen in the log of the owner's PC: a backup was queued at 03:26 while an import ran, and no
+  other task had run by 03:50, with 14 waiting. It is the drain of `worker._fill`, which is meant
+  (nothing new starts, so that the backup finds the app quiet), and its comment takes an import for
+  twenty minutes at most. This one brought more than 2,000 accounts and took longer. Nothing is lost
+  and a login code and a sale's sign-out still pass, but checks, prices and buyers' chats wait. A drain
+  already waits for a run and does not begin under one; the same for an import is the likely mend.
+  **Mended the same day (D264):** a drain does not begin under an import, and while a backup waits
+  the import lane takes no new folder and the sell lane no new run. See the next entry.
+- **OPEN, seen once, cause not proved — a test process ended by itself after a Windows query failed.** In
+  `tests/test_the_installed_app_keeps_its_own_window.py`, beside the owner's import: *Windows fatal
+  exception: code 0xc0020043* inside Python 3.12.16's own `platform.platform()` (`_wmi_query`),
+  which `device_permissions.get_real_device_info` calls for the *Device access* page. That test still
+  passed, and the process was gone before the next one or two ended, with nothing in Windows' event
+  log. Run again, and in both full runs, it did not happen. If the app ever closes by itself when that
+  page is opened, look here first: the version can be read without the query (`sys.getwindowsversion`).
+- **OPEN, low — a set-aside number whose own sale still owes a sign-out, and has no exit, can only be
+  released by hand.** Left from the review above; a decision, not a slip.
+
+## 2026-12-23 (D264) — the app stopped answering after 40,000 accounts were imported, and twelve folders could not be handed over together
+
+**Seen** by the owner: more than 40,000 account files imported, then the app stuck and Inventory did
+not answer. **Reproduced** not on that data, which was not at hand, but on a scratch database of 40,000
+made-up accounts and 40,000 exits: every request the pages make by themselves was timed through the
+app's own routes, before and after. The times are this PC's (four cores, little free memory) and are
+for comparing. Each line is held by the test named in it; each test was seen to fail first, except
+where the line says otherwise.
+
+- **RESOLVED, high — past 32,766 accounts the stock's count raised an error, on every page.**
+  `GET /accounts/stats` named every account in one statement (*too many SQL variables*). The footer
+  asks it every 30 seconds on every page; Inventory's header and the *Ready* tab raised the same.
+  *Fix:* readiness is counted by groups, in the database. 0.3 s as a service, 0.5 to 0.8 s as a request.
+  `tests/test_a_large_inventory_is_counted_by_groups.py`,
+  `tests/test_the_readiness_groups_know_what_the_checks_read.py`.
+- **RESOLVED, high — the list of exits took 62 seconds.** `GET /proxies` asked one count for each exit:
+  40,004 statements. Connects → Proxy asks it every 30 seconds, the badge on every tab of Connects
+  asked it, and so did *Change proxy* on Inventory. *Check exits* dialled every exit inside one
+  request. *Fix:* the accounts of the exits are counted together; the filters are the database's; the
+  answer is 500 rows, the failing first, and `GET /proxies/counts` says how many there are and how
+  many match; a check of more than 100 exits is queued in parts. 239 ms and 6 statements.
+  `tests/test_the_list_of_exits_is_read_in_a_few_questions.py`. *This test was written and passed
+  without a red run; the one-count-an-exit code was then put back, the test failed, and the fix was
+  restored.*
+- **RESOLVED, high — the proxy account card took 17 seconds,** 50 ms of them in the database:
+  `proxy_provider.state` built every exit five times and every unreachable account three times.
+  *Fix:* counted by groups. 258 ms.
+  `tests/test_the_proxy_account_card_counts_its_exits_and_loads_none.py`.
+- **RESOLVED, high — the bell took 2 to 9 seconds, every minute, on every page.** It built every dead
+  and every untested exit in order to count them: 4 seconds, 134 ms of them in the database. *Fix:*
+  the counts in one statement. 279 ms. `tests/test_the_bell_counts_the_exits_and_loads_none.py`.
+- **RESOLVED, high — a page of Inventory took 1.4 to 1.9 seconds.** The list built every exit, and for
+  the *Ready* tab every account; the filter panel built every account for sale. *Fix:* the page reads
+  its own rows, and the sold filters are the database's. Newest first 129 ms, for sale 3 ms, ready
+  6 ms, by number 24 ms; the filter panel 0.5 to 0.6 s, from 1.2.
+  `tests/test_the_inventory_page_reads_its_own_page.py`,
+  `tests/test_the_sold_filters_are_answered_by_the_database.py`.
+- **RESOLVED, medium — the health scan asked a question for each account** when it was polled, and
+  queueing it after an import took 3.7 to 5.7 seconds for 3,334 accounts (6,669 statements).
+  *Fix:* read by groups; queued in one statement (0.5 s, 14 statements).
+  `tests/test_the_health_scan_is_read_by_groups.py`,
+  `tests/test_the_health_scan_of_a_large_import_is_queued_at_once.py`.
+- **RESOLVED, medium — with 36,670 tasks waiting, one claim took 66 to 93 ms** and one pass of the
+  worker 0.6 to 0.8 s: no index gave the claim its order. *Fix:* migration `e7b2c4a9d615`. 12 to 16 ms
+  and 74 to 95 ms. `tests/test_a_long_queue_does_not_slow_the_claim.py`.
+- **RESOLVED, medium — a pre-scan was one request for the whole folder.** Nothing said how far it
+  was, closing the page did not stop it, every sidecar was opened twice, every exit was dialled and
+  the answer had a row for each pair. *Fix:* asked for, then asked about (D264).
+  `tests/test_a_pre_scan_of_a_large_folder_is_asked_for_and_then_asked_about.py`.
+- **RESOLVED, medium — an import took one pair at a time:** 3,425.7 s for 40,000 pairs in twelve
+  folders, most of it waiting for the disk. *Fix:* four pairs in hand, the rows still written one pair
+  at a time; about three times as fast, measured on a smaller delivery and not on the 40,000 again.
+  `tests/test_a_large_delivery_is_taken_several_pairs_at_a_time.py`.
+- **RESOLVED, medium — several folders could not be handed over together.** The wizard held one
+  folder and one run, and took the panel back for whatever was importing. *Fix:* a folder a line, one
+  table, one request, a queue (D264). `tests/test_several_folders_are_queued_in_one_request.py`,
+  `app/web/src/features/imports/manyFolders.test.mjs`, `runFollow.test.mjs`.
+- **RESOLVED, medium — the report of an import built a row for each file,** and the dialog drew them
+  all: 3.6 MB for 40,000. The page asks for it by itself the moment an import ends. *Fix:* 1,000 rows,
+  those that need a person first, the counts of everything, the spreadsheet for the rest.
+  `tests/test_the_report_of_a_large_import_answers_with_the_rows_that_fit.py`.
+- **RESOLVED, medium — other statements named every account, exit or number of a set** (the sale's
+  hold, the hub's offers and upload, the scrub, the unreachable sweep, a provider just connected).
+  Each would have raised at the same size. *Fix:* asked in parts (`infra/db.in_parts`, 19 calls).
+  `tests/test_a_question_about_many_accounts_is_asked_in_parts.py`, and the tests of each place.
+- **RESOLVED, medium — a backup that fell due during a long import held every other job** (the open
+  entry above; with 40,000 pairs, for the better part of an hour). *Fix:* a drain does not begin under
+  an import; the next folder waits for the backup, and so does a run asked for meanwhile (the
+  second half is the review's, below).
+  `tests/test_a_backup_waits_for_an_import_and_holds_only_the_next_folder_and_run.py`;
+  `tests/test_a_login_code_does_not_wait_for_the_backup.py` now drains under a check of exits.
+- **Made and mended in this work — the scan's poll took 68 seconds** in one build of it: the new
+  question had no index to answer it. Found by timing it on the scratch database before anything was
+  built on it. `ix_tasks_account_kind` mends it (117 ms).
+- **Made and mended in this work — `dict(result)` on a SQLAlchemy `Result`** raised *object is not
+  subscriptable* in the report, and one other test failed with it. A `Result` has `.keys()`, so `dict()`
+  takes it for a mapping. ruff's C416 proposes that very rewrite. `dict(result.all())`.
+- **Made and mended in this work, seen in a browser — twelve folders read alike in the table.** The
+  folder column cut a long path at its end, which is where one delivery differs from the next.
+  *Fix:* a folder is written by its own name, with where it is under it and the whole path on
+  hover (`folderParts`, `FolderName`), in the table of pre-scans and in the queue.
+  `app/web/src/features/imports/manyFolders.test.mjs`.
+- **Made and mended in this work, seen in a browser — a page opened again drew the review of a folder
+  that was being imported.** A folder was pre-scanned and its import started; the page was left and
+  opened again while it ran, and the panel read *1300 accounts ready to import · nothing copied
+  yet*. The tab keeps a pre-scan to find it again, and went on keeping it after the import had
+  begun. *Fix:* it keeps none once an import was started from it (`prescansKept`), so a page opened
+  again follows the import. Same test file; seen again in the browser after it.
+- **Made and mended in this work, found by the whole suite — the screens and the server no longer
+  agreed in three places.** `POST /imports/preview` had no screen left and no entry saying whose it
+  is; the client still carried `importPreview`, which nothing called; and the report's spreadsheet
+  (`/imports/{id}/report.csv`) was listed as a program's while the report's own dialog now links to
+  it. *Fix:* the one-request pre-scan is named as a program's in `api/callers.py`, with the reason;
+  the client method is gone; the spreadsheet is off the list.
+  `tests/test_the_screens_and_the_server_agree.py` (three tests failed, and pass). The tests run
+  while the work was being written did not include that file: only the whole suite did.
+
+**Found in review, the same day** (the project's `code-reviewer`, which read the whole change and
+edited nothing). Each was reproduced by a test that failed first, then mended; where a line says
+*open*, it was looked at and left, and `todo.md` §50 carries it.
+
+- **RESOLVED, medium — the request that queues several folders held the database's one writer while
+  it looked at each later folder.** Queuing the first folder began the request's write, and the next
+  folder was looked at with it held: a `.zip` is unpacked whole there and a share is waited for, and
+  every other write in the app waited for it or failed. *Fix:* every folder is looked at first, then
+  they are queued. `tests/test_several_folders_are_queued_in_one_request.py`
+  (`test_no_folder_is_looked_at_while_the_database_is_held`; it failed with
+  `[True, False, False] == [True, True, True]`).
+- **RESOLVED, medium — a backup that waited for a folder lost its turn to a run begun meanwhile.** Only
+  the import lane was held. A run asked for in that wait began; the folder ended; the backup found a
+  run going, under which a drain never begins, and the next folder began under that run. A backup
+  could wait for hours behind folder, run, folder. *Fix:* while a backup waits for a folder, the sell
+  lane takes nothing new either (`worker.HELD_WHILE_A_FOLDER_ENDS`). Under a run that is already going
+  nothing is held, the folders included, and that is a decision (D264): a backup is due hourly and a
+  run lasts several. `tests/test_a_backup_waits_for_an_import_and_holds_only_the_next_folder_and_run.py`
+  (three tests; the file was renamed for the rule it now holds).
+- **RESOLVED, medium — nothing counted the pre-scans asked for at once.** Each is a thread that waits
+  its turn and an entry in memory, and a page pressed again and again, or a script, could ask for any
+  number. *Fix:* fifty unfinished at most, one request's worth of folders; one more is refused with
+  409 `import.too_many_prescans`. The table kept for the page holds fifty too (it held 24).
+- **RESOLVED, low — a pre-scan could say it was done before its answer was there.** `done` was written
+  before the report, and the page reads without the lock: a poll between the two drew a finished row
+  with no numbers. *Fix:* the stage is written last.
+- **RESOLVED, low — a pre-scan's answer was given without *File Read*.** Starting one asks for that
+  permission; reading its answer, which is what the files say, did not. *Fix:* the answer asks too
+  (403). Giving one up never asks, on purpose: it is the request to read no further.
+- **RESOLVED, low — a reader of a pre-scan did not read as whoever asked.** Each reader was run in a
+  copy of its own thread's context, which is empty, so who was acting and what the log lines are
+  bound to did not reach the reading. *Fix:* the copy is made in the thread that asked.
+  These four: `tests/test_a_pre_scan_of_a_large_folder_is_asked_for_and_then_asked_about.py`.
+- **RESOLVED, medium — the table of exits put in order, and filtered, five hundred rows of forty
+  thousand.** The list answers 500 rows since this work, and the table still sorted by *Accounts* and
+  *Checked* in the browser and still had a filter on two columns: the largest of 500 read as the
+  largest, and an exit that exists read as *no match*. A tick also stayed on a row the list no longer
+  showed, and the bar acted on it. *Fix:* the column filters are gone (the search box and the tiles
+  ask the database); a column sorts only when every matching row is on the screen; a tick leaves
+  with its row. `app/web/src/features/profile/exitList.test.mjs`.
+- **Made and mended in this work — the first mend of that left an order behind.** A heading that can
+  no longer be clicked does not undo the order it was clicked into: sorted by *Accounts* over sixty
+  exits, then a filter cleared, and the table went on ordering the 500 that arrived, with nothing
+  left to clear it by. Found by reading the mend again before the commit. *Fix:* the panel keeps
+  the order and gives the table none over a cut list (`orderOfExits`). Same test file.
+- **RESOLVED, low — an import's report counted *Refused* by the page it had fetched.** 200 at most, so
+  an import with more read 200 refused and too many taken in. *Fix:* the count is the server's.
+- **RESOLVED, low — *Watch* left pre-scans being read with nobody to read the answer.** The panel was
+  replaced and the folders went on being read, one at a time, ahead of whatever was asked next.
+  *Fix:* *Watch* gives them up first.
+- **RESOLVED, low — one failed question ended a pre-scan's row.** One request that did not arrive, of
+  a pre-scan that takes minutes, drew the folder as failed while it was still being read. *Fix:* it
+  is asked again four times, further apart each time; *not known here* and *not allowed* are final.
+  Pre-scans found again on a page opened later are dropped when all are unknown, not when one is.
+- **RESOLVED, low — more than fifty folders were read first and refused afterwards.** The box took any
+  number, pre-scanned them all, and the request to import then refused the list. *Fix:* past fifty
+  the page says so before anything is read. The page's fifty is held to the server's by a test.
+- **RESOLVED, low — a group of thousands opened empty.** *Imported 38,000*, and under it *Nothing in
+  this group*: the answer carries a thousand rows, the ones that need a person first. *Fix:* it says
+  that none of them is among the rows shown, and where every row is.
+  These five: `app/web/src/features/imports/manyFolders.test.mjs`.
+- **RESOLVED, low — a pre-scan said of exits it did not name that *each row says which*,** of a folder
+  most of whose rows the answer does not carry. *Fix:* it says where they are found after the import.
+- **RESOLVED — a test that could not fail.** The test that two files for one number are never in hand
+  together passed with the guard taken out: its two files were never side by side. A new one puts
+  them side by side and slows the first; with the guard out it fails (`[1, 2] == [1, 1]`).
+  `tests/test_a_large_delivery_is_taken_several_pairs_at_a_time.py`. And the test of the claim's plan
+  read one SQLite's wording (`SCAN tasks`); it reads both now.
+- **OPEN, low — the picker of saved exits lists 500 at most,** the failing first
+  (`AccountActions.tsx`). With more saved exits than that, one is found by typing it, not by the list.
+- **OPEN, low — giving a pre-scan up frees the page at once and the turn later.** While a folder is
+  being listed, or a file read stalls on a share, the one-folder-at-a-time turn is held until that
+  step returns. A `.zip` is also unpacked inside the request that starts its pre-scan, before there is
+  anything to follow or to stop.
+- **OPEN, low — an unfinished pre-scan is one for everybody.** Two tabs, or two operators, who ask
+  about the same folder share it, and *Stop* in one ends the other's row. *Stop* pressed while the
+  page is still sending its start requests is not acted on.
+- **RESOLVED — comments that said more than is true,** mended in place: who writes alone during an
+  import, and the check of every exit being *the hourly job*, which is switched off as a schedule.
+
+**Seen while the work was run, and not this work's.**
+
+- **OPEN, medium — Inventory says *Totals do not reconcile; bulk actions paused* for as long as the
+  stock moves.** Seen in a browser while 3,334 pairs were imported. The page asks for the list and
+  for the counts in two requests and compares them once both have landed; while an import adds
+  accounts, or a health scan moves them between groups, the two are of different moments and
+  disagree. It mends itself at the next answer that agrees. With a small stock that is seconds, and
+  with 40,000 accounts being scanned it is most of the time. The rule is older than this work
+  (`inventorySnapshot.js`). The likely mend is one answer that carries both, read in one transaction.
+- **OPEN, low — a queue whose folders have gone *completes* with nothing.** Seen when the files of
+  ten queued folders were deleted under it: each import ended *completed*, 0 found, and History
+  shows ten quiet rows. An import that finds none where its pre-scan found thousands could say so.
+- **NOT OURS — the live run of 40,000 made-up pairs was cut short at 5,598.** The PC's own daily
+  clean-up (`C:\clean_temp.bat`, started at 19:52 and not by this work) empties the temp folder,
+  and the made-up deliveries, the scratch copy and its database were in it. 1,070 pairs of the second
+  folder failed with *the system cannot find the file*, and folders 3 to 12 found nothing. The
+  repository was not touched. A scratch run that lasts is kept out of the temp folder since.
+- **Made and mended in this work — a write that failed emptied a test file.** A script of mine opened
+  `manyFolders.test.mjs` for writing with a `newline` argument Python refuses; the file was already
+  cut to nothing when the error was raised, and it was not in git yet. It was put back from this
+  session's own record of the edits (15 tests, as before, and the whole web suite at 518 again). A
+  file is written beside the old one and moved over it since.

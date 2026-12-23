@@ -17,12 +17,12 @@ from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.orm import Session
 
 from ..domain.states import Availability, OfferState, Verdict
 from ..infra import hub_client as hub
-from ..infra.db import session_scope, utcnow
+from ..infra.db import in_parts, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Buyer, HubOfferMark, Offer, Sale, SettingRow
 
@@ -318,12 +318,18 @@ def other_computer_buyers(session: Session, phones: Sequence[str]) -> dict[str, 
     """
     if not phones:
         return {}
-    marks = session.scalars(
-        select(HubOfferMark).where(
-            HubOfferMark.phone.in_(list(phones)),
-            HubOfferMark.outcome.in_(list(_BLOCKING_OUTCOMES)),
+    # In parts: a list of every number in a large inventory is more names than the database
+    # takes in one statement (`db.IN_LIST`, D264).
+    marks = [
+        mark
+        for part in in_parts(phones)
+        for mark in session.scalars(
+            select(HubOfferMark).where(
+                HubOfferMark.phone.in_(part),
+                HubOfferMark.outcome.in_(list(_BLOCKING_OUTCOMES)),
+            )
         )
-    ).all()
+    ]
     if not marks:
         return {}
     peer_to_buyer_ids: dict[int, list[int]] = {}
@@ -336,6 +342,19 @@ def other_computer_buyers(session: Session, phones: Sequence[str]) -> dict[str, 
         for buyer_id in peer_to_buyer_ids.get(int(mark.buyer_peer), ()):
             out.setdefault(mark.phone, set()).add(buyer_id)
     return out
+
+
+def offered_on_another_computer(phone):
+    """:func:`other_computer_buyers` as a condition on a column of numbers.
+
+    *Another computer has offered or sold this one* — for a count over a whole inventory, where
+    the numbers cannot be listed in the statement (**D264**). Wider than the map by a hair: a
+    mark for a buyer this computer does not know still answers yes here, and the caller then
+    asks the map about that number by itself and finds nobody.
+    """
+    return exists().where(
+        HubOfferMark.phone == phone, HubOfferMark.outcome.in_(list(_BLOCKING_OUTCOMES))
+    )
 
 
 __all__ = [

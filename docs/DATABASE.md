@@ -677,7 +677,8 @@ history with a **Retry** both read from here. Pruned by the existing daily reten
 `peer_id` · `message_id` · `sent_at` · `outgoing` · `text` · `event_kind` · `event_phone` ·
 `price_cents` · `created_at`. **Unique** `(seller_account_id, peer_id, message_id)` — Telegram's
 own id inside the chat is the natural key, so a re-read stores nothing twice. Indexes:
-`(buyer_id, sent_at)`, `sent_at`.
+`(buyer_id, sent_at)`, `sent_at`, and `event_phone` where there is one (`d1a6f3c8b047`,
+2026-12-23): *which buyer has this number?* is asked before every dial (**D140**, **D263**).
 
 Filled by the `seller_history_sync` task — queued by the first sync, on demand from the card,
 and by the **5-minute** (`buyer_history_seconds=300`, D63) `sync_buyer_history` job — which reads the last ninety days
@@ -689,7 +690,7 @@ resumable, because each page lands before the next is asked for.
 `event_kind` is what the message was read as at storage time by
 `domain/buyer_messages.parse_event` — `sold` · `received` · `rejected` · `frozen` · `blocked` ·
 `full` · `secret_required` · `code_requested` · `balance` — so the record can be searched by
-meaning. Nothing downstream decides on it yet: reconciliation keeps reading what it reads today.
+meaning. The buyer's newest word about a number decides whether it is held back (**D140**).
 
 ### 3.25 `buyer_channel_posts`
 
@@ -885,9 +886,9 @@ GROUP BY b.key;
 Compare with the predecessor, where the same answer needed a regex over `Price ( x.xx )` for
 20 of 62 sales (**F4**) — and could not compare promised against paid at all.
 
-## 5. Migrations and transactions (Server: 90 revisions, 48 tables · Hub: 14 revisions, 16 tables)
+## 5. Migrations and transactions (Server: 94 revisions, 48 tables · Hub: 14 revisions, 16 tables)
 
-- **Server SQLite (`app/server/`):** **48 tables** in `app/server/infra/models.py`, **90 Alembic revisions** (`schema.ensure_schema()` upgrades to head on startup). **Current head (2026-11-29): `a8c4e9f1b2d3` (`a8c4e9f1b2d3_hub_offer_marks.py`)**, adding `hub_offer_marks` and `offers.hub_reported_at`. Recent additions after `b9d5f2a40e63` (revision 79):
+- **Server SQLite (`app/server/`):** **48 tables** in `app/server/infra/models.py`, **94 Alembic revisions** (`schema.ensure_schema()` upgrades to head on startup). **Current head (2026-12-23): `e7b2c4a9d615` (`e7b2c4a9d615_a_large_inventory_is_read_by_an_index.py`)**, four indexes and nothing else, as the one before it was one index. Recent additions after `b9d5f2a40e63` (revision 79):
   - `a7c3e9d15b48`: `kept_sign_ins` (*Keep me signed in* / Welcome back PIN sessions, **D208**)
   - `b2d8e4f6a1c3`: `ai_messages` & `ai_usage` (AI Assistant threads & cost tracking, **D221**)
   - `c4e1f7a2b9d3`: `hub_leases` & `hub_outbox` (*Work from the hub* desktop state, **D229**)
@@ -895,6 +896,10 @@ Compare with the predecessor, where the same answer needed a regex over `Price (
   - `e6a3b9c2d4f1`: `api_keys.client_tenant_id` (partner API key bound to a hub client tenant, **D234**)
   - `f7b4c0d3e5a2`: `hub_uploads` & `hub_uploaded_accounts` (*Send imports to the hub* tracking, **D235**)
   - `a8c4e9f1b2d3`: `hub_offer_marks` cache & `offers.hub_reported_at` (cross-computer duplicate prevention, **2026-11-29**)
+  - `b6d1e8f3a9c2`: the website's own account id on a person (**D254**)
+  - `c9e4a7b2d5f1`: BOT - STAR is sent the login code (**D256**)
+  - `d1a6f3c8b047`: `ix_buyer_messages_event_phone`, the messages that name a number, by that number (**D263**)
+  - `e7b2c4a9d615`: `ix_tasks_kind_state_next_run` (a claim's first due tasks of one kind, in its order), `ix_tasks_account_kind` (an account's newest proof of sign-in, for the health scan), `ix_accounts_imported_at` and `ix_accounts_availability_imported` (a page of Inventory, newest first, for all and for one availability). For a stock of tens of thousands (**D264**): additions only, no row changes
 - **Hub PostgreSQL 18 (`app/hub/`):** **16 RLS-protected tables** (`app/hub/models.py`) across **14 Alembic revisions (`h001`–`h014`)**, applied by `app.hub.provision` with grants enforced from `app/hub/grants.py`: `tenants`, `proof_ids`, `installations`, `event_receipts`, `device_cursors`, `event_chain_head`, `events`, `revocations`, `intake_batches`, `intake_files`, `accounts`, `leases`, `alerts`, `hub_flags`, `chain_anchors`, and `offer_marks` (`h014`, 2026-11-29).
 - Historical server baseline (`b9d5f2a40e63`, revision 79, 2026-11-12): after `e1f6a9c3b7d2` (*the buyers' books name their account*, 2026-11-09): `a7d3e9c1f5b2` (a withdrawn task is not a dead one), `c3e7a1f45b92` (`price_feed_health`), `d5f1b8e42a70` (`accounts.flood_until`, **D103**), `e6a2c9f17b34` (`tasks.started_at`, `tasks.finished_at`), `f7b3d0a28c45` (`ix_accounts_updated_at`, and the partial `ix_buyer_messages_to_apply`), `a8c4e1f39d52` (`idempotency_keys`), `b9d5f2a40e63` (`approvals`).
   `tests/test_the_models_and_the_migrations_agree.py` runs Alembic's comparison so models and migrations stay aligned.

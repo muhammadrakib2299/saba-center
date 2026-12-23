@@ -245,6 +245,7 @@ export function DataTable<T>({
   onSelectedChange,
   selectionActions,
   selectionNote,
+  selectionBar = true,
   sort: controlledSort,
   onSortChange,
   filters: controlledFilters,
@@ -302,6 +303,9 @@ export function DataTable<T>({
   onSelectedChange?: (next: Set<string>) => void;
   /** Buttons for the bar that floats over the table while rows are selected. */
   selectionActions?: (selected: Set<string>) => ReactNode;
+  /** Off where the page around the table has the actions and the count already, as a dialog's
+   *  footer does: the bar would say them twice, over a row. */
+  selectionBar?: boolean;
   /** One short phrase about *this* selection, drawn beside the count in the same bar.
    *  For the case where the page did the ticking rather than the operator: the bar says how
    *  many are selected, and this says what they have in common. */
@@ -699,7 +703,7 @@ export function DataTable<T>({
   const footerRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const [barBottom, setBarBottom] = useState(16);
-  const barOpen = selectable && someSelected;
+  const barOpen = selectionBar && selectable && someSelected;
   useLayoutEffect(() => {
     if (!barOpen) return;
     const GAP = 16;
@@ -1273,7 +1277,7 @@ export function DataTable<T>({
       )}
 
       {/* --------------------------------------------------------- selection */}
-      {selectable && someSelected && (
+      {selectionBar && selectable && someSelected && (
         <div
           ref={barRef}
           className="slide-up absolute left-1/2 z-30 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-float border border-line bg-raised px-3 py-2 shadow-pop sm:justify-start"

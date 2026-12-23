@@ -65,7 +65,8 @@ account should sign in from where it claims to live.
   exits passed it that day and closed every MTProto connection to the account's data centre at
   once. The re-proxy now sends a plain `req_pq_multi` to the data centre in the account's own
   session, through the exit, and keeps the exit only if `res_pq` comes back; the fresh
-  `session str` candidates are asked the same way.
+  `session str` candidates are asked the same way. Since 2026-12-23 so does every other check of an
+  exit (`proxies.probe`).
 
 ## What this means for the codebase
 

@@ -29,18 +29,30 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from sqlalchemy import and_, delete, func, or_, select, update
+from sqlalchemy import (
+    and_,
+    bindparam,
+    delete,
+    exists,
+    func,
+    insert,
+    or_,
+    select,
+    union_all,
+    update,
+)
 from sqlalchemy.orm import Session
 
 from .config import get_settings
-from .domain.errors import LockedError, NoExitError
+from .domain.errors import BuyersNumberError, LockedError, NoExitError
 from .domain.states import TaskState
-from .infra.db import session_scope, utcnow
+from .infra.db import in_parts, session_scope, utcnow
 from .infra.logging import get_logger
 from .infra.models import Account, Task
 from .infra.telegram.gateway import FloodWait
@@ -352,6 +364,71 @@ def _retired_key(key: str, task_id: int) -> str:
     """``key#id``, trimmed so the column's 120 characters are never exceeded."""
     suffix = f"#{task_id}"
     return key[: 120 - len(suffix)] + suffix
+
+
+class Queued(NamedTuple):
+    """One task for :func:`enqueue_many`: what :func:`enqueue` takes, less the kind."""
+
+    payload: dict[str, Any]
+    idempotency_key: str | None = None
+    account_id: int | None = None
+
+
+def enqueue_many(session: Session, kind: str, wanted: Sequence[Queued]) -> int:
+    """Queue many tasks of one kind, each by the rule :func:`enqueue` keeps for one (D264).
+
+    A key that names work still waiting or running queues nothing; a key that names work
+    that is over steps aside (:func:`_retired_key`) and the task is queued; the same key
+    twice in one call is queued once. Returns how many tasks were made.
+
+    For the health scan of an import, which queues a proof of sign-in for every account it
+    brought. One at a time that was two questions for each inside one transaction: 4 to 6
+    seconds for 3,334 accounts, so a minute for a folder of 40,000 with the database's one
+    write lock held, and every other write failing after its fifteen seconds of waiting.
+    Here it is a question for each 900 keys and one statement that writes all the rows.
+    """
+    keys = list(dict.fromkeys(item.idempotency_key for item in wanted if item.idempotency_key))
+    held: dict[str, tuple[int, TaskState]] = {}
+    for part in in_parts(keys):
+        for task_id, key, state in session.execute(
+            select(Task.id, Task.idempotency_key, Task.state).where(Task.idempotency_key.in_(part))
+        ):
+            held[key] = (task_id, state)
+    over = [
+        {"task_id": task_id, "retired": _retired_key(key, task_id)}
+        for key, (task_id, state) in held.items()
+        if state not in (TaskState.PENDING, TaskState.LEASED)
+    ]
+    if over:
+        # On the table itself: one statement run for each of them, with nothing built. A task
+        # of these already built in this session keeps the key it was read with.
+        tasks = Task.__table__
+        session.execute(
+            update(tasks)
+            .where(tasks.c.id == bindparam("task_id"))
+            .values(idempotency_key=bindparam("retired")),
+            over,
+        )
+    waiting = {
+        key for key, (_, state) in held.items() if state in (TaskState.PENDING, TaskState.LEASED)
+    }
+    rows = []
+    for item in wanted:
+        if item.idempotency_key:
+            if item.idempotency_key in waiting:
+                continue
+            waiting.add(item.idempotency_key)  # a second one under this key adds nothing
+        rows.append(
+            {
+                "kind": kind,
+                "payload": item.payload,
+                "idempotency_key": item.idempotency_key,
+                "account_id": item.account_id,
+            }
+        )
+    if rows:
+        session.execute(insert(Task), rows)
+    return len(rows)
 
 
 # --- handlers --------------------------------------------------------------
@@ -1156,8 +1233,8 @@ async def _seller_conversation_scan(payload: dict[str, Any]) -> dict[str, Any]:
         # Telegram has ended the account's session: nothing was read, and no retry changes that.
         # This fell through to `report["counts"]["total"]` — a KeyError on each of three tries, a
         # run left *running* for each, and *Failed: 'total'* on the first sync's screen (the setup
-        # review's S2). An answer, then, as the inventory scan gives; the account's next health
-        # check marks it signed out.
+        # review's S2). An answer, then, as the inventory scan gives. The scan has marked the
+        # account signed out (`sellers.note_signed_out`).
         from .services.seller_health import SIGNED_OUT
 
         with session_scope() as session:
@@ -1616,6 +1693,77 @@ CLAIM_RANK: dict[str, int] = {
 _RANK_FLOOR = max(CLAIM_RANK.values()) + 1
 
 
+#: How many candidates one claim looks at. A lane four wide has plenty of room to step over a
+#: few that are held, and a claim that finds none of them free tries again on the next pass.
+CANDIDATES = 20
+
+
+def _candidates(session: Session, now: datetime, kinds: frozenset[str] | None) -> list[Task]:
+    """The first twenty tasks a claim may take: by rank, then the oldest, then the id.
+
+    **Asked of each kind of work by itself** (D264). One question over everything that is due
+    had to read it all and sort it to find its first twenty, because the rank is worked out
+    from the kind and no index holds it: 45 ms a claim with 40,000 proofs of sign-in waiting
+    after an import, once for every lane on every pass, with the write lock held throughout.
+    Within one kind and one state the order wanted is the order ``ix_tasks_kind_state_next_run``
+    keeps, so each is asked for its own first twenty and stops there. The twenty wanted
+    overall are among those, since the rank is the same for all of one kind; they are put in
+    order here and only they are read in full.
+    """
+    if kinds is None:
+        # Any kind (`run_once`): the kinds that have work open, read off the same index.
+        open_kinds = session.scalars(select(Task.kind).where(Task.state.in_(_CLAIMABLE)).distinct())
+        kinds = frozenset(open_kinds)
+    if not kinds:
+        return []
+    due = session.execute(_first_due(kinds), {"now": now}).all()
+    due.sort(key=lambda row: (CLAIM_RANK.get(row.kind, _RANK_FLOOR), row.next_run_at, row.id))
+    wanted = [row.id for row in due[:CANDIDATES]]
+    if not wanted:
+        return []
+    found = {task.id: task for task in session.scalars(select(Task).where(Task.id.in_(wanted)))}
+    return [found[task_id] for task_id in wanted if task_id in found]
+
+
+#: The states a claim reads: work not yet started, and work whose lease may have run out.
+_CLAIMABLE = (TaskState.PENDING, TaskState.LEASED)
+
+
+@lru_cache(maxsize=64)
+def _first_due(kinds: frozenset[str]):
+    """Each of these kinds' first twenty due tasks, in each state a claim reads: one question.
+
+    Kept for each set of kinds, with the time as its one parameter. A lane asks the same
+    question on every pass, and putting its parts together again each time cost more than
+    asking it (1.7 ms a part, and the maintenance lane has sixty).
+    """
+    now = bindparam("now")
+    parts = []
+    for kind in sorted(kinds):
+        for state in _CLAIMABLE:
+            stmt = select(Task.id, Task.kind, Task.next_run_at).where(
+                Task.kind == kind, Task.state == state, Task.next_run_at <= now
+            )
+            if kind in WAITS_OUT_A_FLOOD_WAIT:
+                # A dial for an account Telegram has asked to wait is not a candidate at all
+                # (review T3). In the statement rather than in the claim's loop, because only
+                # twenty candidates are read: a wait can last hours and every account here
+                # shares one ``api_id`` (**V5**), so after a bad morning the first twenty
+                # could all be waiting — and the skip that is a reordering for a leased
+                # account would be the whole queue standing still. Asked of the task's own
+                # account: as a list of every waiting account it was one pass over all the
+                # accounts, for each kind, in each claim.
+                stmt = stmt.where(
+                    or_(
+                        Task.account_id.is_(None),
+                        ~exists().where(Account.id == Task.account_id, Account.flood_until > now),
+                    )
+                )
+            first = stmt.order_by(Task.next_run_at, Task.id).limit(CANDIDATES).subquery()
+            parts.append(select(first.c.id, first.c.kind, first.c.next_run_at))
+    return union_all(*parts)
+
+
 def claim_one(
     session: Session,
     owner: str,
@@ -1651,31 +1799,8 @@ def claim_one(
     and is claimed on a later pass, so a crowded exit reorders the queue rather than stopping
     it. Twenty candidates are read, so a lane four wide has plenty of room to step over a few.
     """
-    from sqlalchemy import case
-
     now = utcnow()
-    priority = case(
-        *((Task.kind == kind, rank) for kind, rank in CLAIM_RANK.items()), else_=_RANK_FLOOR
-    )
-    stmt = select(Task).where(
-        Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
-        Task.next_run_at <= now,
-    )
-    if kinds is not None:
-        stmt = stmt.where(Task.kind.in_(sorted(kinds)))
-    # A dial for an account Telegram has asked to wait is not a candidate at all (review T3).
-    # In the statement rather than in the loop below, because only twenty candidates are
-    # read: a wait can last hours and every account here shares one ``api_id`` (**V5**), so
-    # after a bad morning the first twenty could all be waiting — and the skip that is a
-    # reordering for a leased account would be the whole queue standing still.
-    stmt = stmt.where(
-        or_(
-            Task.account_id.is_(None),
-            Task.kind.notin_(sorted(WAITS_OUT_A_FLOOD_WAIT)),
-            Task.account_id.notin_(select(Account.id).where(Account.flood_until > now)),
-        )
-    )
-    candidates = session.scalars(stmt.order_by(priority, Task.next_run_at, Task.id).limit(20)).all()
+    candidates = _candidates(session, now, kinds)
 
     # Every account another worker is holding right now — read from all live leases, not from
     # the twenty candidates above. Read off the candidates, a leased task twenty-first in the
@@ -2137,11 +2262,12 @@ def _execute(
                 log.info("task.deferred_locked", task_id=task_id, kind=kind)
         _current_task_id.reset(token)
         return True
-    except NoExitError as exc:
+    except (NoExitError, BuyersNumberError) as exc:
         # The account has no exit, so the dial would have left from this machine's own IP
         # (review T2). An answer rather than a failure, the way §258 files every refusal no
         # retry can change: the door says it before anything is queued, and this is for work
         # queued before the exit was cleared. Three attempts would find no exit three times.
+        # The same for a number a buyer has, queued before it was set aside (**D140**).
         with session_scope() as session:
             declined = session.get(Task, task_id)
             assert declined is not None
@@ -2358,10 +2484,16 @@ def _a_run_is_going(in_flight: _InFlight) -> bool:
     return any(in_flight.by_lane.get("sell", {}).values())
 
 
+def _an_import_is_going(in_flight: _InFlight) -> bool:
+    """Is a folder being copied? A drain does not begin under one either (**D264**)."""
+    return any(in_flight.by_lane.get("import", {}).values())
+
+
 #: The two kinds a drain lets through (review **W4**): the login-code read and a sale's
 #: sign-out. A buyer is on the other end of both — a code is good for minutes, and a buyer
 #: that finds our session still on the number blocks the sale — and a drain can last as long
-#: as the longest task already running, which for an import is twenty minutes.
+#: as the longest task already running. That was an import, of any length, until a drain
+#: stopped beginning under one (**D264**); it is now a check of exits, ten minutes at the worst.
 #:
 #: Named, not "the interactive lane": the rest of that lane is scrubs, sign-outs of other
 #: devices and password resets, which lose nothing by waiting and can be queued a hundred
@@ -2375,6 +2507,15 @@ NOT_HELD_BY_A_DRAIN = frozenset(
         "hub_lease_renew",
     }
 )
+
+
+#: The lanes that take nothing new while a backup waits for the folder being copied
+#: (**D264**). Each is long work the backup would have to wait for again: the next folder, and
+#: a run, under which a drain never begins. Everything else goes on — the checks, the prices,
+#: the buyers' chats — which is the whole difference from a drain. Under a run that is already
+#: going nothing is held, the folders included: a backup falls due every hour and a run lasts
+#: several, so a hold begun under one would keep every folder out for the rest of it.
+HELD_WHILE_A_FOLDER_ENDS = frozenset({"import", "sell"})
 
 
 def _exclusive_is_running(in_flight: _InFlight) -> bool:
@@ -2398,6 +2539,7 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
     claimed: list[Claimed] = []
     with session_scope() as session:
         draining = False
+        waiting_for_the_import = False
         if in_flight.total == 0:
             # The machine is quiet. If something wants it to itself, this is its moment.
             exclusive = _claim(owner, EXCLUSIVE_KINDS, session=session, exclude_ids=in_flight.ids)
@@ -2414,14 +2556,29 @@ def _fill(owner: str, in_flight: _InFlight) -> list[Claimed]:
                 # It has the machine. Nothing beside it, whoever is waiting: it is copying
                 # the data folder, and a code read beside it writes a session file.
                 return []
-            # …except what a buyer is waiting on, while the lanes are still emptying
-            # (review W4). The backup starts when those have finished too.
-            draining = True
+            if _an_import_is_going(in_flight):
+                # Nor under an import (D264). A folder of 40,000 pairs is the better part of
+                # an hour, a queue of twelve is all afternoon, and a drain begun in the first
+                # minute held the checks, the prices and the buyers' chats for the rest of it
+                # (the owner's PC, 2026-12-23: 24 minutes and 14 tasks waiting, `bugs.md`).
+                # The backup waits for the folder being copied, and the next folder waits
+                # for the backup: the import lane takes nothing new, so it is empty when this
+                # one ends, and the drain begins then. The next *run* waits with it (review,
+                # 2026-12-23): a run begun in this wait is hours the backup then waits for,
+                # and a folder that ends under a run lets the next folder in, so the backup
+                # lost its turn at every folder that ended under one.
+                waiting_for_the_import = True
+            else:
+                # …except what a buyer is waiting on, while the lanes are still emptying
+                # (review W4). The backup starts when those have finished too.
+                draining = True
 
         per_exit = _per_exit()
         for lane in LANES:
             if lane.exclusive:
                 continue  # handled above, and only when nothing else is running
+            if waiting_for_the_import and lane.name in HELD_WHILE_A_FOLDER_ENDS:
+                continue  # the next folder and the next run: all a waiting backup holds
             lane_kinds = lane.kinds & NOT_HELD_BY_A_DRAIN if draining else lane.kinds
             if not lane_kinds:
                 continue

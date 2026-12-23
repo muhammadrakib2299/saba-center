@@ -17,6 +17,8 @@ import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
+from .telegram_hello import DataCentre
+
 EXPECTED_AUTH_KEY_BYTES = 256
 
 
@@ -97,3 +99,15 @@ def read_credential(session_path: Path) -> Credential:
         )
     finally:
         con.close()
+
+
+def data_centre(session_path: Path) -> DataCentre | None:
+    """The data centre a session file names, or ``None`` when it cannot be read, and when it names
+    no address or an IPv6 one: Telethon dials its first data centre over IPv4 for those."""
+    try:
+        credential = read_credential(session_path)
+    except SessionError:
+        return None
+    if not credential.server_address or ":" in credential.server_address:
+        return None
+    return DataCentre(credential.dc_id, credential.server_address, credential.port)

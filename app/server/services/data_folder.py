@@ -104,16 +104,23 @@ def roots(data_dir: Path, *, installed: bool) -> tuple[str, str] | None:
     return str(folder.with_name(NAME_BEFORE)), str(folder)
 
 
+def _as_windows_compares(path: str) -> str:
+    """``path`` in one spelling, to compare and never to store. ``/`` is one character for one,
+    so what was cut to the old folder's length before this is still cut in the right place."""
+    return path.replace("/", "\\").casefold()
+
+
 def _moved(path: object, before: str, now: str) -> str | None:
     """``path`` under the new folder, when it is under the old one; else ``None``.
 
-    Compared as Windows compares them, without regard to case. *Under* is the folder itself or
-    a separator after it: ``…\\TG Sell Automations-old\\x`` is not under ``…\\TG Sell
-    Automations``.
+    Compared as Windows compares them, without regard to case and with either separator,
+    before the name as after it: ``C:/Users/…/TG Sell Automations`` is the same folder.
+    *Under* is the folder itself or a separator after it: ``…\\TG Sell Automations-old\\x`` is
+    not under ``…\\TG Sell Automations``. What comes after the folder is kept as it was written.
     """
     if not isinstance(path, str) or len(path) < len(before):
         return None
-    if path[: len(before)].casefold() != before.casefold():
+    if _as_windows_compares(path[: len(before)]) != _as_windows_compares(before):
         return None
     rest = path[len(before) :]
     if rest and rest[0] not in "\\/":

@@ -771,7 +771,8 @@ class ImportPreviewItemOut(BaseModel):
     proxy_label: str | None = None
     """``host:port`` only. The credentials exist; they are never sent to the UI (**I7**)."""
     proxy_code: str | None = None
-    """reachable · auth_failed · refused · unreachable · dns_failed · no_proxy · unsupported"""
+    """reachable · no_telegram · auth_failed · refused · unreachable · dns_failed · no_proxy ·
+    unsupported"""
     proxy_detail: str | None = None
     proxy_provider: str | None = None
     """`kookeey` · `other` · `none` — inferred from the hostname, never stored."""
@@ -837,9 +838,33 @@ class ImportPreviewOut(BaseModel):
     """New pairs whose reset the registrator has completed: the old account is wiped and the
     number is free to register again. The session dials dead; the fresh pair re-imports."""
     legacy: int
+    exits: int = 0
+    """How many distinct exits the folder's pairs dial through."""
+    exits_tried: int = 0
+    """How many of them the pre-scan dialled: all of them up to 48, a sample spread across
+    the folder beyond that (**D264**). Every exit is checked by the health scan afterwards."""
     by_country: dict[str, int]
     warnings: list[str]
     items: list[ImportPreviewItemOut]
+    items_left_out: int = 0
+    """Rows the answer does not carry (**D264**). The counts above are of everything; the
+    rows stop at 1,000, those that need a person first. ``0`` for a folder answered whole."""
+
+
+class PrescanOut(BaseModel):
+    """A pre-scan that was asked for: how far it is, and its answer once it has one
+    (**D264**). Kept in memory: after a restart it is not known, and is asked for again."""
+
+    id: str
+    source_path: str
+    stage: str
+    """``waiting`` (another folder is being read) · ``reading`` · ``exits`` (the pairs are
+    read, the exits are being tried) · ``done`` · ``failed``."""
+    done: int = 0
+    total: int = 0
+    """Pairs read, and pairs in the folder. ``total`` is ``0`` until the folder is listed."""
+    error: str | None = None
+    preview: ImportPreviewOut | None = None
 
 
 class ReadinessCheckOut(BaseModel):
@@ -1033,7 +1058,11 @@ class ActiveImportOut(BaseModel):
 
 
 class ImportReportOut(BaseModel):
-    """What the completion modal renders. Counts always reconcile."""
+    """What the completion modal renders. Counts always reconcile.
+
+    The counts are of the whole import. ``items`` is at most a thousand rows (D264), those
+    that need a person first; ``items_left_out`` says how many more ``report.csv`` has.
+    """
 
     import_id: int
     source_path: str
@@ -1046,6 +1075,8 @@ class ImportReportOut(BaseModel):
     by_country: dict[str, int]
     warnings: list[str]
     items: list[ImportItemOut]
+    items_left_out: int = 0
+    """Rows of the import that ``items`` does not carry. Nought for an import that fits."""
     reconciles: bool
     status: str
     """running · completed · failed — drives the report modal's headline."""
@@ -3164,7 +3195,8 @@ class ProxyHealthOut(BaseModel):
     has_credentials: bool
     health: str
     last_code: str | None = None
-    """Why, not just whether: reachable · auth_failed · refused · unreachable · dns_failed."""
+    """Why, not just whether: reachable · no_telegram · auth_failed · refused · unreachable ·
+    dns_failed."""
     last_detail: str | None = None
     fail_count: int
     last_check_at: Utc | None
@@ -3172,6 +3204,29 @@ class ProxyHealthOut(BaseModel):
     saved: bool = False
     """Saved by the operator on *Connects → Proxy*: offered in *Change proxy*, and never
     retired for carrying no account."""
+
+
+class ProxyCountsOut(BaseModel):
+    """How many exits are in service, by health (D264). The list carries a page of them;
+    these are of every one, and ``matching`` is how many the filters asked with match."""
+
+    total: int
+    ok: int
+    degraded: int
+    dead: int
+    unknown: int
+    saved: int
+    matching: int
+
+
+class ProxyCheckQueuedOut(BaseModel):
+    """*Check exits* with more exits than one request can dial (D264): the check is queued in
+    parts, the failing first, and this says how many. ``already_queued`` when an earlier
+    press is still being worked through, and nothing more was queued."""
+
+    queued: int
+    exits: int
+    already_queued: bool = False
 
 
 class ProxyIn(BaseModel):
@@ -3189,8 +3244,8 @@ class ProxyIn(BaseModel):
 
 
 class ProxyTestOut(BaseModel):
-    """What Telegram's side of the exit answered: `reachable`, or why not — `auth_failed`,
-    `refused`, `unreachable`, `dns_failed`, `unsupported`."""
+    """What Telegram's side of the exit answered: `reachable`, or why not — `no_telegram` (the exit
+    opens a connection and does not carry Telegram), `auth_failed`, `refused`, `unreachable`, `dns_failed`, `unsupported`."""
 
     ok: bool
     code: str
@@ -3694,6 +3749,50 @@ class MarkDeadRequest(BaseModel):
     phones: list[str] = Field(min_length=1, max_length=2000)
 
 
+class WithABuyerAccountOut(BaseModel):
+    """One number for sale that a buyer already has, and how that is known (**D263**)."""
+
+    phone: str
+    phone_masked: str
+    country_iso: str | None
+    country_name: str | None = None
+    buyer: str
+    at: Utc | None = None
+    """When the buyer got it: the sale, the receipt, or its own message."""
+    why: str
+    """The reason in words: *sold to TG GET on 20 Dec 2026 (sale #12)*."""
+    evidence: str
+    """What this row was read from. *Keep for sale* sends it back, so that it is filed about what
+    the person read and about nothing the buyer has said since."""
+
+
+class WithABuyerProposalOut(BaseModel):
+    accounts: list[WithABuyerAccountOut]
+
+
+class WithABuyerRequest(BaseModel):
+    phones: list[str] = Field(min_length=1, max_length=2000)
+
+
+class WithABuyerKeep(BaseModel):
+    class Row(BaseModel):
+        phone: str
+        evidence: str
+
+    accounts: list[Row] = Field(min_length=1, max_length=2000)
+
+
+class WithABuyerAnswerOut(BaseModel):
+    """What the answer did. A number that is no longer on the list is skipped, with the reason."""
+
+    class Skipped(BaseModel):
+        phone: str
+        reason: str
+
+    changed: list[str]
+    skipped: list[Skipped]
+
+
 # --------------------------------------------------------------------------
 # People: who is signed in, what they may do, and every time they tried.
 #
@@ -4002,3 +4101,26 @@ class LoginOverviewOut(BaseModel):
 
 # `SessionOut` names `UserOut`, which is declared below it. Resolve the reference now.
 SessionOut.model_rebuild()
+
+
+class ImportBatchRequest(BaseModel):
+    """Several folders to take delivery of, one import each, in the order given (**D264**)."""
+
+    source_paths: list[str] = Field(min_length=1, max_length=50)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ImportBatchItemOut(BaseModel):
+    source_path: str
+    """As it was typed."""
+    task: TaskOut | None = None
+    """The import queued for it — or the one already queued or running for the same folder."""
+    already_queued: bool = False
+    error: str | None = None
+    """Why this folder was not queued, in words. The other folders are not held up by it."""
+
+
+class ImportBatchOut(BaseModel):
+    queued: int
+    refused: int
+    items: list[ImportBatchItemOut]

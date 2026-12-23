@@ -1132,3 +1132,130 @@ assumed, and what to do differently next time.
 - **Two names that differ by a capital are one name on Windows.** `fromCenter.ts` beside
   `FromCenter.tsx` was read in its place by the type checker here, and would have been two
   files on the server that builds the release.
+
+## 56. A rule kept at one door, and a red test with the wrong name on it (2026-12-23)
+
+- **When a rule says *not*, list everything that could do it.** D140 said *not dialled* and was
+  built where the dial of that day came from, the import. Three buttons dialled the same number
+  through another door for five weeks (§36, once more). The list was made this time by pressing
+  every door on a scratch copy, and it found two worse than the one reported.
+- **Seven doors are closed at the one place they lead to.** The refusal at each door is for the
+  person who presses it. What makes the rule hold is the refusal where the dial is built, which a
+  door written next year meets as well (§40).
+- **A guard that asks about a state is passed by whatever changes the state.** The refusal asked
+  about set-aside numbers, and an hourly pass took them out of that state by itself. List what
+  *leaves* the state as well as what dials.
+- **Measure a query at the size it will meet.** It answered at once over a test's three messages and
+  took 8.6 seconds over 20,000. The test that holds it now reads SQLite's plan, not a clock.
+- **Have it read by somebody who did not write it, before the commit.** 90 tests were green and 37
+  sabotaged conditions caught, and all of them asked only what their author had thought of.
+- **The place that asks a question can file its answer.** Five passes learned that an account was
+  signed out, and one of them wrote it down: the one that was switched off.
+- **A red test can be red for nothing.** Three of a new file's tests failed on the old code because
+  the pass they press had stopped earlier for want of a chat, not because of the defect. They
+  went on failing on the new code, which is what gave them away.
+- **A query that acts is a door.** *Fresh exit · N* takes its rows from a `WHERE` and asks no
+  function about them. A rule given to the function alone would have left it open.
+- **One rule in Python and in SQL is written once, or a test asks both.** It was written twice, with
+  every shape a hand-over leaves put to the two. A day later the rule grew, and the conditions
+  were made one list that both read. The test stayed.
+- **"Fails on untouched code too" is not a diagnosis.** A red test was carried for two weeks as a
+  known failure of the PC, under a cause nobody had checked. Three calls with three spellings
+  showed another one, in our code.
+- **A test of Windows' paths gives them as text.** Built from `tmp_path`, both sides are written in
+  the machine's own way, and Linux could not see what Windows failed on.
+
+## 57. A connection is not an answer, and a check with nobody to answer it (2026-12-23)
+
+- **Ask the thing you need, not its neighbour.** The proxy check connected to Telegram's web page and
+  said *ok* 972 times of 973, on a day when Telegram itself was not reached 48 times through the same
+  gateway. A connection that opens shows that something accepted it.
+- **Mend every caller of the wrong question.** It was found on 2026-11-18 and mended for one button. The
+  health check, the import's review, *Test*, the connect and *Change proxy* went on asking it for five
+  weeks. *Change proxy* was written down as open and forgotten; a search for the old address found it.
+- **When the app is not sure, it asks, and it keeps the answer.** A list that comes back every minute
+  after *no* is one people learn to close. The answer is a person's, with a name and a day, and only
+  something nobody had read opens the question again.
+- **A person answers what they were shown.** *Is it newer than the click?* was the wrong question: what
+  was written yesterday can arrive a minute after the answer. Send back what was shown and compare
+  that; no clock is in it.
+- **A test that fails by itself makes every sabotage look caught.** One flaky test stood in the file that
+  a dozen sabotages were judged by, and later a scratch copy without the web and hub files kept two
+  more files red. Run the unbroken copy first, and count nothing that a red file has caught.
+- **A refusal nobody sees is not a guard.** *No network* is an answer the app takes and goes on with, so
+  a test that asked a real host passed for months. The guard refuses, and also fails the test. In the
+  first full run it named a file nobody had suspected, whose app asked a buyer's website for prices.
+- **Look at the screen.** Types, tests and gates were green while the reason beside each number was
+  squeezed to one word a line and a floating bar covered a row.
+- **A sabotage that survives names the test that is missing.** Several of the 63 did. The code was right
+  each time, and nothing held it: a deleted account, a stock larger than one question, a note that was
+  already there, a person's other actions, a permission; then the column of an index (its name alone
+  was asked for), two of Telegram's answers, and that the guard fails a test and does not only refuse.
+
+## 58. Forty thousand rows: count them, do not build them, and give every answer a size (2026-12-23)
+
+- **A statement's time is not a request's time.** The bell spent 134 ms in the database and 4 seconds
+  in Python, building an object for each of 40,000 exits to count them. Time the request, and in the
+  test count the objects built (a `load` listener), not only the statements.
+- **Count the questions, then look at how each is answered.** The list of exits asked 40,004 questions:
+  3 seconds in the database, 62 in all. And a count of questions does not show a bad plan. Inside a
+  question that is asked again for each account, `ORDER BY … LIMIT 1` walks whichever index is
+  already in that order: every sale, for every account. Say it as *none later* and read the plan in
+  the test (`EXPLAIN QUERY PLAN`).
+- **A limit of the engine is a day on the calendar.** SQLite takes 32,766 names in a statement. A list
+  with one name for each account is answered until the stock passes that, and stops on the day the
+  stock is largest. Such a list is a subquery, or is asked in parts.
+- **Measure at the size that hurts, with made-up data.** Every test passed on thirty rows. A scratch
+  database the size of the owner's, and a script that asks what each page asks by itself, found
+  thirteen things in an afternoon, the costliest first.
+- **What a page asks on a timer is asked for ever.** The costly ones were not clicks: the footer every
+  30 seconds, the bell every minute, the exits every 30 seconds. Read the timers of a page before its
+  buttons.
+- **A fix is a guess until it is timed.** The new poll of the health scan took 68 seconds, more than
+  what it replaced, for want of one index. It was found because it was timed before anything was
+  built on it.
+- **Every list has a size, and says what it left out.** What fits, the rows that need a person
+  first, the counts of everything, how many were left out. Once a list is cut, its filters must be
+  the database's: a filter over the rows that arrived says *none* about the rows that did not.
+- **A request that takes long is two that do not.** Asked for, then asked about. The page can show
+  how far it is, and can stop it.
+- **Put the threads where the waiting is.** A pair's time was the disk confirming three files, so
+  four pairs wait there side by side and their rows are still written one at a time. Twelve imports at
+  once would have queued at the one writer and gained nothing.
+- **What needs the machine to itself waits for the long thing.** A drain that stops every lane for
+  as long as an import runs is paid by everything else. It waits, and holds only what would make it
+  wait longer.
+- **A linter's "unsafe fix" is unsafe.** `dict(result)` on a SQLAlchemy `Result` reads it as a
+  mapping, because it has `.keys()`, and fails. `dict(result.all())`.
+- **A test written after the code is proved by breaking the code.** The exits test passed at once.
+  The old code was put back for a minute, the test failed, and only then did it count.
+- **A test of *never together* must first bring them together.** The test that two files for one
+  number are never in hand at once passed with the guard taken out: its two files were never next
+  to each other in the folder. Put the two side by side, slow the first, take the guard out and see
+  the test fail. Then it holds something.
+- **A request's first write takes the writer until the request ends.** The request that queues
+  twelve folders queued the first and then looked at the second, with a `.zip` to unpack. Look at
+  everything first, write last, and say so in a test that asks for the writer from outside.
+- **Holding one thing back hands its place to the neighbour.** The backup held the next folder, and
+  a selling run took the gap; the backup then waited for the run, and the next folder went in under
+  it. When something waits, list what else can begin in that wait and would make it wait longer.
+- **A list that is cut cannot be put in order by the table that shows it.** The filters were moved
+  to the database and the table went on sorting 500 rows of 40,000 by itself. Whatever the browser
+  used to do over every row is a question for the database once the rows are not all there: the
+  filter, the order, the count on a tab, the words for an empty group.
+- **One number in two languages needs a test between them.** The page's fifty folders and the
+  server's fifty were two constants. A test reads the page's file and holds them to each other.
+- **`copy_context()` copies the context of the thread that calls it.** Called inside the function a
+  pool runs, it copies the worker's own, which is empty. Copy where the work is handed out.
+- **The gates that read every file only run with every file.** The test that the screens and the
+  server agree failed in three places and was not in any run made while the work was written. Run
+  the whole suite before saying a change is done, however long it takes.
+- **Opening a file to write it empties it first.** A write that failed on a bad argument left a
+  test file of this work at nothing, and git had never seen the file. Write beside the old file and
+  move the new one over it; and what is not in git yet has no second copy.
+- **The machine's own housekeeping is part of the bench.** This PC empties its temp folder once a
+  day, by a script of the owner's. A run that lasts an hour, and the files it reads, do not live
+  there; and what a long run measured is written down while it runs, not at its end.
+- **A review after the work reads what the tests took for granted.** Every test passed, and a
+  reader that had not written the change found the writer held across a disk, the backup that lost
+  its turn and the table that sorted a part. It reports; the mending is still test first.

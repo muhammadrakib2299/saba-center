@@ -86,7 +86,7 @@ new configuration rather than an in-place edit, and this fix inherits that for f
 
 | Layer | On failure |
 |---|---|
-| `probe` | Distinct codes: `auth_failed` vs `unreachable` vs `dns_failed` — "the password is wrong" and "the host is gone" need different fixes |
+| `probe` | Distinct codes: `auth_failed` vs `unreachable` vs `dns_failed` vs `no_telegram` (the exit connects, and Telegram does not answer through it) — "the password is wrong" and "the host is gone" need different fixes |
 | `check_one` | `auth_failed` → `dead` at once; transport errors → `degraded` then `dead` at 3; `tcp_only` → `unknown` |
 | `breaker_open` | All exits `dead` → refuse to start a run. All unproven → warn |
 | `verify_account` | An unreachable account is **never demoted** — a proxy outage must not kill the stock (**R5**) |

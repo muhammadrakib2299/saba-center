@@ -7,8 +7,10 @@ is the money real, when did that account change, and is there a backup.
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
@@ -35,6 +37,8 @@ from ..schemas import (
     ProviderIn,
     ProviderOut,
     ProviderReverifyOut,
+    ProxyCheckQueuedOut,
+    ProxyCountsOut,
     ProxyHealthOut,
     ProxyIn,
     ProxyTestOut,
@@ -63,23 +67,73 @@ def onboarding_status(
     return OnboardingOut(**onboarding.status(session))
 
 
+def _exits_asked_for(
+    health: Literal["ok", "failing", "untested"] | None = None,
+    saved: bool | None = None,
+    kind: Literal["socks5", "http"] | None = None,
+    provider: Literal["kookeey", "nodemaven"] | None = None,
+    usage: Literal["in_use", "idle"] | None = None,
+    q: str | None = Query(None, max_length=200),
+) -> dict:
+    """The filters of *Connects → Proxy*, asked of the database (D264): ``health`` (answering
+    · failing, which is dead or degraded · untested), ``saved``, the protocol, the provider
+    whose gateway the exit is, whether an account dials through it, and the search box."""
+    return {
+        "health": health,
+        "saved": saved,
+        "kind": kind,
+        "provider": provider,
+        "usage": usage,
+        "q": q,
+    }
+
+
 @router.get("/proxies", response_model=list[ProxyHealthOut])
 def list_proxies(
-    session: Session = Depends(db_session), _: str = Depends(require_operator)
+    asked: dict = Depends(_exits_asked_for),
+    limit: int | None = Query(None, ge=1, le=proxies.EXITS_LISTED_MOST),
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
 ) -> list[ProxyHealthOut]:
-    """Host and port only. The credentials exist; they are never displayed."""
-    return [ProxyHealthOut(**row) for row in proxies.summary(session)]
+    """Host and port only. The credentials exist; they are never displayed.
+
+    At most ``limit`` rows (500 when none is given, D264) of the exits the filters match: by
+    host when they all fit, the failing first when they do not. ``GET /proxies/counts`` says
+    how many there are.
+    """
+    return [ProxyHealthOut(**row) for row in proxies.summary(session, limit=limit, **asked)]
+
+
+@router.get("/proxies/counts", response_model=ProxyCountsOut)
+def count_proxies(
+    asked: dict = Depends(_exits_asked_for),
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ProxyCountsOut:
+    """How many exits are in service, by health, and how many the filters match (D264).
+    Counted by the database: no exit is read to answer this."""
+    return ProxyCountsOut(**proxies.counts(session, **asked))
 
 
 @router.post(
     "/proxies/check",
     response_model=list[ProxyHealthOut],
+    responses={202: {"model": ProxyCheckQueuedOut}},
     dependencies=[Depends(require_permission("settings.manage"))],
 )
-def check_proxies(
-    session: Session = Depends(db_session), _: str = Depends(require_operator)
-) -> list[ProxyHealthOut]:
+def check_proxies(session: Session = Depends(db_session), _: str = Depends(require_operator)):
+    """Dial every exit in service now, and answer with the list — or, past what one request
+    can dial (D264), queue the check in parts and answer 202 with how many were queued."""
     device_permissions.require_capability("Network Access")
+    exits = proxies.counts(session)["total"]
+    if exits > proxies.EXITS_CHECKED_NOW:
+        queued, already = proxies.queue_check(session)
+        return JSONResponse(
+            status_code=202,
+            content=ProxyCheckQueuedOut(
+                queued=queued, exits=exits, already_queued=already
+            ).model_dump(),
+        )
     proxies.check_all(session)
     session.flush()
     return [ProxyHealthOut(**row) for row in proxies.summary(session)]

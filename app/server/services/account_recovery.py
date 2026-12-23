@@ -39,6 +39,7 @@ def queue_frozen_recheck(session: Session, phone: str, *, actor: str) -> Task:
             "official appeal path; this action will not clear that status.",
             code="account.telegram_banned",
         )
+    inventory.refuse_a_buyers_number(account)
     inventory.refuse_undialable(account)
 
     now = utcnow()

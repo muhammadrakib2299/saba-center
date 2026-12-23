@@ -296,6 +296,13 @@ export const api = {
       "/accounts/unreachable:mark-dead",
       { method: "POST", body: JSON.stringify({ phones }) },
     ),
+  /** The numbers for sale that a buyer already has (D263). Nothing is moved by asking. */
+  withABuyerProposal: () => request<{ accounts: WithABuyerAccount[] }>("/accounts/with-a-buyer:proposal"),
+  /** The two answers. Each number is checked again when one is sent. */
+  setAsideWithABuyer: (phones: string[]) =>
+    request<WithABuyerAnswer>("/accounts/with-a-buyer:set-aside", { method: "POST", body: JSON.stringify({ phones }) }),
+  keepWithABuyer: (accounts: { phone: string; evidence: string }[]) =>
+    request<WithABuyerAnswer>("/accounts/with-a-buyer:keep", { method: "POST", body: JSON.stringify({ accounts }) }),
   verifyAccount: (phone: string) =>
     request<Task>(`/accounts/${phone}/verify`, { method: "POST" }),
   /** Sign every other device out of the account, from its own connection (D57). Queued: it
@@ -480,17 +487,24 @@ export const api = {
     }),
 
   // --- imports ---------------------------------------------------------------
-  /** What an import would do, without copying a byte. `check_proxies` is the one choice:
-   *  false makes it purely local, with no dial out to each exit.
-   *
-   *  It also sent `scan_conversations`, which the preview route never read and the start
-   *  route overrides — an argument that travelled the whole way to the server and changed
-   *  nothing at either end. */
-  importPreview: (source_path: string, check_proxies = true) =>
-    request<ImportPreview>("/imports/preview", {
+  /** What an import would do, without copying a byte: begin a pre-scan and be answered at
+   *  once (D264). `prescan(id)` says how far it is and carries the answer once `stage` is
+   *  `done`. `check_proxies` is the one choice: false makes it purely local, with no dial
+   *  out to an exit. Until D264 this page asked `POST /imports/preview`, one request that
+   *  lasts as long as the folder is large: twenty minutes of a spinner for 40,000 pairs. That
+   *  route stays for a program that waits (`api/callers.py`). Asked for again while the same
+   *  folder is being read, this names the pre-scan already under way, which is how a page
+   *  that was left finds its own again. */
+  startPrescan: (source_path: string, check_proxies = true) =>
+    request<Prescan>("/imports/prescans", {
       method: "POST",
       body: JSON.stringify({ source_path, check_proxies }),
     }),
+  /** How far a pre-scan is. `404` after a restart: it is kept in memory, and asked for again. */
+  prescan: (id: string) => request<Prescan>(`/imports/prescans/${encodeURIComponent(id)}`),
+  /** Stop reading: nobody is waiting for the answer. Nothing was written. */
+  giveUpPrescan: (id: string) =>
+    request<Prescan>(`/imports/prescans/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** Start an import. Every import runs the full pipeline — the proof-of-sign-in, the exit
    *  check and the conversation scan are not choices. The route accepts `verify_after`,
    *  `check_proxies` and `scan_conversations` for request compatibility and **ignores** them,
@@ -500,6 +514,14 @@ export const api = {
     request<Task>("/imports", {
       method: "POST",
       body: JSON.stringify({ source_path, note }),
+    }),
+  /** Queue an import of each of several folders, in the order given (D264). Each is its own
+   *  import, exactly as if typed alone. A folder that cannot be read is answered in its place
+   *  with the reason and does not hold up the others; one already queued or running is named. */
+  startImports: (source_paths: string[], note?: string) =>
+    request<ImportBatch>("/imports/batch", {
+      method: "POST",
+      body: JSON.stringify({ source_paths, note }),
     }),
   /** Stage a ZIP or a browser-selected folder for review on the Imports page.
    * Nothing is extracted or imported until the operator accepts the delivery. */
@@ -565,6 +587,8 @@ export const api = {
   /** The folders beside the deliveries already imported, newest first — to pick, not type. */
   importFolders: () => request<DeliveryFolder[]>("/imports/folders"),
   importReport: (id: number) => request<ImportReport>(`/imports/${id}/report`),
+  /** Every row of an import as a spreadsheet: what a report that left rows out points at. */
+  importReportCsvUrl: (id: number) => `${BASE}/imports/${id}/report.csv`,
   importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
   accountReadiness: (phone: string) => request<Readiness>(`/accounts/${phone}/readiness`),
   importRescan: (id: number) =>
@@ -1048,8 +1072,14 @@ export const api = {
   }) => request<Page<SaleRow>>(`/sales${qs(params)}`),
   salesSummary: (params: { from_?: string; to?: string; seller?: string }) =>
     request<SalesSummary>(`/sales/summary${qs(params)}`),
-  proxies: () => request<ProxyRow[]>("/proxies"),
-  checkProxies: () => request<ProxyRow[]>("/proxies/check", { method: "POST" }),
+  /** A page of the exits in service that the filters match: at most 500, by host when they
+   *  all fit and the failing first when they do not (D264). `proxyCounts` says how many. */
+  proxies: (params: ProxyQuery = {}) => request<ProxyRow[]>(`/proxies${qs(params)}`),
+  /** How many exits are in service, by health, and how many the filters match. */
+  proxyCounts: (params: ProxyQuery = {}) => request<ProxyCounts>(`/proxies/counts${qs(params)}`),
+  /** Dial every exit now and answer with the rows — or, with more exits than one request can
+   *  dial, queue the check and answer how many parts were queued (202). */
+  checkProxies: () => request<ProxyRow[] | ProxyCheckQueued>("/proxies/check", { method: "POST" }),
   /** Off the list: retired, not deleted. Refused while an account still dials through it. */
   removeProxy: (id: number) => request<ProxyRow>(`/proxies/${id}`, { method: "DELETE" }),
   /** The proxy account card: where kookeey's identity comes from (connected here, the process environment, or
@@ -2277,6 +2307,21 @@ export type UnreachableAccount = {
   exit_health: string | null;
 };
 
+export type WithABuyerAccount = {
+  phone: string;
+  phone_masked: string;
+  country_iso: string | null;
+  country_name: string | null;
+  buyer: string;
+  /** When the buyer got it: the sale, the receipt, or its own message. */
+  at: string | null;
+  why: string;
+  /** What the row was read from. *Keep for sale* sends it back: the answer is about this alone. */
+  evidence: string;
+};
+
+export type WithABuyerAnswer = { changed: string[]; skipped: { phone: string; reason: string }[] };
+
 export type UnreachableProposal = {
   days: number;
   min_attempts: number;
@@ -2574,6 +2619,8 @@ export type ManualSaleResult = {
 export type ProxyCode =
   | "ok"
   | "reachable"
+  // The exit opens a connection, and Telegram does not answer through it.
+  | "no_telegram"
   | "auth_failed"
   | "refused"
   | "unreachable"
@@ -2650,9 +2697,46 @@ export type ImportPreview = {
    *  again and the session is deauthorised — it dials dead; the fresh pair re-imports. */
   twofa_reregister: number;
   legacy: number;
+  /** How many distinct exits the folder's pairs dial through, and how many of them the
+   *  pre-scan dialled: all of them up to 48, a sample spread across the folder beyond that
+   *  (D264). Every exit is checked by the health scan after the import. */
+  exits?: number;
+  exits_tried?: number;
   by_country: Record<string, number>;
   warnings: string[];
+  /** At most 1,000 rows, those that need a person first (D264). The counts above are of the
+   *  whole folder; `items_left_out` says how many rows are not here. */
   items: ImportPreviewItem[];
+  items_left_out?: number;
+};
+
+/** A pre-scan that was asked for (D264): how far it is, and its answer once it has one. */
+export type Prescan = {
+  id: string;
+  source_path: string;
+  /** `waiting` (another folder is being read) · `reading` · `exits` (the pairs are read, the
+   *  exits are being tried) · `done` · `failed` (also one that was given up). */
+  stage: "waiting" | "reading" | "exits" | "done" | "failed";
+  /** Pairs read, and pairs in the folder. `total` is 0 until the folder is listed. */
+  done: number;
+  total: number;
+  error: string | null;
+  preview: ImportPreview | null;
+};
+
+/** What `startImports` answers: one line a folder, in the order given. */
+export type ImportBatch = {
+  queued: number;
+  refused: number;
+  items: {
+    /** As it was typed. */
+    source_path: string;
+    /** The import queued for it — or the one already queued or running for the same folder. */
+    task: Task | null;
+    already_queued: boolean;
+    /** Why this folder was not queued, in words. */
+    error: string | null;
+  }[];
 };
 
 /** Whether an account could be sold right now, and if not, the first thing to fix. */
@@ -2689,6 +2773,10 @@ export type ImportExit = {
   health: string;
   last_check_at: string | null;
   accounts: number;
+  /** How many exits this row stands for: all those at this endpoint with the same health and
+   *  the same reason (D264). Absent in an answer from before the rows were grouped, where a
+   *  row was one exit. */
+  credentials?: number;
   /** ISO codes of the accounts dialling through this exit — the only thing that tells two
    *  rows apart when a provider hides the country inside the credential. */
   countries: string[];
@@ -2847,6 +2935,10 @@ export type ActiveImport = {
   status: string;
   task_id: number | null;
   task_state: string | null;
+  /** How far the copy is, where a task is running it: pairs counted, and pairs in the folder.
+   *  The queue of several folders is drawn from this one answer (D264). */
+  processed?: number | null;
+  total?: number | null;
 };
 
 /** A folder the operator can pick instead of typing its path (§237). Found beside the
@@ -2917,7 +3009,10 @@ export type ImportReport = {
   duration_ms: number;
   by_country: Record<string, number>;
   warnings: string[];
+  /** At most a thousand rows (D264), those that need a person first. */
   items: { phone_masked: string; outcome: string; detail: string | null; country_iso: string | null }[];
+  /** Rows of the import that `items` does not carry; the spreadsheet has every one. */
+  items_left_out?: number;
   reconciles: boolean;
   /** running · completed · failed — drives the report modal's headline. */
   status: string;
@@ -3791,6 +3886,31 @@ export type SalesSummary = {
   /** One point per calendar day with a sale, oldest first, net of adjustments. */
   daily: { day: string; net_cents: number; count: number }[];
 };
+
+/** What `GET /proxies` and `GET /proxies/counts` can be asked (D264). */
+export type ProxyQuery = {
+  health?: "ok" | "failing" | "untested";
+  saved?: boolean;
+  kind?: "socks5" | "http";
+  provider?: "kookeey" | "nodemaven";
+  usage?: "in_use" | "idle";
+  q?: string;
+  limit?: number;
+};
+
+/** Every exit in service, counted by health; `matching` is how many the filters match. */
+export type ProxyCounts = {
+  total: number;
+  ok: number;
+  degraded: number;
+  dead: number;
+  unknown: number;
+  saved: number;
+  matching: number;
+};
+
+/** *Check exits* with more exits than one request can dial: queued in parts instead. */
+export type ProxyCheckQueued = { queued: number; exits: number; already_queued: boolean };
 
 export type ProxyRow = {
   id: number;

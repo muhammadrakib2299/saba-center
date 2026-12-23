@@ -44,6 +44,7 @@ from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy, Task
 from ..infra.secrets import secret_box
+from ..infra.vault import Vault
 from . import audit, inventory, proxy_provider
 from . import proxies as proxy_service
 from .verification import VerificationReport, verify_account
@@ -319,6 +320,7 @@ def refuse_move(session: Session, account: Account, provider: str) -> None:
 #: How the preview counts a refusal: the short words the dialog prints beside a provider.
 _SKIP_WORDS = {
     "account.sold": "sold",
+    "account.sold_before": "with a buyer",
     "account.offered": "being offered",
     "account.undialable": "cannot be dialled",
     "account.no_country": "no country",
@@ -421,8 +423,17 @@ def _first_answered(candidates: list[Candidate], probes: dict) -> Candidate | No
     )
 
 
+async def _probe(phone: str, candidates: list[Candidate]) -> dict:
+    """Ask the account's own data centre through each exit, as *Fresh exit* does: one that carries
+    another data centre can still reset every connection to this one (``bugs.md``, 2026-11-18)."""
+    home = Vault().session_path(phone)
+    dialled = [candidate.dialled for candidate in candidates]
+    centres = proxy_service.data_centres((value, home) for value in dialled)
+    return await asyncio.to_thread(proxy_service.probe_many, dialled, centres=centres)
+
+
 async def _through_the_other_door(
-    country_iso: str, tries: int
+    phone: str, country_iso: str, tries: int
 ) -> tuple[list[Candidate], dict] | None:
     """Every fresh NodeMaven exit missed: ask the doors themselves, once.
 
@@ -444,10 +455,7 @@ async def _through_the_other_door(
             return None
         log.info("provider_exit.other_door", country=country_iso, door=f"{door[0]}:{door[1]}")
         candidates = compose(session, NODEMAVEN, country_iso, count=tries)
-    probes = await asyncio.to_thread(
-        proxy_service.probe_many, [candidate.dialled for candidate in candidates]
-    )
-    return candidates, probes
+    return candidates, await _probe(phone, candidates)
 
 
 def _why_none_answered(provider: str, codes: set[str]) -> str:
@@ -494,9 +502,7 @@ async def move_and_verify(
         candidates = compose(session, provider, iso, count=tries)
         was = _provider_now(session, account)
 
-    probes = await asyncio.to_thread(
-        proxy_service.probe_many, [candidate.dialled for candidate in candidates]
-    )
+    probes = await _probe(phone, candidates)
     chosen = _first_answered(candidates, probes)
 
     if (
@@ -504,7 +510,7 @@ async def move_and_verify(
         and provider == NODEMAVEN
         and "auth_failed" not in {p.code for p in probes.values()}
     ):
-        again = await _through_the_other_door(iso, tries)
+        again = await _through_the_other_door(phone, iso, tries)
         if again is not None:
             candidates, probes = again
             chosen = _first_answered(candidates, probes)

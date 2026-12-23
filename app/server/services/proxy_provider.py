@@ -34,13 +34,13 @@ import re
 import threading
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import set_committed_value
 
 from ..config import get_settings
 from ..domain.errors import ConflictError
-from ..infra.db import iso_millis, utcnow
+from ..infra.db import in_parts, iso_millis, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, Proxy, SettingRow
 from ..infra.secrets import secret_box
@@ -242,9 +242,19 @@ def dial_nodemaven_doors(
     return dials
 
 
+def _opened(dial: dict[str, Any]) -> bool:
+    """The door took the login. That the address behind it did not carry Telegram says nothing
+    against the door: both lead to one pool, and the next address may carry it."""
+    from . import proxies
+
+    return bool(dial["ok"]) or dial["code"] == proxies.NO_TELEGRAM
+
+
 def door_answered(dials: list[dict[str, Any]]) -> tuple[str, int] | None:
-    """``(scheme, port)`` of the first door that answered, in the order doors are used."""
-    return next(((d["scheme"], d["port"]) for d in dials if d["ok"]), None)
+    """``(scheme, port)`` of the first door Telegram answered through, in the order doors are used,
+    or of the first that only took the login."""
+    doors = [*(d for d in dials if d["ok"]), *(d for d in dials if _opened(d))]
+    return next(((d["scheme"], d["port"]) for d in doors), None)
 
 
 def doors_said(dials: list[dict[str, Any]]) -> str:
@@ -311,7 +321,7 @@ def remember_nodemaven_doors(
         str(sealed.get("gateway_scheme") or NODEMAVEN_DOORS[0][0]),
         int(sealed.get("gateway_port") or NODEMAVEN_DOORS[0][1]),
     )
-    answered = {(d["scheme"], d["port"]) for d in dials if d["ok"]}
+    answered = {(d["scheme"], d["port"]) for d in dials if _opened(d)}
     door = door_answered(dials) if answered and current not in answered else current
     if row is None or door is None:
         return door
@@ -396,19 +406,44 @@ def _hint(value: str | None) -> str | None:
     return f"{value[:2]}…{value[-2:]}" if len(value) > 4 else "…"
 
 
-def _kookeey_exits(session: Session) -> list[Proxy]:
-    rows = session.scalars(select(Proxy).where(Proxy.retired_at.is_(None)))
-    return [row for row in rows if "kookeey" in (row.host or "").lower()]
+def _on_the_gateway_of(marker: str):
+    """An exit in service whose host carries a provider's name: ``kookeey``, ``nodemaven``,
+    ``oxylabs``. Asked of the database (**D264**) — each of these was every exit in service
+    read into memory and then looked through here, and the card did that five times."""
+    return and_(Proxy.retired_at.is_(None), func.lower(Proxy.host).like(f"%{marker}%"))
 
 
-def _nodemaven_exits(session: Session) -> list[Proxy]:
-    rows = session.scalars(select(Proxy).where(Proxy.retired_at.is_(None)))
-    return [row for row in rows if "nodemaven" in (row.host or "").lower()]
+def _exit_counts(session: Session, marker: str) -> dict[str, int]:
+    """How many exits a provider has in service, by health, counted by the database (**D264**).
+    A health this card has no column for is counted with the untested, as it always was."""
+    counts = {"total": 0, "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
+    for health, number in session.execute(
+        select(Proxy.health, func.count(Proxy.id))
+        .where(_on_the_gateway_of(marker))
+        .group_by(Proxy.health)
+    ):
+        counts[health if health in ("ok", "degraded", "dead") else "unknown"] += number
+        counts["total"] += number
+    return counts
 
 
-def _oxylabs_exits(session: Session) -> list[Proxy]:
-    rows = session.scalars(select(Proxy).where(Proxy.retired_at.is_(None)))
-    return [row for row in rows if "oxylabs" in (row.host or "").lower()]
+def _exit_with_a_developer_id(
+    session: Session, *, answering_first: bool = False
+) -> tuple[int, str] | None:
+    """The first Kookeey exit whose username opens with a developer id (``7714421-…``): its
+    row and that id. The usernames are read as text and the reading stops at the first that
+    carries one (**D264**) — no exit is built to look at its name."""
+    order = (case((Proxy.health == "ok", 0), else_=1), Proxy.id) if answering_first else (Proxy.id,)
+    with session.execute(
+        select(Proxy.id, Proxy.username)
+        .where(_on_the_gateway_of("kookeey"), Proxy.username.like("%-%"))
+        .order_by(*order)
+    ) as usernames:
+        for proxy_id, username in usernames:
+            head, sep, _tail = (username or "").partition("-")
+            if sep and head.isdigit():
+                return proxy_id, head
+    return None
 
 
 def _developer_id(session: Session) -> str | None:
@@ -417,11 +452,8 @@ def _developer_id(session: Session) -> str | None:
         stored = (_sealed or {}).get("developer_id")
     if stored:
         return str(stored)
-    for row in _kookeey_exits(session):
-        head, sep, _tail = (row.username or "").partition("-")
-        if sep and head.isdigit():
-            return head
-    return None
+    found = _exit_with_a_developer_id(session)
+    return found[1] if found else None
 
 
 #: The mark every exit of a provider carries in its host (``proxies.provider_of`` reads the same).
@@ -448,6 +480,23 @@ def unreachable_accounts(session: Session, provider: str = PROVIDER) -> list[Acc
         )
     ).all()
     return [account for account, _proxy in rows]
+
+
+def unreachable_count(session: Session, provider: str = PROVIDER) -> int:
+    """How many :func:`unreachable_accounts` there are, counted by the database (**D264**): the
+    card shows the figure, and built every one of the accounts to take the length of the list."""
+    return (
+        session.scalar(
+            select(func.count(Account.id))
+            .join(Proxy, Account.proxy_id == Proxy.id)
+            .where(
+                Account.deleted_at.is_(None),
+                Account.verify_result == "unreachable",
+                func.lower(Proxy.host).like(f"%{_HOST_MARKER[provider]}%"),
+            )
+        )
+        or 0
+    )
 
 
 def can_fill_in(provider: str) -> bool:
@@ -547,24 +596,18 @@ def state(session: Session) -> dict:
         sealed = dict(_sealed or {})
         sealed_nm = dict(_sealed_nodemaven or {})
 
-    exits = _kookeey_exits(session)
-    counts = {"total": len(exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
-    for row in exits:
-        counts[row.health if row.health in counts else "unknown"] += 1
+    # Counted, never loaded (D264): what is shown of the exits and of the accounts they
+    # strand is how many, and each figure is one question.
+    counts = _exit_counts(session, "kookeey")
     dev_token = developer_token()
     default = default_provider(session)
+    developer = _developer_id(session)
+    stranded = unreachable_count(session, PROVIDER)
 
     nm_key = connected_nodemaven_key()
     nm_user = connected_nodemaven_user()
-    nm_exits = _nodemaven_exits(session)
-    nm_counts = {"total": len(nm_exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
-    for row in nm_exits:
-        nm_counts[row.health if row.health in nm_counts else "unknown"] += 1
-
-    oxy_exits = _oxylabs_exits(session)
-    oxy_counts = {"total": len(oxy_exits), "ok": 0, "degraded": 0, "dead": 0, "unknown": 0}
-    for row in oxy_exits:
-        oxy_counts[row.health if row.health in oxy_counts else "unknown"] += 1
+    nm_counts = _exit_counts(session, "nodemaven")
+    oxy_counts = _exit_counts(session, "oxylabs")
 
     providers_list = [
         {
@@ -576,13 +619,13 @@ def state(session: Session) -> dict:
             "source": source(),
             "locked": here and not secret_box.unlocked,
             "security_name_hint": _hint(name),
-            "developer_id": _developer_id(session),
+            "developer_id": developer,
             "developer_token_hint": _hint(dev_token),
             "gateway": f"{DEFAULT_GATEWAY[0]}:{DEFAULT_GATEWAY[1]}",
             "connected_at": sealed.get("connected_at"),
             "connected_by": sealed.get("connected_by"),
             "exits": counts,
-            "unreachable_accounts": len(unreachable_accounts(session, PROVIDER)),
+            "unreachable_accounts": stranded,
         },
         {
             "id": "nodemaven",
@@ -610,14 +653,14 @@ def state(session: Session) -> dict:
             "exits": nm_counts,
             # NodeMaven's own, counted as Kookeey's are: it read 0 whatever its exits had left
             # unreachable, and the connect dialog hid *Verify them now* for it (bugs.md).
-            "unreachable_accounts": len(unreachable_accounts(session, PROVIDER_NODEMAVEN)),
+            "unreachable_accounts": unreachable_count(session, PROVIDER_NODEMAVEN),
         },
         {
             "id": "oxylabs",
             "name": "Oxylabs",
             "provider": "oxylabs",
-            "connected": len(oxy_exits) > 0,
-            "source": "pool" if len(oxy_exits) > 0 else None,
+            "connected": oxy_counts["total"] > 0,
+            "source": "pool" if oxy_counts["total"] > 0 else None,
             "locked": False,
             "gateway": "pr.oxylabs.io:7777",
             "exits": oxy_counts,
@@ -631,14 +674,14 @@ def state(session: Session) -> dict:
         "connected": bool(security_pass() and name),
         "locked": here and not secret_box.unlocked,
         "security_name_hint": _hint(name),
-        "developer_id": _developer_id(session),
+        "developer_id": developer,
         "developer_token_hint": _hint(dev_token),
         "gateway": f"{DEFAULT_GATEWAY[0]}:{DEFAULT_GATEWAY[1]}",
         "connected_at": sealed.get("connected_at"),
         "connected_by": sealed.get("connected_by"),
         "env_too": env_has,
         "exits": counts,
-        "unreachable_accounts": len(unreachable_accounts(session)),
+        "unreachable_accounts": stranded,
         "providers": providers_list,
         # The proxy account the operator made the default, while it is connected (D56's rule).
         "default": default,
@@ -729,7 +772,7 @@ def try_nodemaven(
                     refused = next((d for d in dials if d["code"] == "auth_failed"), None)
                     if door_answered(dials) is not None:
                         gw_desc = f"; {doors_said(dials)}"
-                        gw_ms = next(d["ms"] for d in dials if d["ok"])
+                        gw_ms = next((d["ms"] for d in dials if d["ok"]), 0)
                     elif refused is not None:
                         return ProxyProbe(
                             ok=False,
@@ -1012,19 +1055,19 @@ def _test_value(session: Session, name: str, password: str, developer: str | Non
 
     developer = developer or connected_developer_id()
     host, port, iso = DEFAULT_GATEWAY[0], DEFAULT_GATEWAY[1], "global"
-    for row in sorted(_kookeey_exits(session), key=lambda r: r.health != "ok"):
-        head, sep, _tail = (row.username or "").partition("-")
-        if sep and head.isdigit():
-            developer = developer or head
-            host, port = row.host, row.port
-            try:
-                stored = proxies.decrypt_password(row) or ""
-            except Exception:  # locked or unreadable: the default country will do
-                stored = ""
-            parts = stored.split("-")
-            if len(parts) >= 3 and parts[1]:
-                iso = parts[1]
-            break
+    # The first imported exit that carries a developer id, an answering one before any other.
+    found = _exit_with_a_developer_id(session, answering_first=True)
+    row = session.get(Proxy, found[0]) if found else None
+    if found and row is not None:
+        developer = developer or found[1]
+        host, port = row.host, row.port
+        try:
+            stored = proxies.decrypt_password(row) or ""
+        except Exception:  # locked or unreadable: the default country will do
+            stored = ""
+        parts = stored.split("-")
+        if len(parts) >= 3 and parts[1]:
+            iso = parts[1]
     if developer is None:
         raise ValidationError(
             "Give the developer id — no kookeey exit is here yet to take it from. It is the "
@@ -1089,7 +1132,7 @@ def connect(
     """
     global _sealed
     from ..domain.errors import LockedError, ValidationError
-    from . import audit
+    from . import audit, proxies
 
     name, password, developer, token = _validated(
         security_name, security_pass, developer_id, developer_token
@@ -1106,7 +1149,9 @@ def connect(
         developer_id=developer,
         developer_token=token,
     )
-    if not result.ok:
+    # An exit that took the login and then did not carry Telegram says nothing against the
+    # identity, and the next exit drawn with it may carry it.
+    if not result.ok and result.code != proxies.NO_TELEGRAM:
         raise ValidationError(f"Not connected: {result.detail}.")
 
     replaced = session.get(SettingRow, KEY) is not None
@@ -1182,17 +1227,18 @@ def _being_verified(session: Session, account_ids: list[int]) -> set[int]:
     from ..domain.states import TaskState
     from ..infra.models import Task
 
-    if not account_ids:
-        return set()
-    return set(
-        session.scalars(
-            select(Task.account_id).where(
-                Task.kind.in_(("verify_account", "reproxy_and_verify")),
-                Task.account_id.in_(account_ids),
-                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+    busy: set[int] = set()
+    for part in in_parts(account_ids):  # a provider's stranded accounts, not one question (D264)
+        busy.update(
+            session.scalars(
+                select(Task.account_id).where(
+                    Task.kind.in_(("verify_account", "reproxy_and_verify")),
+                    Task.account_id.in_(part),
+                    Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+                )
             )
         )
-    )
+    return busy
 
 
 def reverify(session: Session, *, actor: str, provider: str = PROVIDER) -> dict:

@@ -34,7 +34,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.states import Availability, Liveness, OfferState, RunState, Verdict
@@ -401,6 +401,29 @@ def collect(session: Session) -> list[dict]:
             )
         )
 
+    # A number for sale that a buyer already has (**D263**): a run could offer it again. Found by
+    # the app, and moved only by a person.
+    from . import with_a_buyer
+
+    theirs = with_a_buyer.proposal(session)
+    if theirs:
+        out.append(
+            Notice(
+                key="for_sale_with_a_buyer",
+                severity="warning",
+                title="A buyer already has a number that is for sale"
+                if len(theirs) == 1
+                else f"Buyers already have {len(theirs)} numbers that are for sale",
+                detail=(
+                    "The books say so, by a sale or by the buyer's own chat. Set them aside, or "
+                    "say that the buyer does not have them. Nothing is moved without you."
+                ),
+                to="/inventory?review=with-a-buyer",
+                count=len(theirs),
+                phones=_unique(found.account.phone for found in theirs),
+            )
+        )
+
     flagged = session.execute(
         select(Offer.account_phone, Offer.run_id)
         .where(Offer.state == OfferState.NEEDS_ATTENTION)
@@ -629,7 +652,37 @@ def collect(session: Session) -> list[dict]:
         )
         or 0
     )
-    if not authorized_sellers:
+    # Signed out at Telegram's end, which is not the same as *none connected*: this one was
+    # working, and nobody here asked for it to stop. Said for each such account, also while
+    # another still works. An account a person disconnected is inactive, and is not one.
+    signed_out = session.scalars(
+        select(SellerAccount)
+        .where(
+            SellerAccount.authorized.is_(False),
+            SellerAccount.active.is_(True),
+            SellerAccount.last_error.is_not(None),
+        )
+        .order_by(SellerAccount.created_at)
+    ).all()
+    if signed_out:
+        names = ", ".join(f"+{row.phone}" for row in signed_out)
+        out.append(
+            Notice(
+                key="seller_signed_out",
+                severity="critical",
+                title="A connected Telegram account is signed out"
+                if len(signed_out) == 1
+                else f"{len(signed_out)} connected Telegram accounts are signed out",
+                detail=(
+                    f"Telegram has ended the session of {names}. Until it is connected again, no "
+                    "prices are read and nothing is offered through it. Open it in Profile and "
+                    "press Reconnect."
+                ),
+                to="/profile",
+                count=len(signed_out),
+            )
+        )
+    elif not authorized_sellers:
         out.append(
             Notice(
                 key="no_seller",
@@ -640,7 +693,7 @@ def collect(session: Session) -> list[dict]:
                 count=1,
             )
         )
-    elif not active_sellers:
+    if authorized_sellers and not active_sellers:
         out.append(
             Notice(
                 key="sellers_all_paused",
@@ -713,21 +766,35 @@ def collect(session: Session) -> list[dict]:
     # rebuilt out of rubbish — and a healthy spare on *Connects → Proxy* would rebuild it again.
     # An exit nothing has retired yet — a fresh install, every fixture in
     # `test_outage_is_announced` — is in service and counts.
-    total_exits = session.scalar(select(func.count(Proxy.id)).where(IN_USE)) or 0
+    #
+    # **Counted, never read** (D264). An import gives every account an exit of its own where
+    # the provider varies the credential, and each is `unknown` until its first check: after
+    # the owner's import of 40,000 (2026-12-23) the two lists below were 40,000 rows built
+    # into objects to be counted — four seconds of the one process that also does the
+    # dialling, every minute on every page. The database counts them, in one statement.
+    from .proxies import NOT_CONNECTED, provider_of
+    from .proxy_provider import PROVIDER_NAMES
 
-    dead_exits = list(session.scalars(select(Proxy).where(Proxy.health == "dead", IN_USE)))
+    waits = and_(Proxy.health == "unknown", Proxy.last_code == NOT_CONNECTED)
+    total_exits, dead_exits, untested = session.execute(
+        select(
+            func.count(Proxy.id),
+            func.coalesce(func.sum(case((Proxy.health == "dead", 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Proxy.health == "unknown", 1), else_=0)), 0),
+        ).where(IN_USE)
+    ).one()
     if dead_exits:
         out.append(
             Notice(
                 key="dead_exits",
-                severity="critical" if len(dead_exits) == total_exits else "warning",
+                severity="critical" if dead_exits == total_exits else "warning",
                 title="An exit is not answering",
                 detail=(
-                    f"{len(dead_exits)} of {total_exits} exit(s) are down. "
+                    f"{dead_exits} of {total_exits} exit(s) are down. "
                     "Every Telegram connection leaves through one of these."
                 ),
                 to="/profile?tab=proxy",
-                count=len(dead_exits),
+                count=dead_exits,
             )
         )
 
@@ -735,22 +802,21 @@ def collect(session: Session) -> list[dict]:
     # the scheduled check runs at startup, when the vault is always locked, so it could only
     # manage a bare TCP probe and recorded `unknown`. Nothing looked for that, and a total
     # outage sat behind a green dashboard for sixteen hours (**R5**).
-    unproven_exits = list(session.scalars(select(Proxy).where(Proxy.health == "unknown", IN_USE)))
-
+    #
     # An exit whose password is a provider's placeholder, with the proxy account that fills it
     # in not connected here, is not dialled at all (bugs.md, 2026-11-18). It is no more proved
     # than one checked against a locked vault, and unlocking is not what it needs: it is said
-    # apart, with the account it waits for.
-    from .proxies import NOT_CONNECTED, provider_of
-    from .proxy_provider import PROVIDER_NAMES
-
-    waiting = [proxy for proxy in unproven_exits if proxy.last_code == NOT_CONNECTED]
-    unproven_exits = [proxy for proxy in unproven_exits if proxy.last_code != NOT_CONNECTED]
+    # apart, with the account it waits for. Asked by host, which is what names the provider:
+    # the hosts of one provider are few, whatever the number of exits on them.
     by_provider: dict[str, int] = {}
-    for proxy in waiting:
-        provider = provider_of(proxy.host)
-        by_provider[provider] = by_provider.get(provider, 0) + 1
-    nothing_works = len(waiting) + len(unproven_exits) + len(dead_exits) == total_exits
+    for host, count in session.execute(
+        select(Proxy.host, func.count(Proxy.id)).where(waits, IN_USE).group_by(Proxy.host)
+    ):
+        provider = provider_of(host)
+        by_provider[provider] = by_provider.get(provider, 0) + count
+    waiting = sum(by_provider.values())
+    unproven_exits = untested - waiting
+    nothing_works = untested + dead_exits == total_exits
     for provider, count in sorted(by_provider.items()):
         name = PROVIDER_NAMES.get(provider, provider)
         out.append(
@@ -771,20 +837,19 @@ def collect(session: Session) -> list[dict]:
     if unproven_exits:
         # Nothing is *proved* to work: unproven and dead together account for every exit in
         # use.
-        everything = len(unproven_exits) + len(waiting) + len(dead_exits) == total_exits
         out.append(
             Notice(
                 key="unproven_exits",
-                severity="critical" if everything else "warning",
+                severity="critical" if nothing_works else "warning",
                 title="An exit has never been tested with its credentials",
                 detail=(
-                    f"{len(unproven_exits)} of {total_exits} exit(s) were only checked for a "
+                    f"{unproven_exits} of {total_exits} exit(s) were only checked for a "
                     "connection, not a sign-in — the vault was locked when the check ran. "
                     "Unlock the app and check the exits; until then their health is unknown, "
                     "not good."
                 ),
                 to="/profile?tab=proxy",
-                count=len(unproven_exits),
+                count=unproven_exits,
             )
         )
 

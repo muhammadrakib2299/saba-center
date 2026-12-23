@@ -18,13 +18,16 @@ Telegram has asked of the number sits between the two, and only while it is runn
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
+from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import Select, and_, case, exists, false, func, or_, select
 from sqlalchemy.orm import Session
 
-from ..domain.states import Availability, Capacity, Liveness
-from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy
+from ..domain.states import Availability, Capacity, Liveness, TaskState
+from ..infra.db import in_parts
+from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy, Task
 from ..infra.telegram import VerifyOutcome
 
 #: The same window `domain.routing` refuses a price beyond. The two used to disagree, so a
@@ -137,6 +140,16 @@ def _clears(session: Session, accounts: list[Account]) -> dict[str, str]:
     return scrubbing.open_clears_for(session, accounts) if scrubbing.automatic() else {}
 
 
+def _proxies_of(session: Session, accounts: Iterable[Account]) -> dict[int, Proxy]:
+    """The exits of these accounts, by id — one question for the page, like the three above."""
+    wanted = sorted({account.proxy_id for account in accounts if account.proxy_id})
+    return {
+        proxy.id: proxy
+        for part in in_parts(wanted)
+        for proxy in session.scalars(select(Proxy).where(Proxy.id.in_(part)))
+    }
+
+
 def for_account(
     session: Session,
     account: Account,
@@ -145,13 +158,21 @@ def for_account(
     full: dict[tuple[int, str], str | None] | None = None,
     spent: dict[int, set[int]] | None = None,
     clears: dict[str, str] | None = None,
+    proxies: dict[int, Proxy] | None = None,
     now=None,
 ) -> Readiness:
     """The seven checks for one account, in the order worth fixing them — eight while new
     stock is cleared automatically (§261).
 
     ``clears`` is :func:`scrubbing.open_clears_for` over the page, taken once by the batch
-    callers; a single call asks for its one account.
+    callers; a single call asks for its one account. ``proxies`` is the same for the exits
+    (:func:`_proxies_of`): without it every account of a page asked for its own, which was one
+    question per account — 2,000 of them for the Inventory's header at 2,000 accounts (D264).
+
+    **A check that reads something new about the account must be named in
+    :func:`_signature`** — the counts over a whole inventory judge one account of each kind,
+    and a kind is defined by what the checks read
+    (``tests/test_the_readiness_groups_know_what_the_checks_read.py`` fails otherwise).
     """
     from ..infra.db import utcnow
 
@@ -176,7 +197,12 @@ def for_account(
     # 2. Is there a working way out? Liveness is *learned through* the exit, so a dead exit
     #    must rank above it — otherwise 31 accounts report "needs verifying" when the fix is
     #    one subscription.
-    proxy = session.get(Proxy, account.proxy_id) if account.proxy_id else None
+    if not account.proxy_id:
+        proxy = None
+    elif proxies is not None:
+        proxy = proxies.get(account.proxy_id)
+    else:
+        proxy = session.get(Proxy, account.proxy_id)
     if proxy is None:
         exit_ok, exit_detail = False, "no exit configured — it would dial from your own IP"
     elif proxy.health == "ok":
@@ -471,37 +497,360 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
     from ..infra.db import utcnow
 
     now = utcnow()
+    judged = [a for a in accounts if a.availability is Availability.SELLABLE]
     prices = _price_index(session)
     full = _full_pairs(session, now)
-    spent = _spent_index(session, accounts)
-    clears = _clears(session, accounts)
+    spent = _spent_index(session, judged)
+    clears = _clears(session, judged)
+    proxies = _proxies_of(session, judged)
     out: dict[int, tuple[bool, str | None]] = {}
     for account in accounts:
         if account.availability is not Availability.SELLABLE:
             out[account.id] = (False, None)
             continue
         report = for_account(
-            session, account, prices=prices, full=full, spent=spent, clears=clears, now=now
+            session,
+            account,
+            prices=prices,
+            full=full,
+            spent=spent,
+            clears=clears,
+            proxies=proxies,
+            now=now,
         )
         out[account.id] = (report.ready, report.blocker.key if report.blocker else None)
     return out
 
 
-def summarise(session: Session, accounts: list[Account] | None = None) -> ReadinessSummary:
+#: Which accounts a count or a list is about: the caller's own ``WHERE``, put on whatever
+#: statement it is handed. A set too large to build is named this way and never listed.
+Scope = Callable[[Select], Select]
+
+
+def _everything(stmt: Select) -> Select:
+    return stmt.where(Account.deleted_at.is_(None))
+
+
+@dataclass(frozen=True, slots=True)
+class Verdict:
+    """What the checks say about one account, or about every account alike it."""
+
+    ready: bool
+    blocker: str | None
+    """The key of the first failing check — ``None`` when ready."""
+    price_cents: int = 0
+    """Today's best price when ready, and nothing when not: a number that cannot go out is
+    worth nothing today, whoever lists its country."""
+
+
+#: The availabilities :func:`summarise` puts through the checks — everything that is neither
+#: mid-flight nor parked.
+_COUNTED = frozenset(set(Availability) - IN_FLIGHT - PARKED)
+
+#: Where each part of :func:`_signature` sits in a row, by name.
+_SIGNATURE = (
+    "availability",
+    "dialable",
+    "exit_ok",
+    "waiting",
+    "liveness",
+    "unreachable",
+    "others",
+    "password",
+    "password_held",
+    "wall",
+    "uncleared",
+    "clearing",
+    "country",
+    "seen",
+)
+_AVAILABILITY = _SIGNATURE.index("availability")
+_CLEARING = _SIGNATURE.index("clearing")
+_SEEN = _SIGNATURE.index("seen")
+
+
+def _signature(now: datetime, *, clearing: bool) -> tuple:
+    """Everything a check reads about an account, as SQL — one value for each name above.
+
+    **Two accounts equal in all of it get the same verdict**, which is what lets a whole
+    inventory be counted by its groups (:func:`tally`): the database groups, and one account
+    of each group is put through :func:`for_account`. So this must name every fact
+    :func:`for_account` reads, and no fewer; each line says which check reads it. What a check
+    only *words* differently (which exit, how many devices) is left out on purpose — the
+    verdict is whether the check passes, and the count has no use for the sentence.
+
+    ``seen`` is the one part that is not a kind: *which* buyers have had a number is the
+    number's own fact, so those accounts are judged one by one (:func:`tally`).
+    """
+    from ..infra.telegram import VerifyOutcome
+    from .hub_offers import offered_on_another_computer
+    from .possession import RESET_ALLOWED_AFTER
+    from .selling import seen_by_a_buyer
+
+    held_until = now - RESET_ALLOWED_AFTER
+    open_clear = exists().where(
+        Task.kind == "scrub_account",
+        Task.account_id == Account.id,
+        Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+    )
+    return (
+        # Which bucket of the count it falls in, and whether it is judged at all.
+        Account.availability,
+        # 1. credentials — `Account.dialable`.
+        and_(Account.api_id.is_not(None), Account.api_id != 0, Account.api_hash_enc.is_not(None)),
+        # 2. exit — there is one, and it works.
+        func.coalesce(
+            select(Proxy.health == "ok").where(Proxy.id == Account.proxy_id).scalar_subquery(),
+            False,
+        ),
+        # 2b. flood — a wait Telegram asked for is still running (`Account.flood_wait_left`).
+        and_(Account.flood_until.is_not(None), Account.flood_until > now),
+        # 3. alive — the verdict, and whether the last dial reached Telegram.
+        Account.liveness,
+        func.coalesce(Account.verify_result, "") == VerifyOutcome.UNREACHABLE.value,
+        # 3b. other sessions — none known, some that can be signed out now, or some that
+        #     Telegram will not let this session end yet (`possession.endable_at`).
+        case(
+            (or_(Account.other_sessions.is_(None), Account.other_sessions == 0), 0),
+            (
+                and_(
+                    Account.session_created_at.is_not(None),
+                    Account.session_created_at > held_until,
+                ),
+                2,
+            ),
+            else_=1,
+        ),
+        # 4. 2FA — `cloud_password_gap`, `cloud_password_unreachable`, and a held one standing.
+        func.coalesce(Account.twofa_present, False),
+        Account.twofa_password_enc.is_not(None),
+        func.coalesce(Account.twofa_wall, False),
+        # 4b. cleared — only while new stock is cleared automatically (`scrubbing.clear_blocker`).
+        Account.scrubbed_at.is_(None) if clearing else false(),
+        open_clear if clearing else false(),
+        # 5 and 6. country, and through it the price.
+        Account.country_iso,
+        # 6. buyer — a number some buyer has already had (**B6**).
+        or_(seen_by_a_buyer(Account.phone), offered_on_another_computer(Account.phone)),
+    )
+
+
+class _Judge:
+    """The real checks, with what they share fetched once."""
+
+    def __init__(self, session: Session, now: datetime) -> None:
+        self.session = session
+        self.now = now
+        self.prices = _price_index(session)
+        self.full = _full_pairs(session, now)
+
+    def of(
+        self,
+        account: Account,
+        *,
+        proxies: dict[int, Proxy],
+        spent: dict[int, set[int]],
+        clears: dict[str, str],
+    ) -> Verdict:
+        report = for_account(
+            self.session,
+            account,
+            prices=self.prices,
+            full=self.full,
+            spent=spent,
+            clears=clears,
+            proxies=proxies,
+            now=self.now,
+        )
+        if report.ready:
+            return Verdict(True, None, report.best_price_cents or 0)
+        blocker = report.blocker
+        assert blocker is not None
+        return Verdict(False, blocker.key)
+
+    def kinds(self, wanted: dict[tuple, int]) -> dict[tuple, Verdict]:
+        """A verdict for each kind of account, from the one account named for it."""
+        by_id = {
+            account.id: account
+            for part in in_parts(sorted(set(wanted.values())))
+            for account in self.session.scalars(select(Account).where(Account.id.in_(part)))
+        }
+        proxies = _proxies_of(self.session, by_id.values())
+        out: dict[tuple, Verdict] = {}
+        for key, account_id in wanted.items():
+            account = by_id.get(account_id)
+            if account is None:  # removed between the two questions: nothing left to count
+                continue
+            # Judged as one of its kind: no buyer has had it (the kind says so), and a clear
+            # is open or it is not.
+            clears = {account.phone: "queued"} if key[_CLEARING] else {}
+            out[key] = self.of(account, proxies=proxies, spent={}, clears=clears)
+        return out
+
+    def each(self, accounts: list[Account]) -> dict[int, Verdict]:
+        """A verdict for each of these, one by one — for the numbers a buyer has had."""
+        spent = _spent_index(self.session, accounts)
+        clears = _clears(self.session, accounts)
+        proxies = _proxies_of(self.session, accounts)
+        return {
+            account.id: self.of(account, proxies=proxies, spent=spent, clears=clears)
+            for account in accounts
+        }
+
+
+def _now() -> datetime:
+    """This moment, to the millisecond the database keeps — so *is the wait still running*
+    is the same answer in the grouped statement and in the check that follows it."""
+    from ..infra.db import utcnow
+
+    now = utcnow()
+    return now.replace(microsecond=now.microsecond // 1000 * 1000)
+
+
+def _numbered(parts: tuple) -> list:
+    return [part.label(f"s{index}") for index, part in enumerate(parts)]
+
+
+def tally(
+    session: Session,
+    scope: Scope = _everything,
+    *,
+    judged: Iterable[Availability] = (Availability.SELLABLE,),
+) -> Iterator[tuple[Availability, int, Verdict | None]]:
+    """Every account in ``scope`` as ``(availability, how many, verdict)``, by groups.
+
+    **The count over a set too large to walk** (D264). One grouped statement says how many
+    accounts there are of each kind (:func:`_signature`); one account of each kind is put
+    through the real checks; the numbers a buyer has already had are judged one by one,
+    because which buyers is each number's own fact. So a count costs what its *kinds* cost —
+    a few dozen in a real inventory — and not what its accounts cost: the Inventory's header
+    took 6.5 seconds at 2,000 accounts and did not answer at 40,000.
+
+    The verdict is ``None`` for an availability outside ``judged`` — those are counted and
+    not checked, as :func:`evaluate` and :func:`summarise` each leave some alone.
+    """
+    from . import scrubbing
+
+    judged = frozenset(judged)
+    now = _now()
+    judge = _Judge(session, now)
+    parts = _numbered(_signature(now, clearing=scrubbing.automatic()))
+    inner = scope(select(Account.id.label("id"), *parts)).subquery()
+    keys = [inner.c[f"s{index}"] for index in range(len(parts))]
+    groups = session.execute(
+        select(*keys, func.count(), func.min(inner.c.id)).group_by(*keys)
+    ).all()
+
+    wanted: dict[tuple, int] = {}
+    one_by_one = False
+    for *key, _count, first in groups:
+        if key[_AVAILABILITY] not in judged:
+            continue
+        if key[_SEEN]:
+            one_by_one = True
+        else:
+            wanted[tuple(key)] = first
+    verdicts = judge.kinds(wanted)
+
+    for *key, count, _first in groups:
+        availability = key[_AVAILABILITY]
+        if availability not in judged:
+            yield availability, count, None
+        elif not key[_SEEN] and tuple(key) in verdicts:
+            yield availability, count, verdicts[tuple(key)]
+
+    if one_by_one:
+        seen = _signature(now, clearing=False)[_SEEN]
+        accounts = list(
+            session.scalars(
+                scope(select(Account)).where(Account.availability.in_(list(judged)), seen)
+            )
+        )
+        alone = judge.each(accounts)
+        for account in accounts:
+            yield account.availability, 1, alone[account.id]
+
+
+def verdicts_of(
+    session: Session, scope: Scope, *, order_by: tuple = ()
+) -> list[tuple[int, bool, str | None]]:
+    """:func:`evaluate` for a set too large to build: ``(id, ready, first blocker)`` in order.
+
+    For the Inventory's *Ready* tab and its blocker filter, which have to know the verdict of
+    every account that matches before they can show one page of them (D264). The rows read
+    are the kind of each account and nothing else; one account of each kind is judged, as in
+    :func:`tally`. Only ``sellable`` accounts can be ready — every other availability is
+    ``(False, None)``, as :func:`evaluate` answers.
+    """
+    from . import scrubbing
+
+    now = _now()
+    judge = _Judge(session, now)
+    parts = _numbered(_signature(now, clearing=scrubbing.automatic()))
+    rows = session.execute(scope(select(Account.id, *parts)).order_by(*order_by)).all()
+
+    wanted: dict[tuple, int] = {}
+    one_by_one: list[int] = []
+    for account_id, *key in rows:
+        if key[_AVAILABILITY] is not Availability.SELLABLE:
+            continue
+        if key[_SEEN]:
+            one_by_one.append(account_id)
+        else:
+            wanted.setdefault(tuple(key), account_id)
+    kinds = judge.kinds(wanted)
+    alone: dict[int, Verdict] = {}
+    for part in in_parts(one_by_one):
+        accounts = list(session.scalars(select(Account).where(Account.id.in_(part))))
+        alone.update(judge.each(accounts))
+
+    out: list[tuple[int, bool, str | None]] = []
+    for account_id, *key in rows:
+        verdict = alone.get(account_id) if key[_SEEN] else kinds.get(tuple(key))
+        if key[_AVAILABILITY] is not Availability.SELLABLE or verdict is None:
+            out.append((account_id, False, None))
+        else:
+            out.append((account_id, verdict.ready, verdict.blocker))
+    return out
+
+
+def summarise(
+    session: Session, accounts: list[Account] | None = None, *, scope: Scope | None = None
+) -> ReadinessSummary:
     """The same seven checks across a set of accounts, counting only the first failure.
 
     Counting every failure would say "28 need verifying, 28 need an exit" about the same 28
     accounts and hide the fact that one fix clears both.
+
+    With a list of ``accounts`` in hand, each is put through the checks. With none, the whole
+    inventory is counted — or the part of it ``scope`` names, such as one import's accounts —
+    **by groups** (:func:`tally`), which costs the same at 400 accounts and at 40,000.
     """
+    if accounts is None:
+        out = ReadinessSummary()
+        for availability, count, verdict in tally(session, scope or _everything, judged=_COUNTED):
+            out.total += count
+            if availability in IN_FLIGHT:
+                out.in_flight += count
+            elif availability in PARKED:
+                # Set aside is not on the work list (§243): see the note in the loop below.
+                out.set_aside += count
+            elif verdict is not None and verdict.ready:
+                out.ready += count
+                out.revenue_cents += count * verdict.price_cents
+            elif verdict is not None and verdict.blocker:
+                out.blockers[verdict.blocker] = out.blockers.get(verdict.blocker, 0) + count
+        return out
+
     from ..infra.db import utcnow
 
     now = utcnow()
-    if accounts is None:
-        accounts = list(session.scalars(select(Account).where(Account.deleted_at.is_(None))))
+    judged = [a for a in accounts if a.availability not in IN_FLIGHT | PARKED]
     prices = _price_index(session)
     full = _full_pairs(session, now)
-    spent = _spent_index(session, accounts)
-    clears = _clears(session, accounts)
+    spent = _spent_index(session, judged)
+    clears = _clears(session, judged)
+    proxies = _proxies_of(session, judged)
 
     out = ReadinessSummary(total=len(accounts))
     for account in accounts:
@@ -519,7 +868,14 @@ def summarise(session: Session, accounts: list[Account] | None = None) -> Readin
             out.set_aside += 1
             continue
         report = for_account(
-            session, account, prices=prices, full=full, spent=spent, clears=clears, now=now
+            session,
+            account,
+            prices=prices,
+            full=full,
+            spent=spent,
+            clears=clears,
+            proxies=proxies,
+            now=now,
         )
         if report.ready:
             out.ready += 1

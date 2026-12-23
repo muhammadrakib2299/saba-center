@@ -37,8 +37,6 @@ class StoredPair:
     directory: Path
     session_path: Path
     sidecar_path: Path
-    session_sha256: str
-    sidecar_sha256: str
     created: bool = False
     """Whether this copy made the account's folder. A caller that has to undo the copy may
     remove a folder it made, and no other: one that was already there is somebody's — an
@@ -156,12 +154,13 @@ class Vault:
                 shutil.rmtree(directory, ignore_errors=True)
             raise VaultError(f"Could not store the pair for {phone}: {exc}") from exc
 
+        # Nothing is read back. Both stored files were opened again here for a hash of each
+        # that no caller looked at: two more reads for every pair of an import (D264). Who
+        # needs a file's hash asks for it (:func:`sha256_file`), as the archive does.
         return StoredPair(
             directory=directory,
             session_path=self.session_path(phone),
             sidecar_path=self.sidecar_path(phone),
-            session_sha256=sha256_file(self.session_path(phone)),
-            sidecar_sha256=sha256_file(self.sidecar_path(phone)),
             created=created,
         )
 

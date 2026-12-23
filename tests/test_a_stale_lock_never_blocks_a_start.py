@@ -21,6 +21,7 @@ import os
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -76,8 +77,34 @@ class _Started:
 
     def end(self) -> None:
         if self.process.poll() is None:
-            self.process.kill()
+            self.kill_outright()
         self.process.wait(timeout=10)
+
+    def kill_outright(self) -> None:
+        """Ended with no warning, and waited for: the process that holds the lock, and not only
+        the launcher that ``Popen`` knows."""
+        ended = _the_end_of(self.pid)
+        self.process.kill()
+        self.process.wait(timeout=10)
+        assert ended(10), "the server outlived its launcher"
+
+
+def _the_end_of(pid: int) -> Callable[[float], bool]:
+    """Watch one process: call the answer with seconds to wait, and it says whether it is gone.
+
+    Windows keeps the handle on that very process, so a pid given to another program meanwhile is
+    not mistaken for it. Elsewhere ``Popen`` has the process itself, and its ``wait`` is enough."""
+    if sys.platform != "win32":
+        return lambda _seconds: True
+    import ctypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    synchronize, gone = 0x00100000, 0
+    handle = kernel.OpenProcess(synchronize, False, pid)
+    assert handle, f"no process {pid} to watch (error {ctypes.get_last_error()})"
+    return lambda seconds: kernel.WaitForSingleObject(handle, int(seconds * 1000)) == gone
 
 
 @pytest.fixture
@@ -116,12 +143,21 @@ def test_a_pid_windows_has_given_to_another_program_does_not_block(somebody_else
     assert _starts()
 
 
+def test_ended_means_the_server_itself_is_gone(server) -> None:
+    """From a virtualenv on Windows the launcher is what ``kill()`` ends, and the server behind it
+    lived one to three milliseconds longer, lock and all: 8 of 8 measured on 2026-12-23, and once
+    a start of the next test fell inside them."""
+    watched = _the_end_of(server.pid)
+    server.kill_outright()
+
+    assert watched(0), "the launcher was gone and the server was not"
+
+
 def test_a_server_ended_outright_leaves_nothing_that_blocks(server) -> None:
     """`TerminateProcess` on Windows, SIGKILL elsewhere, which is what `kill()` is on each: no
     `finally` runs and nothing cleans up. The file stays and still names that server; the lock
     went with the process. The tag build runs this file on Windows, where the fault was."""
-    server.process.kill()
-    server.process.wait(timeout=10)
+    server.kill_outright()
 
     assert _lock().read_text().strip() == str(server.pid)
     assert _starts()

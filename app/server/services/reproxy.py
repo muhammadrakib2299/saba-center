@@ -328,6 +328,16 @@ async def reproxy_and_verify(
         sold = account.availability is Availability.SOLD
         dialable = account.dialable
         met_a_wait = account.flood_until is not None
+        # Queued before a buyer was known to have the number (**D140**). A *held* one is looked
+        # after all the same: its sale can owe a sign-out, which needs an exit that works.
+        theirs = (
+            account.availability is not Availability.HELD
+            and inventory.who_has_it(account) is not None
+        )
+
+    if theirs:
+        # No exit is looked for. The verify answers with who has it, and opens nothing.
+        return await verify_account(phone, owner=owner)
 
     if met_a_wait and not sold and dialable:
         # The cause is written on the account, so nothing has to be guessed (review T3): the

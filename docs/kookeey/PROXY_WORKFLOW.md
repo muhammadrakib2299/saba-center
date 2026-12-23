@@ -98,13 +98,14 @@ operator's own IP. A guard refuses to dial rather than dial unproxied.
 
 ## 7. Health — `check_one()`
 
-A full SOCKS5 handshake **and** a connection to Telegram out the far side, not a bare TCP
-connect. Reaching `example.com` would prove the exit is up, which is not the question; the
+A full SOCKS5 handshake **and** an answer from a Telegram data centre out the far side, not a bare
+TCP connect. Reaching `example.com` would prove the exit is up, which is not the question; the
 question is whether this exit can reach Telegram.
 
 | Verdict | Meaning | Effect on `health` |
 |---|---|---|
-| `reachable` | authenticated and reached Telegram | `ok` |
+| `reachable` | authenticated, and Telegram's data centre answered | `ok` |
+| `no_telegram` | the exit opens a connection, and Telegram did not answer through it (2026-12-23) | `degraded`, then `dead` after 3 |
 | `auth_failed` | the exit rejected the credentials | `dead` **immediately** — one clear answer is enough |
 | `refused` / `unreachable` / `dns_failed` | transport failure | `degraded`, then `dead` after 3 |
 | `tcp_only` | vault locked, so credentials were untestable | **`unknown`** |

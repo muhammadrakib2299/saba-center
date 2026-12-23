@@ -74,10 +74,14 @@ def _pair(phone: str, folder: str = "") -> dict[str, bytes]:
     }
 
 
-def test_lan_ip_detection():
-    ip = get_lan_ip()
-    assert isinstance(ip, str)
-    assert len(ip.split(".")) == 4
+def test_lan_ip_detection(a_network):
+    assert get_lan_ip() == "192.168.1.20", "the address of the way out, not the one asked for"
+    assert len(a_network) == 1
+
+
+def test_with_no_way_out_it_is_this_pc_alone(outside_connections):
+    assert get_lan_ip() == "127.0.0.1"
+    outside_connections.clear()
 
 
 def test_host_allowed_lan_and_loopback():

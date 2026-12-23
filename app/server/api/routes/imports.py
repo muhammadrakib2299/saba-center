@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from ...domain.errors import ConflictError, NotFoundError, ValidationError
+from ...domain.errors import ConflictError, ImportPathError, NotFoundError, ValidationError
 from ...domain.phones import mask
 from ...domain.states import (
     AccountDisposition,
@@ -55,9 +55,11 @@ from ...services import (
     hub_upload,
     importing,
     incoming_deliveries,
+    prescans,
 )
 from ...services.importing import (
     REFUSED_REASONS,
+    bounded,
     preview,
     resolve_quarantine,
     scan_status,
@@ -84,6 +86,9 @@ from ..schemas import (
     DeadTaskOut,
     DeliveryFolderOut,
     HubUploadOut,
+    ImportBatchItemOut,
+    ImportBatchOut,
+    ImportBatchRequest,
     ImportItemOut,
     ImportPreviewItemOut,
     ImportPreviewOut,
@@ -93,6 +98,7 @@ from ..schemas import (
     ImportScanOut,
     ImportStopOut,
     ImportSummary,
+    PrescanOut,
     QuarantineOut,
     QuarantineResolveIn,
     TaskOut,
@@ -117,7 +123,12 @@ def preview_import(
     is half a pair, what cannot be read. The answer to "what will this import do?"."""
     device_permissions.require_capability("File Read")
     source = validate_source(payload.source_path)
-    report = preview(source, check_proxies=payload.check_proxies)
+    return _preview_out(bounded(preview(source, check_proxies=payload.check_proxies)))
+
+
+def _preview_out(report) -> ImportPreviewOut:
+    """A pre-scan's answer as it is sent: counts of everything, rows up to the ceiling
+    (``importing.bounded``, which the caller has put it through)."""
     return ImportPreviewOut(
         source_path=report.source_path,
         found=report.found,
@@ -134,8 +145,11 @@ def preview_import(
         twofa_timer=report.twofa_timer,
         twofa_reregister=report.twofa_reregister,
         legacy=report.legacy,
+        exits=report.exits,
+        exits_tried=report.exits_tried,
         by_country=report.by_country,
         warnings=report.warnings,
+        items_left_out=report.items_left_out,
         items=[
             ImportPreviewItemOut(
                 stem=item.stem,
@@ -157,6 +171,75 @@ def preview_import(
             for item in report.items
         ],
     )
+
+
+def _prescan_out(prescan: prescans.Prescan) -> PrescanOut:
+    return PrescanOut(
+        id=prescan.id,
+        source_path=prescan.source_path,
+        stage=prescan.stage,
+        done=prescan.done,
+        total=prescan.total,
+        error=prescan.error,
+        preview=_preview_out(prescan.report) if prescan.report is not None else None,
+    )
+
+
+@router.post(
+    "/imports/prescans",
+    response_model=PrescanOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def start_prescan(
+    payload: ImportPreviewRequest,
+    _: str = Depends(require_operator),
+) -> PrescanOut:
+    """Begin a pre-scan and answer at once (**D264**): the page follows it with
+    ``GET /imports/prescans/{id}`` and collects the answer there. What ``/imports/preview``
+    says in one request that lasts as long as the folder is large, said in pieces. Asked for
+    again while the same folder is being read, it names the pre-scan already under way."""
+    device_permissions.require_capability("File Read")
+    source = validate_source(payload.source_path)  # refused here, before anything starts
+    try:
+        return _prescan_out(prescans.start(source, check_proxies=payload.check_proxies))
+    except prescans.TooMany:
+        raise ConflictError(
+            f"{prescans.AT_MOST} folders are being read already. Wait for one to finish, or "
+            "stop some, then pre-scan this one.",
+            code="import.too_many_prescans",
+        ) from None
+
+
+@router.get(
+    "/imports/prescans/{prescan_id}",
+    response_model=PrescanOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def read_prescan(prescan_id: str, _: str = Depends(require_operator)) -> PrescanOut:
+    """How far a pre-scan is, and its answer once ``stage`` is ``done``. ``404`` for one this
+    process does not know — it is kept in memory, so after a restart it is asked for again."""
+    # The answer is what the files say: withheld with *File Read*, as a new pre-scan is.
+    device_permissions.require_capability("File Read")
+    prescan = prescans.get(prescan_id)
+    if prescan is None:
+        raise NotFoundError("That pre-scan is not known here. Pre-scan the folder again.")
+    return _prescan_out(prescan)
+
+
+@router.delete(
+    "/imports/prescans/{prescan_id}",
+    response_model=PrescanOut,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def give_up_prescan(prescan_id: str, _: str = Depends(require_operator)) -> PrescanOut:
+    """Stop reading: nobody is waiting for the answer. Nothing was written, so there is
+    nothing to undo. *File Read* is not asked for here: this is the request to read no
+    further, and it is never refused for want of the permission to read."""
+    prescan = prescans.give_up(prescan_id)
+    if prescan is None:
+        raise NotFoundError("That pre-scan is not known here.")
+    return _prescan_out(prescan)
 
 
 @router.post(
@@ -185,6 +268,16 @@ def start_import(
             code="import.vault_locked",
         )
 
+    task, _already = _queue_import(session, source, payload.note)
+    return TaskOut.model_validate(task)
+
+
+def _queue_import(session: Session, source: Path, note: str | None) -> tuple[Task, bool]:
+    """Queue an import of ``source`` — or name the one already queued or running for it.
+
+    Returns the task, and whether it was already there. One door, for a folder typed alone
+    and for each of several typed together (``POST /imports/batch``).
+    """
     # One import of a folder at a time.
     #
     # The page disables its own button while a run is live and recovers the task id from
@@ -222,7 +315,7 @@ def start_import(
     )
     if running is not None:
         log.info("import.already_running", task_id=running.id, source_path=str(source))
-        return TaskOut.model_validate(running)
+        return running, True
 
     # Every import runs the full pipeline. Verification, the exit check and the conversation
     # scan are no longer operator choices — a half-checked import is a half-trusted account,
@@ -233,7 +326,7 @@ def start_import(
         "import_path",
         {
             "source_path": str(source),
-            "note": payload.note,
+            "note": note,
             "verify_after": True,
             "check_proxies": True,
             "scan_conversations": True,
@@ -246,13 +339,74 @@ def start_import(
         entity_id=task.id,
         after={
             "source_path": str(source),
-            "note": payload.note,
+            "note": note,
             "verify_after": True,
             "check_proxies": True,
             "scan_conversations": True,
         },
     )
-    return TaskOut.model_validate(task)
+    return task, False
+
+
+@router.post(
+    "/imports/batch",
+    response_model=ImportBatchOut,
+    status_code=202,
+    dependencies=[Depends(require_permission("imports.run"))],
+)
+def start_imports(
+    payload: ImportBatchRequest,
+    session: Session = Depends(db_session),
+    _: str = Depends(require_operator),
+) -> ImportBatchOut:
+    """Queue an import of each of several folders, in the order given (**D264**).
+
+    A delivery day is ten or twelve folders, and they were typed, pre-scanned, imported and
+    waited for one at a time. Each folder here is still its own import — its own run, its
+    own report, its own health scan — exactly as if it had been typed alone, and the import
+    lane takes them in this order. A folder that cannot be read is answered in its place
+    with the reason and does not hold up the others; one already queued or running is named
+    rather than queued a second time, in this list as at ``POST /imports``.
+    """
+    device_permissions.require_capability("File Read")
+    device_permissions.require_capability("File Write")
+    if not secret_box.unlocked:
+        raise ConflictError(
+            "The vault is locked, so an import cannot copy anything into it. Unlock it, then "
+            "import.",
+            code="import.vault_locked",
+        )
+
+    # Every folder is looked at before anything is written. Looking at one is work on a
+    # disk — a .zip is unpacked whole, a share that does not answer is waited for — and the
+    # first folder queued begins this request's write. In one loop, each later folder was
+    # looked at with the database's one writer held, and the import in flight, the claim and
+    # every verdict waited behind it (review, 2026-12-23).
+    looked: list[tuple[str, Path | None, str]] = []
+    for typed in payload.source_paths:
+        try:
+            looked.append((typed, validate_source(typed.strip()), ""))
+        except ImportPathError as exc:
+            looked.append((typed, None, exc.message))
+
+    items: list[ImportBatchItemOut] = []
+    queued = refused = 0
+    for typed, source, why_not in looked:
+        if source is None:
+            refused += 1
+            items.append(ImportBatchItemOut(source_path=typed, error=why_not))
+            continue
+        task, already = _queue_import(session, source, payload.note)
+        # Written before the next folder is looked at: the door above finds what is queued
+        # by asking the database, so a folder typed twice in one list is one import.
+        session.flush()
+        queued += 0 if already else 1
+        items.append(
+            ImportBatchItemOut(
+                source_path=typed, task=TaskOut.model_validate(task), already_queued=already
+            )
+        )
+    return ImportBatchOut(queued=queued, refused=refused, items=items)
 
 
 class AccountPushItem(BaseModel):
@@ -1219,6 +1373,30 @@ class ActiveImportEntry(ActiveImportOut):
     """
 
     import_id: int | None = None
+    processed: int | None = None
+    total: int | None = None
+    """How far the copy is, where a task is running it: pairs counted, and pairs in the
+    folder. The queue of several folders is drawn from this one answer (**D264**)."""
+
+
+#: The most unfinished runs ``/imports/active`` names. Five, when one folder was imported at
+#: a time; a dozen folders are queued together now, and a run a crashed process left open
+#: must not push a live one off the list.
+ACTIVE_RUNS_NAMED = 30
+
+
+def _copied_so_far(task: Task | None) -> tuple[int | None, int | None]:
+    """``(pairs counted, pairs in the folder)`` from the task's own progress, where it has
+    written any."""
+    result = task.result if task is not None else None
+    progress = result.get("progress") if isinstance(result, dict) else None
+    if not isinstance(progress, dict):
+        return None, None
+    processed, total = progress.get("processed"), progress.get("total")
+    return (
+        processed if isinstance(processed, int) else None,
+        total if isinstance(total, int) else None,
+    )
 
 
 @router.get("/imports/active", response_model=list[ActiveImportEntry])
@@ -1236,7 +1414,7 @@ def active_imports(
         select(ImportRun)
         .where(ImportRun.finished_at.is_(None))
         .order_by(ImportRun.started_at.desc())
-        .limit(5)
+        .limit(ACTIVE_RUNS_NAMED)
     ).all()
     tasks = session.scalars(
         select(Task)
@@ -1255,6 +1433,7 @@ def active_imports(
         )
         if task is not None:
             attached.add(task.id)
+        processed, total = _copied_so_far(task)
         out.append(
             ActiveImportEntry(
                 import_id=run.id,
@@ -1263,6 +1442,8 @@ def active_imports(
                 status=run.status,
                 task_id=task.id if task is not None else None,
                 task_state=task.state.value if task is not None else None,
+                processed=processed,
+                total=total,
             )
         )
     for task in tasks:
@@ -1418,6 +1599,51 @@ def send_import_to_the_hub_again(
     return HubUploadOut(**(hub_upload.view(row) or {}))
 
 
+REPORT_ROWS = 1000
+"""How many of an import's rows its report answers with (D264).
+
+The page asks for the report the moment an import ends, and every page that opens while its
+health scan runs asks again. A line for each file of a 40,000-pair folder was three and a half
+megabytes, built from forty thousand objects, and a dialog that drew a table row for each. The
+counts are of the whole import; the rows are for reading, those that need a person first, and
+the answer says how many it left out. ``report.csv`` has every row."""
+
+
+def _report_rows(session: Session, import_id: int) -> tuple[list, int]:
+    """The rows an import's report answers with, and how many it leaves out.
+
+    An import that fits is answered whole, in the order its files were met. Past
+    ``REPORT_ROWS``, the files that need a person come first — a broken pair among forty
+    thousand good ones is what the list is opened for — and the rest follow in their order
+    until the answer is full. Columns, not rows: nothing here is changed, and building an
+    object for each line was most of what this request cost.
+    """
+    of_this_import = ImportItem.import_id == import_id
+    columns = (ImportItem.phone, ImportItem.outcome, ImportItem.detail, ImportItem.country_iso)
+    total = session.scalar(select(func.count(ImportItem.id)).where(of_this_import)) or 0
+    if total <= REPORT_ROWS:
+        rows = session.execute(select(*columns).where(of_this_import).order_by(ImportItem.id)).all()
+        return list(rows), 0
+
+    needs_a_person = ImportItem.outcome == ImportItemOutcome.QUARANTINED
+    rows = list(
+        session.execute(
+            select(*columns)
+            .where(of_this_import, needs_a_person)
+            .order_by(ImportItem.id)
+            .limit(REPORT_ROWS)
+        ).all()
+    )
+    if len(rows) < REPORT_ROWS:
+        rows += session.execute(
+            select(*columns)
+            .where(of_this_import, ~needs_a_person)
+            .order_by(ImportItem.id)
+            .limit(REPORT_ROWS - len(rows))
+        ).all()
+    return rows, total - len(rows)
+
+
 @router.get("/imports/{import_id}/report", response_model=ImportReportOut)
 def import_report(
     import_id: int,
@@ -1428,14 +1654,22 @@ def import_report(
     if run is None:
         raise NotFoundError(f"No import with id {import_id}.")
 
-    items = session.scalars(
-        select(ImportItem).where(ImportItem.import_id == import_id).order_by(ImportItem.id)
-    ).all()
-
-    by_country: dict[str, int] = {}
-    for item in items:
-        if item.outcome.value in {"imported", "resolved"} and item.country_iso:
-            by_country[item.country_iso] = by_country.get(item.country_iso, 0) + 1
+    # What arrived, by country, the largest first — counted by the database, of every row
+    # (D264). Countries that tie keep the order the import met them in, as they always did.
+    arrived = (ImportItemOutcome.IMPORTED, ImportItemOutcome.RESOLVED)
+    counted = session.execute(
+        select(ImportItem.country_iso, func.count(ImportItem.id))
+        .where(
+            ImportItem.import_id == import_id,
+            ImportItem.outcome.in_(arrived),
+            ImportItem.country_iso.is_not(None),
+            ImportItem.country_iso != "",
+        )
+        .group_by(ImportItem.country_iso)
+        .order_by(func.count(ImportItem.id).desc(), func.min(ImportItem.id))
+    )
+    by_country = dict(counted.all())
+    rows, left_out = _report_rows(session, import_id)
 
     warnings: list[str] = []
     if run.finished_at and not run.reconciles:
@@ -1456,17 +1690,18 @@ def import_report(
         quarantined=run.quarantined,
         orphans_resolved=run.orphans_resolved,
         duration_ms=duration_ms,
-        by_country=dict(sorted(by_country.items(), key=lambda kv: -kv[1])),
+        by_country=by_country,
         warnings=warnings,
         items=[
             ImportItemOut(
-                phone_masked=mask(i.phone),
-                outcome=i.outcome.value,
-                detail=i.detail,
-                country_iso=i.country_iso,
+                phone_masked=mask(phone),
+                outcome=outcome.value,
+                detail=detail,
+                country_iso=country_iso,
             )
-            for i in items
+            for phone, outcome, detail, country_iso in rows
         ],
+        items_left_out=left_out,
         reconciles=run.reconciles,
         status=_lifecycle(run),
         error=run.error,

@@ -25,7 +25,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from ..domain.states import AccountDisposition, Availability
@@ -357,6 +357,8 @@ def sweep(session: Session, *, limit: int = 50) -> dict:
                 Account.deleted_at.is_(None),
                 Account.disposition.in_(list(SAFE_TO_REVERIFY)),
                 Account.liveness == "alive",
+                # Still reported; not dialled while a buyer has the number (**D140**).
+                not_(inventory.is_a_buyers()),
             )
             .limit(limit)
         ).all()

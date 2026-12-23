@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import not_, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import ConflictError, NoExitError
@@ -620,6 +620,10 @@ def reset_eligibility(session: Session, account: Account) -> dict:
         return blocked("Sold accounts are not eligible for a reset.")
     if account.availability is Availability.OFFERED:
         return blocked("An account currently offered to a buyer cannot be reset.")
+    who = inventory.who_has_it(account)
+    if who is not None:
+        # The password can be the buyer's own, set after it took the number (**D140**).
+        return blocked(f"{who}. Its cloud password is not ours to reset.")
     if account.waiting_kind == WAITING_KIND:
         # ``park`` set this: the account is Waiting · twofa_reset until the date Telegram named
         # (``waiting_until``). Two situations wear that one state. While the date is still ahead
@@ -756,6 +760,7 @@ def request_cancel(session: Session, phone: str, *, actor: str) -> Task:
     account = inventory.get_account(session, phone)
     if account.waiting_kind != WAITING_KIND:
         raise ConflictError("No cloud-password reset is pending for this account.")
+    inventory.refuse_a_buyers_number(account)
     audit.record(
         session,
         action="account.cloud_password_reset_cancel_requested",
@@ -957,6 +962,8 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
             # And one saved at the wall cannot ask: `queue_reset` refuses it below, so
             # leaving it in here would buy one refused call per account per hour.
             Account.twofa_wall.is_(False),
+            # Nor one a buyer has: refused too, and 25 of them would fill every pass (**D140**).
+            not_(inventory.is_a_buyers()),
         )
         .order_by(Account.id)
         .limit(limit)
@@ -977,6 +984,7 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
             Account.twofa_password_enc.is_not(None),
             Account.twofa_wall.is_(False),
             Account.disposition.is_(None),
+            not_(inventory.is_a_buyers()),
         )
         .order_by(Account.id)
         .limit(limit)

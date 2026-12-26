@@ -101,6 +101,9 @@ def _refused_as_start_bats(answer) -> None:
     assert "start.bat" in body["detail"], body["detail"]
     assert "installed app" in body["detail"], body["detail"]
     assert body["detail"].count(". ") == 0, "one sentence"
+    # The very sentence docs/API.md quotes, so that neither changes without the other.
+    said = (ROOT / "docs" / "API.md").read_text(encoding="utf-8")
+    assert f"*{body['detail']}*" in said, body["detail"]
 
 
 # ------------------------------------------------------------- the shell says what it is
@@ -138,6 +141,10 @@ def test_the_page_asks_for_the_frame_only_where_start_bat_opened_the_window() ->
     effect = app[app.rindex("useEffect(", 0, call) : app.index("]);", call) + 3]
 
     assert _has(effect, 'if (!offeredHere("window", onAServer, installedApp)) return;')
+    # A tab of an ordinary browser on the same address is not that window: asked from there, the
+    # server took the frame off start.bat's window, and the tab drew a × of its own. App mode is
+    # `display-mode: standalone`; `locationbar.visible` is true in both (measured 2026-12-26).
+    assert _has(effect, 'if (window.matchMedia("(display-mode: browser)").matches) return;')
     assert _has(effect, "}, [onAServer, installedApp]);"), "asked again once the session says"
     # The two names it reads are the session's answers, and nothing else stands in for them.
     assert _has(app, "const onAServer = useOnAServer();")
@@ -254,7 +261,9 @@ def test_in_the_installed_app_there_is_no_restart_as_administrator(
 
     _refused_as_start_bats(client.post("/api/v1/system/permissions/elevate", headers=HEADERS))
     assert device_permissions.can_elevate() is False
-    assert client.get("/api/v1/system/permissions").json()["can_elevate"] is False
+    view = client.get("/api/v1/system/permissions").json()
+    assert view["can_elevate"] is False
+    assert view["needs_elevation"] == [], "nothing here offers an elevation"
 
 
 def test_in_the_installed_app_start_with_administrator_rights_is_not_a_setting(
@@ -284,6 +293,9 @@ def test_in_the_installed_app_start_with_administrator_rights_is_not_a_setting(
     put = client.put("/api/v1/settings/run_as_admin", json={"value": False}, headers=HEADERS)
     assert put.status_code == 404, put.text
     assert "start.bat" in put.json()["detail"]
+    gone = client.delete("/api/v1/settings/run_as_admin", headers=HEADERS)
+    assert gone.status_code == 404, gone.text
+    assert gone.json()["detail"] == put.json()["detail"]
 
 
 # ------------------------------------------------------------- started by start.bat, as it was
@@ -373,6 +385,31 @@ def test_started_by_start_bat_a_browser_s_own_window_is_not_its_own(windows_on_t
     assert window.find_app_window() == 0x60
 
     windows_on_this_pc((0x10, "Saba Center - Google Chrome", CHROME))
+    assert window.find_app_window() is None
+
+    # Nor one a browser titles by the address, before the page has a title, or by the old name.
+    for title in (
+        "127.0.0.1:8765 - Google Chrome",
+        "localhost:8765/vault - Personal - Microsoft\u200b Edge",
+        "TG Sell Automations - Google Chrome",
+        "How to reach 127.0.0.1:8765",
+    ):
+        windows_on_this_pc((0x10, title, CHROME))
+        assert window.find_app_window() is None, title
+
+
+def test_started_by_start_bat_on_another_port_its_window_is_found_by_that_address(
+    windows_on_this_pc, monkeypatch
+) -> None:
+    """`TGSELL_PORT` moves start.bat's server, and its window is titled by that address."""
+    from app.server.config import get_settings
+    from app.server.services import window
+
+    monkeypatch.setenv("TGSELL_PORT", "9123")
+    get_settings.cache_clear()
+    windows_on_this_pc((0x10, "127.0.0.1:9123/", PORTABLE))
+    assert window.find_app_window() == 0x10
+    windows_on_this_pc((0x10, "127.0.0.1:8765/", PORTABLE))
     assert window.find_app_window() is None
 
 

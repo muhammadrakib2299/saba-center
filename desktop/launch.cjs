@@ -98,8 +98,9 @@ function startServer({ spawn, executable, options, onExit = () => {} }) {
 /**
  * Wait until `health()` (`askHealth`) is 200, while `ending()` is null. Resolves with null once
  * it is, else with how the wait ended: the server's ending; `{ kind: "unhealthy", status }`
- * once it has answered with an error for `ERRORS_FOR_MS`, or at the end of the wait when its
- * last answer was one; or `{ kind: "timeout" }` after `withinMs` with no answer. `onWait()` is
+ * once it has answered with an error for `ERRORS_FOR_MS`, with `lately: true` too when the wait
+ * ended before that, the errors only just begun; or `{ kind: "timeout" }` after `withinMs` with
+ * no answer. `onWait()` is
  * told before each pause, for the startup window to say what it waits for. `sleep` and `now`
  * are replaced only by the tests.
  */
@@ -124,7 +125,9 @@ async function waitForServer({
       failingSince ??= now();
       if (now() - failingSince >= ERRORS_FOR_MS) return { kind: "unhealthy", status };
     }
-    if (now() >= deadline) return status === null ? { kind: "timeout" } : { kind: "unhealthy", status };
+    if (now() >= deadline) {
+      return status === null ? { kind: "timeout" } : { kind: "unhealthy", status, lately: true };
+    }
     onWait();
     await sleep(ASK_EVERY_MS);
   }

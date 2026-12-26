@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { scanCaption, stopSaid, stopTitle } from "./scanWords.ts";
+import { needsALook, rescanSaid, scanCaption, sharedSaid, stopSaid, stopTitle } from "./scanWords.ts";
 
 const scan = (over = {}) => ({
   import_id: 7,
@@ -87,4 +87,32 @@ test("a stopped copy says where the rest is, and that depends on whose files the
   assert.match(stopSaid(result("archive")), /the \.zip is untouched — import it again for the rest\.$/);
   // An answer from a server that does not say (an older one): the old sentence, not a blank.
   assert.match(stopSaid(result(undefined)), /the folder is untouched\.$/);
+});
+
+test("Scan again says what it queued, and what was waiting already", () => {
+  const asked = (verify_queued, already_queued) =>
+    rescanSaid({ verify_queued, already_queued, proxy_check: 1 });
+  assert.deepEqual(asked(3, 0), { title: "Scan queued", body: "3 accounts will be checked again." });
+  assert.deepEqual(asked(1, 2), {
+    title: "Scan queued",
+    body: "1 account will be checked again. 2 more are in the queue already.",
+  });
+  assert.deepEqual(asked(0, 3), {
+    title: "Already being checked",
+    body: "3 accounts still in the queue.",
+  });
+  assert.equal(asked(0, 0).title, "Nothing to check");
+});
+
+test("accounts another device is signed in to are said, and none is not", () => {
+  assert.equal(sharedSaid(undefined), "");
+  assert.equal(sharedSaid(scan({ shared: 0 })), "");
+  assert.match(sharedSaid(scan({ shared: 1 })), /^1 account has another device signed in: somebody may be using it,/);
+  assert.match(sharedSaid(scan({ shared: 11 })), /^11 accounts have another device signed in/);
+});
+
+test("a pair that names two numbers is one to look at, and an older answer has no such count", () => {
+  const preview = { orphans: 1, incomplete: 2, unreadable: 3 };
+  assert.equal(needsALook(preview), 6);
+  assert.equal(needsALook({ ...preview, two_numbers: 4 }), 10);
 });

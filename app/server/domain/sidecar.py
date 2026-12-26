@@ -14,9 +14,11 @@ Two things the inherited documentation got wrong and this module gets right:
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import unquote
 
 from .phones import normalise_phone
 from .proxy_kind import clean_host, kind_for
@@ -136,6 +138,19 @@ class Sidecar:
     """When the registrator's own reset completes, if it started one (``twofa_wait_until``),
     else when the registrator expects to be able to claim the number (``loginable_at``); unix
     seconds in the file. The date on a :attr:`twofa_timer` row — the registrator's, not ours."""
+
+    @property
+    def stated_number(self) -> str | None:
+        """The number the file itself says it is for, or ``None`` when it says none.
+
+        ``phone`` first. ``session_file`` only where it is a number and nothing else: some
+        registrators write a path there, and the digits of a path are not a number.
+        """
+        said = normalise_phone(str(self.raw.get("phone") or ""))
+        if said:
+            return said
+        name = str(self.raw.get("session_file") or "").strip().removesuffix(".session")
+        return normalise_phone(name) if re.fullmatch(r"\+?\d{6,15}", name) else None
 
     @property
     def twofa_wall(self) -> bool:
@@ -299,6 +314,14 @@ def _flag(value: Any) -> bool:
 
 
 def _parse_proxy(value: Any) -> Proxy | None:
+    """The exit a sidecar names, or ``None`` for *no exit*, however that is written.
+
+    A registrator with no proxy to give writes ``null``, an empty list, or the whole row with
+    nothing in it. No address and no port is *no exit* in each of them. One of the two without
+    the other is a broken line, and is refused.
+    """
+    if isinstance(value, str):
+        value = value.strip()
     if not value:
         return None
 
@@ -319,23 +342,30 @@ def _parse_proxy(value: Any) -> Proxy | None:
         password = value.get("password") or value.get("pass")
     elif isinstance(value, str):
         # Support string format: scheme://user:pass@host:port or host:port:user:pass or host:port
-        s = value.strip()
+        s = value
         kind_raw = None
+        # In an address the characters it uses itself are written as %3A and the like, in the
+        # name and the password. In ``host:port:user:pass`` nothing is, and a % is a %.
+        plain = str
         if "://" in s:
             scheme, s = s.split("://", 1)
             kind_raw = scheme.lower()
+            s = s.rstrip("/")
+            plain = unquote
         if "@" in s:
             # The last "@": a password may contain one, a host never does.
             creds, addr = s.rsplit("@", 1)
             u_p = creds.split(":", 1)
-            username = u_p[0]
-            password = u_p[1] if len(u_p) > 1 else None
+            username = plain(u_p[0])
+            password = plain(u_p[1]) if len(u_p) > 1 else None
             h_p = addr.split(":", 1)
             host = h_p[0]
             port = h_p[1] if len(h_p) > 1 else None
             rdns = True
         else:
-            parts = [p.strip() for p in s.split(":")]
+            # Three cuts and no more: what follows the third colon is the password, colons
+            # and all.
+            parts = [p.strip() for p in s.split(":", 3)]
             if len(parts) >= 2:
                 host, port = parts[0], parts[1]
                 username = parts[2] if len(parts) > 2 else None
@@ -346,10 +376,11 @@ def _parse_proxy(value: Any) -> Proxy | None:
     else:
         raise SidecarError(f"proxy has unsupported type {type(value).__name__}")
 
-    if host is None or port is None:
-        raise SidecarError("proxy is missing a host or a port")
-
     host_str = clean_host(host)
+    if not host_str and str(port or "").strip() in ("", "0"):
+        return None
+    if not host_str or port is None:
+        raise SidecarError("proxy is missing a host or a port")
 
     try:
         port_int = int(port)

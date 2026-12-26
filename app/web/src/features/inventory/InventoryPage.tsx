@@ -15,11 +15,18 @@
  * click away in the same place.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
-import { api, type AccountQuery, type AccountSummary, type BulkActionKind } from "../../api/client";
+import {
+  api,
+  type AccountQuery,
+  type AccountSummary,
+  type BulkActionKind,
+  type FacetOption,
+} from "../../api/client";
+import { batchId, batchSaidAs } from "../../components/batchId";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -40,6 +47,7 @@ import {
   Banner,
   Button,
   ConfirmDialog,
+  COPY_IN_A_LINE_SIZE,
   CopyButton,
   Dropdown,
   EmptyState,
@@ -65,6 +73,7 @@ import {
   type SegmentTone,
   type Tone,
 } from "../../components/ui";
+import { dayLabel, momentLabel, pcTime, timeLabel } from "../../components/format";
 import {
   NotStated,
   SaidCell,
@@ -112,6 +121,8 @@ import {
 } from "./inventoryTabs";
 import {
   CLIENT_FILTER_PREFIX,
+  ONCE_IN_THE_BROWSER,
+  VALUE_LABEL,
   CLIENT_SORT_KEY,
   NOT_A_FILTER,
   activeFilterCount,
@@ -128,12 +139,14 @@ import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
 import {
   askedBeforeRelease,
-  bulkHint,
+  bulkSaid,
   pruneSelection,
   releaseQuestion,
   type BackOnSale,
   type BulkSkip,
 } from "./bulkAnswer";
+import { useBuyerName } from "../../api/useBuyerName";
+import { emptyWords, otherTabs } from "./emptyList";
 import { worthByCountry, type Offer } from "./worth";
 import { owedSignOut } from "./owedSignOut";
 import { pillMark, runsPollMs } from "./runLife";
@@ -146,10 +159,29 @@ import {
   fateTip,
   waitingPill,
 } from "./accountWords";
-import { stuckWords } from "./stuckWords";
+import { noExitWords, stuckWords } from "./stuckWords";
 import { cursorAtTheEnd, notSaved, showNote, useNoteDraft } from "./useNoteDraft";
 import { useOnAServer } from "../account/session";
 import { offeredHere } from "../account/onAServer";
+
+/** The mark beside a choice in the price and window menus. A buyer has none. */
+const MENU_DOT: Record<string, string> = {
+  tier_high: "bg-good",
+  tier_mid: "bg-accent",
+  tier_low: "bg-muted",
+  tier_unpriced: "bg-faint",
+  tier_stale: "bg-warn",
+  high: "bg-good",
+  mid: "bg-accent",
+  low: "bg-muted",
+  unquoted: "bg-faint",
+  unpriced: "bg-faint",
+  underquote: "bg-warn",
+  open: "bg-info",
+  overdue: "bg-warn",
+  closed: "bg-good",
+  nowindow: "bg-faint",
+};
 
 /** Why an action over the ticked rows is greyed: the snapshot is not one to act on yet. */
 const SNAPSHOT_PAUSED = "Paused until this view's rows and counts have loaded and agree.";
@@ -380,7 +412,12 @@ export function InventoryPage() {
   const beat = () => (Date.now() < busyUntil ? 3_000 : 20_000);
   const accounts = useQuery({
     queryKey: inventoryAccountsQueryKey(query),
-    queryFn: () => api.accounts(query),
+    queryFn: async () => {
+      const answer = await api.accounts({ ...query, with_counts: true });
+      // The frame's strip and the Dashboard read the same counts by their own key.
+      if (answer.counts) queryClient.setQueryData(["account-stats"], answer.counts);
+      return answer;
+    },
     placeholderData: (previous) => previous,
     refetchInterval: beat,
   });
@@ -390,7 +427,12 @@ export function InventoryPage() {
     placeholderData: (previous) => previous,
     refetchInterval: beat,
   });
-  const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats, refetchInterval: beat });
+  /* The counts come with the rows, read in the same moment (`with_counts`). In a request of their
+     own they were of another moment, and while an import or a scan moved the stock the page said
+     *Totals do not reconcile* over two figures that were both right. This one is for the first
+     load, and for a server from before. */
+  const stats = useQuery({ queryKey: ["account-stats"], queryFn: api.accountStats });
+  const counts = accounts.data?.counts ?? stats.data;
   /* A tick goes with its row (F8). The selection is per view, and a poll can take a row off the
      view — a run took it, a verification set it aside — while its tick stayed, and the bar's next
      click acted on a number nobody could see any more. Only a fresh answer prunes: the rows
@@ -401,12 +443,12 @@ export function InventoryPage() {
     setSelected((ticked) => pruneSelection(ticked, shown));
   }, [accounts.data, accounts.isPlaceholderData]);
   const inventorySnapshot = inventorySnapshotState({
-    stats: stats.data,
+    stats: counts,
     accounts: accounts.data,
     query,
-    statsError: stats.isError,
+    statsError: stats.isError && !accounts.data?.counts,
     accountsError: accounts.isError,
-    statsFetching: stats.isFetching,
+    statsFetching: stats.isFetching && !accounts.data?.counts,
     accountsFetching: accounts.isFetching,
     accountsPlaceholder: accounts.isPlaceholderData,
   });
@@ -460,12 +502,7 @@ export function InventoryPage() {
   }, [inventorySnapshot.state]);
   const prices = useQuery({ queryKey: ["prices"], queryFn: () => api.prices() });
   const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
-  /** A buyer's own name, falling back to its key — a sale can name a buyer since removed, and
-   *  a row that says `tg_get2` is still better than one that says nothing. */
-  const buyerName = useCallback(
-    (key: string) => buyers.data?.find((b) => b.key === key)?.display_name ?? key,
-    [buyers.data],
-  );
+  const buyerName = useBuyerName();
   // Shared with the frame's own poll (same key), so this costs nothing extra. It is here for
   // one line of text: how much work is in front of a run that has not started yet.
   const health = useQuery({ queryKey: ["health"], queryFn: api.health, refetchInterval: 15_000 });
@@ -534,14 +571,14 @@ export function InventoryPage() {
       defaulted.current = true; // a link that names a tab — leave it alone
       return;
     }
-    if (!stats.data) return; // wait for the counts before choosing
+    if (!counts) return; // wait for the counts before choosing
     defaulted.current = true;
     // Land on what can be sold; with nothing sellable, All is the first view.
-    if (!opensOnActiveStock(params, stats.data.by_availability?.["sellable"] ?? 0)) return;
+    if (!opensOnActiveStock(params, counts.by_availability?.["sellable"] ?? 0)) return;
     const next = new URLSearchParams(params);
     next.append("availability", "sellable");
     setParams(next, { replace: true });
-  }, [stats.data, params, setParams]);
+  }, [counts, params, setParams]);
 
   /** country → the best live price and who pays it, and the countries whose every price is
    *  older than the six hours readiness allows. Recomputed as prices move, and each minute: a
@@ -586,8 +623,8 @@ export function InventoryPage() {
       }
       if (asked.length && result.changed === 0 && asked.length === result.skipped.length) return;
       // A skip is the one thing the operator cannot see for themselves, so it is said first.
-      const hint = bulkHint(result.skipped, HINT[result.action] ?? null) ?? undefined;
-      toast.success(`${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`, hint);
+      const said = bulkSaid(result, verb, HINT[result.action] ?? null);
+      toast[said.tone](said.title, said.body);
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
@@ -607,10 +644,8 @@ export function InventoryPage() {
         move === "waiting"
           ? ["moved to waiting", "Back on sale when the wait ends; the trail has your answer about the buyer"]
           : ["released", "Back on sale; the trail says you released it from the buyer"];
-      toast.success(
-        `${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`,
-        bulkHint(result.skipped, hint) ?? undefined,
-      );
+      const said = bulkSaid(result, verb, hint);
+      toast[said.tone](said.title, said.body);
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
   });
@@ -682,8 +717,11 @@ export function InventoryPage() {
     onError: (error) => toast.error("Couldn't queue it", problemOf(error)?.detail),
   });
   /* ---- URL helpers -------------------------------------------------------- */
+  /** The address as it stands now, for what is written into it later than it was asked for. */
+  const latestParams = useRef(params);
+  latestParams.current = params;
   const patch = (key: string, value: string | null) => {
-    const next = new URLSearchParams(params);
+    const next = new URLSearchParams(latestParams.current);
     if (value === null || value === "") next.delete(key);
     else next.set(key, value);
     if (key !== "page") next.delete("page");
@@ -693,17 +731,37 @@ export function InventoryPage() {
   const [typedQuery, setTypedQuery] = useState(params.get("q") ?? "");
   const searchTimer = useRef<number | undefined>(undefined);
   useEffect(() => {
+    // Words still waiting to be sent stay in the box: a tab clicked meanwhile keeps them.
+    if (searchTimer.current !== undefined) return;
     setTypedQuery(params.get("q") ?? "");
   }, [params]);
+  const dropTyping = () => {
+    window.clearTimeout(searchTimer.current);
+    searchTimer.current = undefined;
+  };
   useEffect(() => () => window.clearTimeout(searchTimer.current), []);
+  /** *Clear all* is about the words too, those still waiting to be sent among them. */
+  const clearAll = (keepTab: boolean) => {
+    dropTyping();
+    setTypedQuery("");
+    setParams(clearFilters(params, { keepTab }), { replace: true });
+  };
   const onTypeQuery = (next: string) => {
     setTypedQuery(next);
-    window.clearTimeout(searchTimer.current);
+    dropTyping();
     if (!next) {
       patch("q", null);
       return;
     }
-    searchTimer.current = window.setTimeout(() => patch("q", next), 250);
+    // `patch` writes over the address as it is **then** (`latestParams.current`), not as it was
+    // when the key was pressed: a tab clicked in that quarter of a second was undone.
+    searchTimer.current = window.setTimeout(() => {
+      searchTimer.current = undefined;
+      const now = new URLSearchParams(latestParams.current);
+      now.set("q", next);
+      now.delete("page");
+      setParams(now, { replace: true });
+    }, 250);
   };
 
   const rows = accounts.data?.items ?? [];
@@ -722,20 +780,25 @@ export function InventoryPage() {
   const twofaWaiting = params.get(TWOFA_WAITING) === "true";
 
   const setStateFilter = (value: string) => setParams(applyTab(params, value), { replace: true });
-  const readyRows = rows.filter((row) => row.ready);
+  /** Ready in the whole list, not on the page in hand: the yellow line said 27, then 14. */
+  const readyCount = facets.data?.ready_count ?? 0;
   const resettable = rows.filter(
     (row) =>
       row.availability === "locked_2fa" && row.waiting_until === null && !row.twofa_wall && row.liveness === "alive",
   );
   const frozenRows = rows.filter((row) => row.disposition === "frozen");
-  const canSell = stats.data ? stats.data.sellers_ready > 0 : undefined;
+  const canSell = counts ? counts.sellers_ready > 0 : undefined;
 
   const filterState = useMemo(() => readFilterState(params), [params]);
   const hasFilters = [...params.keys()].some((key) => !NOT_A_FILTER.has(key));
-  const mix = stats.data?.by_availability ?? {};
-  const dispo = stats.data?.by_disposition ?? {};
-  const countForTab = (tab: string) => (stats.data ? tabCountFor(tab, stats.data) ?? 0 : null);
-  const setAsideGeneric = stats.data ? tabCountFor("quarantined", stats.data) ?? 0 : 0;
+  const tab = tabFromParams(params);
+  /** What narrows the list beside its tab, the words in the search box among them. */
+  const narrowed = activeFilterCount(params) + (filterState.q.trim() ? 1 : 0);
+  const elsewhere = facets.isPlaceholderData ? [] : otherTabs(facets.data, tab);
+  const mix = counts?.by_availability ?? {};
+  const dispo = counts?.by_disposition ?? {};
+  const countForTab = (tab: string) => (counts ? tabCountFor(tab, counts) ?? 0 : null);
+  const setAsideGeneric = counts ? tabCountFor("quarantined", counts) ?? 0 : 0;
 
   /* ---- table ↔ URL ---------------------------------------------------------- */
   const columnFilters: Record<string, string> = useMemo(() => {
@@ -756,9 +819,14 @@ export function InventoryPage() {
       sold_to: filterState.soldTo.join(","),
       sold_by: filterState.soldBy.join(","),
       sale_status: filterState.saleStatus.join(","),
+      worth: filterState.worth.join(","),
+      sold_quoted: filterState.soldQuoted.join(","),
+      sold_price: filterState.soldPrice.join(","),
+      sold_window: filterState.soldWindow.join(","),
     };
     for (const [key, value] of params.entries()) {
-      if (key.startsWith(CLIENT_FILTER_PREFIX) && key !== CLIENT_SORT_KEY && value) {
+      const moved = ONCE_IN_THE_BROWSER.some((name) => key === CLIENT_FILTER_PREFIX + name);
+      if (key.startsWith(CLIENT_FILTER_PREFIX) && key !== CLIENT_SORT_KEY && value && !moved) {
         map[key.slice(CLIENT_FILTER_PREFIX.length)] = value;
       }
     }
@@ -775,6 +843,7 @@ export function InventoryPage() {
     "sold_to",
     "sold_by",
     "sale_status",
+    ...ONCE_IN_THE_BROWSER,
   ]);
 
   const onColumnFilters = (next: Record<string, string>) => {
@@ -802,6 +871,7 @@ export function InventoryPage() {
       "sold_to",
       "sold_by",
       "sale_status",
+      ...ONCE_IN_THE_BROWSER,
     ]) {
       search.delete(key);
     }
@@ -839,6 +909,7 @@ export function InventoryPage() {
     split("sold_to").forEach((b) => search.append("sold_to", b));
     split("sold_by").forEach((s) => search.append("sold_by", s));
     split("sale_status").forEach((st) => search.append("sale_status", st));
+    for (const key of ONCE_IN_THE_BROWSER) split(key).forEach((value) => search.append(key, value));
 
     for (const [key, value] of Object.entries(next)) {
       if (SERVER_COLUMN_KEYS.has(key) || !value) continue;
@@ -848,7 +919,8 @@ export function InventoryPage() {
   };
 
   const sort: SortState = useMemo(() => resolveSort(params, defaultSort), [params, defaultSort]);
-  const onSortChange = (next: SortState) => setParams(applySort(params, next), { replace: true });
+  const onSortChange = (next: SortState) =>
+    setParams(applySort(params, next, defaultSort), { replace: true });
 
   const setDateField = (key: string, value: string) => {
     const next = new URLSearchParams(params);
@@ -1066,37 +1138,28 @@ export function InventoryPage() {
     return out;
   }, [facets.data, filterState]);
 
-  const worthOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (key: string) => counts.set(key, (counts.get(key) ?? 0) + 1);
-    for (const row of rows) {
-      const entry = row.country_iso ? best.get(row.country_iso) : undefined;
-      if (!entry) {
-        inc(row.country_iso && stale.has(row.country_iso) ? "tier_stale" : "tier_unpriced");
-        continue;
-      }
-      if (entry.cents >= 150) inc("tier_high");
-      else if (entry.cents >= 80) inc("tier_mid");
-      else inc("tier_low");
-      for (const offer of entry.tied) inc(offer.name);
+  /* The four menus the server counts by the sale's money and clock, and by what a country pays
+     now. They were counted, filtered and sorted here, over the fifty rows of one page: *No row
+     matches*, while nine matched on page 3 (2026-12-26). */
+  const moneyMenu = (menu: FacetOption[] | undefined, picked: string[], group?: (value: string) => string) => {
+    const shown = new Map((menu ?? []).map((option) => [option.value, option]));
+    for (const value of picked) {
+      if (!shown.has(value)) shown.set(value, { value, label: VALUE_LABEL[value] ?? value, count: 0 });
     }
-    const meta: Record<string, { label: string; dot?: string }> = {
-      tier_high: { label: "High value ($1.50+)", dot: "bg-good" },
-      tier_mid: { label: "Standard ($0.80 – $1.49)", dot: "bg-accent" },
-      tier_low: { label: "Budget (< $0.80)", dot: "bg-muted" },
-      tier_unpriced: { label: "No live quote", dot: "bg-faint" },
-      tier_stale: { label: "Stale price (> 6h)", dot: "bg-warn" },
-    };
-    return [...counts.entries()]
-      .filter(([, count]) => count > 0)
-      .map(([key, count]) => ({
-        value: key,
-        label: meta[key]?.label ?? key,
-        group: key.startsWith("tier_") ? "Price tier" : "Best buyer",
-        icon: meta[key]?.dot ? toneDot(meta[key].dot) : undefined,
-        count,
-      }));
-  }, [rows, best, stale]);
+    return [...shown.values()].map((option) => ({
+      value: option.value,
+      label: option.label,
+      group: group?.(option.value),
+      icon: MENU_DOT[option.value] ? toneDot(MENU_DOT[option.value]) : undefined,
+      count: option.count,
+    }));
+  };
+  const worthOptions = moneyMenu(facets.data?.worth, filterState.worth, (value) =>
+    value.startsWith("tier_") ? "Price tier" : "Best buyer",
+  );
+  const soldQuotedOptions = moneyMenu(facets.data?.sold_quoted, filterState.soldQuoted);
+  const soldPriceOptions = moneyMenu(facets.data?.sold_price, filterState.soldPrice);
+  const soldWindowOptions = moneyMenu(facets.data?.sold_window, filterState.soldWindow);
 
   const registeredOptions = useMemo(() => {
     const labels: Record<string, { label: string; dot: string }> = {
@@ -1135,10 +1198,10 @@ export function InventoryPage() {
     const seen = new Set<string>();
     const out = (facets.data?.imports ?? []).map((item) => {
       seen.add(item.value);
-      return { value: item.value, label: item.label || `Batch #${item.value}`, count: item.count };
+      return { value: item.value, label: item.label || batchSaidAs(item.value), count: item.count };
     });
     for (const id of filterState.importIds) {
-      if (!seen.has(id)) out.push({ value: id, label: `Batch #${id}`, count: 0 });
+      if (!seen.has(id)) out.push({ value: id, label: batchSaidAs(id), count: 0 });
     }
     return out;
   }, [facets.data?.imports, filterState.importIds]);
@@ -1175,61 +1238,6 @@ export function InventoryPage() {
     return out;
   }, [facets.data?.sold_to, filterState.soldTo, buyerName]);
 
-  const soldQuotedOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
-    for (const row of rows) {
-      if (row.sold_quoted_cents === null || row.sold_quoted_cents === undefined) inc("unquoted");
-      else if (row.sold_quoted_cents >= 150) inc("high");
-      else if (row.sold_quoted_cents >= 80) inc("mid");
-      else inc("low");
-    }
-    const meta: Record<string, { label: string; dot: string }> = {
-      high: { label: "High quote ($1.50+)", dot: "bg-good" },
-      mid: { label: "Standard quote ($0.80 – $1.49)", dot: "bg-accent" },
-      low: { label: "Budget quote (< $0.80)", dot: "bg-muted" },
-      unquoted: { label: "No quote stated", dot: "bg-faint" },
-    };
-    return [...counts.entries()]
-      .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({
-        value: k,
-        label: meta[k]?.label ?? k,
-        icon: toneDot(meta[k]?.dot ?? "bg-faint"),
-        count,
-      }));
-  }, [rows]);
-
-  const soldPriceOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
-    for (const row of rows) {
-      if (row.sold_unpriced) inc("unpriced");
-      else {
-        const cents = row.sold_price_cents ?? 0;
-        if (cents >= 150) inc("high");
-        else if (cents >= 80) inc("mid");
-        else inc("low");
-      }
-      if (underQuote(saleOf(row))) inc("underquote");
-    }
-    const meta: Record<string, { label: string; dot: string }> = {
-      high: { label: "High value ($1.50+)", dot: "bg-good" },
-      mid: { label: "Standard ($0.80 – $1.49)", dot: "bg-accent" },
-      low: { label: "Budget (< $0.80)", dot: "bg-muted" },
-      underquote: { label: "Paid under quote", dot: "bg-warn" },
-      unpriced: { label: "Unstated / pending", dot: "bg-faint" },
-    };
-    return [...counts.entries()]
-      .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({
-        value: k,
-        label: meta[k]?.label ?? k,
-        icon: toneDot(meta[k]?.dot ?? "bg-faint"),
-        count,
-      }));
-  }, [rows]);
-
   const soldVerifiedOptions = useMemo(() => {
     const meta: Record<string, { label: string; dot: string }> = {
       verified: { label: "Verified (paid)", dot: "bg-good" },
@@ -1248,36 +1256,6 @@ export function InventoryPage() {
       }));
   }, [facets.data?.sale_status, filterState.saleStatus]);
 
-  const soldWindowOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
-    const now = Date.now();
-    for (const row of rows) {
-      if (!row.sold_at) continue;
-      const sale = saleOf(row);
-      if (sale.verified_at || sale.rejected_at || sale.blocked_at) inc("closed");
-      else if (sale.verification_deadline_at) {
-        const left = new Date(sale.verification_deadline_at).getTime() - now;
-        if (left > 0) inc("open");
-        else inc("overdue");
-      } else inc("nowindow");
-    }
-    const meta: Record<string, { label: string; dot: string }> = {
-      open: { label: "Inside window (running)", dot: "bg-info" },
-      overdue: { label: "Window expired (overdue)", dot: "bg-warn" },
-      closed: { label: "Window closed (resolved)", dot: "bg-good" },
-      nowindow: { label: "No window set", dot: "bg-faint" },
-    };
-    return [...counts.entries()]
-      .filter(([, c]) => c > 0)
-      .map(([k, count]) => ({
-        value: k,
-        label: meta[k]?.label ?? k,
-        icon: toneDot(meta[k]?.dot ?? "bg-faint"),
-        count,
-      }));
-  }, [rows]);
-
   const soldHowOptions = useMemo(() => {
     const counts = new Map<string, number>();
     const inc = (k: string) => counts.set(k, (counts.get(k) ?? 0) + 1);
@@ -1291,6 +1269,9 @@ export function InventoryPage() {
       .filter(([, c]) => c > 0)
       .map(([k, count]) => ({ value: k, label: k, count }));
   }, [rows]);
+
+  /** Is every row of the list on this page? */
+  const wholeListHere = total !== undefined && total <= rows.length;
 
   /* ---- columns --------------------------------------------------------------- */
   const baseColumns: Column<AccountSummary>[] = [
@@ -1370,7 +1351,7 @@ export function InventoryPage() {
          and still searchable — `?q=` looks at it server-side — it simply stopped taking the
          line under every number in the table. */
       header: "Number",
-      width: "252px",
+      width: "212px",
       pin: true,
       required: true,
       sortable: true,
@@ -1428,9 +1409,9 @@ export function InventoryPage() {
                   </span>
                 </Tooltip>
                 {row.import_id ? (
-                  <Tooltip tip={`Taken in by import #${row.import_id}`}>
+                  <Tooltip tip={`Taken in with ${batchSaidAs(row.import_id)}`}>
                     <span className="font-mono">
-                      · #{row.import_id}
+                      · {batchId(row.import_id)}
                     </span>
                   </Tooltip>
                 ) : null}
@@ -1438,6 +1419,7 @@ export function InventoryPage() {
                   <CopyButton
                     value={row.country_name ?? countryName(row.country_iso)}
                     label="Copy the country"
+                    className={COPY_IN_A_LINE_SIZE}
                   />
                 </span>
               </span>
@@ -1445,7 +1427,7 @@ export function InventoryPage() {
               <Tooltip tip="No reliable country — excluded from country-targeted runs (R4)">
                 <span>
                   no country
-                  {row.import_id ? <span className="font-mono"> · #{row.import_id}</span> : null}
+                  {row.import_id ? <span className="font-mono"> · {batchId(row.import_id)}</span> : null}
                 </span>
               </Tooltip>
             )
@@ -1506,7 +1488,7 @@ export function InventoryPage() {
                 : row.waiting_kind === "sessions"
                   ? "Telegram will let the other devices be signed out."
                   : "This row comes back on its own."
-            } It becomes sellable on ${new Date(waitingTarget).toLocaleString()}, and the hourly sweep does it — there is nothing to click. A number a buyer may still have goes to Held instead.`}
+            } It becomes sellable on ${momentLabel(waitingTarget)}, and the hourly sweep does it — there is nothing to click. A number a buyer may still have goes to Held instead.`}
             kind="plain"
             size="sm"
             tone="info"
@@ -1520,10 +1502,10 @@ export function InventoryPage() {
               title={[
                 row.blocker ? BLOCKER_SENTENCE[row.blocker] ?? row.blocker : undefined,
                 row.blocker === "flood" && row.flood_until
-                  ? `Until ${new Date(row.flood_until).toLocaleString()}. Nothing dials it before then and its exit is not changed — the app asks again on its own, and there is nothing to click.`
+                  ? `Until ${momentLabel(row.flood_until)}. Nothing dials it before then and its exit is not changed — the app asks again on its own, and there is nothing to click.`
                   : undefined,
                 row.sessions_endable_at
-                  ? `Telegram lets this session sign the other device out from ${new Date(row.sessions_endable_at).toLocaleString()} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
+                  ? `Telegram lets this session sign the other device out from ${momentLabel(row.sessions_endable_at)} — a day after that session began. The hourly sweep does it then and this row becomes ready on its own.`
                   : row.blocker === "other_sessions"
                     ? "Telegram allows the reset now. The hourly sweep signs the other device out and this row becomes ready on its own."
                     : undefined,
@@ -1575,7 +1557,7 @@ export function InventoryPage() {
                     : row.waiting_kind === "sessions"
                       ? "The other devices can be signed out"
                       : "Comes back on its own"
-                } at ${new Date(row.waiting_until).toLocaleString()}`}
+                } at ${momentLabel(row.waiting_until)}`}
               >
                 <span className="max-w-[140px] truncate text-2xs text-faint">
                   until {new Date(row.waiting_until).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
@@ -1585,9 +1567,9 @@ export function InventoryPage() {
               /* Cut to the column, whole under the pointer: a held number's reason is often the
                  one thing that says a buyer has it (F2). */
               row.held_reason && (
-                <Tooltip tip={row.held_reason} whenClipped>
+                <Tooltip tip={pcTime(row.held_reason)} whenClipped>
                   <span className="max-w-[140px] truncate text-2xs text-faint">
-                    {row.held_reason}
+                    {pcTime(row.held_reason)}
                   </span>
                 </Tooltip>
               )
@@ -1655,22 +1637,9 @@ export function InventoryPage() {
       filterWidth: 296,
       options: worthOptions,
       value: (row) => (row.country_iso ? (best.get(row.country_iso)?.name ?? "") : ""),
-      /* Every buyer at the top price and price tier. */
-      filterValue: (row) => {
-        const tags: string[] = [];
-        const entry = row.country_iso ? best.get(row.country_iso) : undefined;
-        if (!entry) {
-          tags.push(row.country_iso && stale.has(row.country_iso) ? "tier_stale" : "tier_unpriced");
-        } else {
-          if (entry.cents >= 150) tags.push("tier_high");
-          else if (entry.cents >= 80) tags.push("tier_mid");
-          else tags.push("tier_low");
-          for (const offer of entry.tied) {
-            tags.push(offer.name);
-          }
-        }
-        return tags;
-      },
+      serverSort: true,
+      serverFilter: true,
+      omitAutoChip: true,
       sortValue: (row) => (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
       total: (shown) =>
         money(shown.reduce((sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0), 0)),
@@ -1681,7 +1650,7 @@ export function InventoryPage() {
           const read = row.country_iso ? stale.get(row.country_iso) : undefined;
           return read ? (
             <Tooltip
-              tip={`The newest price for ${row.country_name ?? row.country_iso} was read ${new Date(read).toLocaleString()}, more than six hours ago. A run does not route on a price that old, so it is not counted as worth here. Prices are read again on their own; the Prices page reads them now.`}
+              tip={`The newest price for ${row.country_name ?? row.country_iso} was read ${momentLabel(read)}, more than six hours ago. A run does not route on a price that old, so it is not counted as worth here. Prices are read again on their own; the Prices page reads them now.`}
             >
               <span className="text-xs text-warn">stale price</span>
             </Tooltip>
@@ -1872,6 +1841,7 @@ export function InventoryPage() {
         "Which of your own connected accounts sold this number — the accounts on Connects. This screen has no account picker, so the row is the only place it can be read.",
       width: "124px",
       sortable: true,
+      serverSort: true,
       filter: "multi",
       filterLabel: "Connected Account",
       omitAutoChip: true,
@@ -1901,6 +1871,7 @@ export function InventoryPage() {
       header: "Buyer",
       width: "116px",
       sortable: true,
+      serverSort: true,
       filter: "multi",
       filterLabel: "Buyer",
       omitAutoChip: true,
@@ -1926,12 +1897,8 @@ export function InventoryPage() {
       filter: "multi",
       filterLabel: "Quote Tier",
       options: soldQuotedOptions,
-      filterValue: (row) => {
-        if (row.sold_quoted_cents === null || row.sold_quoted_cents === undefined) return ["unquoted"];
-        if (row.sold_quoted_cents >= 150) return ["high"];
-        if (row.sold_quoted_cents >= 80) return ["mid"];
-        return ["low"];
-      },
+      serverFilter: true,
+      omitAutoChip: true,
       value: (row) => row.sold_quoted_cents ?? 0,
       total: (shown) => money(shown.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0)),
       render: (row) =>
@@ -1951,19 +1918,8 @@ export function InventoryPage() {
       filter: "multi",
       filterLabel: "Paid Price Tier",
       options: soldPriceOptions,
-      filterValue: (row) => {
-        const tags: string[] = [];
-        if (row.sold_unpriced) {
-          tags.push("unpriced");
-        } else {
-          const cents = row.sold_price_cents ?? 0;
-          if (cents >= 150) tags.push("high");
-          else if (cents >= 80) tags.push("mid");
-          else tags.push("low");
-        }
-        if (underQuote(saleOf(row))) tags.push("underquote");
-        return tags;
-      },
+      serverFilter: true,
+      omitAutoChip: true,
       value: (row) => row.sold_price_cents ?? 0,
       // A refused sale's money is not in the total (`paidCents`), as on the Sales page.
       total: (shown) => money(paidTotal(shown.map(soldPaid))),
@@ -1997,6 +1953,7 @@ export function InventoryPage() {
       title: "Has the buyer confirmed the money? Until it does, a price is a promise.",
       width: "96px",
       sortable: true,
+      serverSort: true,
       filter: "multi",
       filterLabel: "Payment Verification",
       omitAutoChip: true,
@@ -2056,15 +2013,9 @@ export function InventoryPage() {
       filter: "multi",
       filterLabel: "Buyer Window",
       options: soldWindowOptions,
-      filterValue: (row) => {
-        if (!row.sold_at) return [];
-        const sale = saleOf(row);
-        if (sale.verified_at || sale.rejected_at || sale.blocked_at) return ["closed"];
-        if (sale.verification_deadline_at) {
-          return new Date(sale.verification_deadline_at).getTime() > Date.now() ? ["open"] : ["overdue"];
-        }
-        return ["nowindow"];
-      },
+      serverSort: true,
+      serverFilter: true,
+      omitAutoChip: true,
       value: (row) => windowSort(saleOf(row)),
       render: (row) =>
         row.sold_at ? <Window sale={saleOf(row)} /> : <span className="text-faint">—</span>,
@@ -2078,9 +2029,11 @@ export function InventoryPage() {
       title:
         "The buyer's own words about this number — its confirmation, or its refusal once there is one — and how the sale reached the books.",
       width: "128px",
-      sortable: true,
+      // The one Sold column whose words are made in the browser (`saidWord`), so it can order
+      // and narrow only the rows that are here. It says so, and sorts only a list that is.
+      sortable: wholeListHere,
       filter: "multi",
-      filterLabel: "Buyer Feedback & Method",
+      filterLabel: wholeListHere ? "Buyer Feedback & Method" : "Buyer Feedback & Method (this page)",
       options: soldHowOptions,
       filterValue: (row) => {
         const tags: string[] = [];
@@ -2150,10 +2103,14 @@ export function InventoryPage() {
     row.dialable;
   const canClearAll = (row: AccountSummary) =>
     row.availability !== "sold" && row.availability !== "offered" && !isFrozen(row) && row.dialable;
-  /** Verify, a fresh exit, a typed exit. A new exit is written before the verify takes the
-   *  account's lease, so none is pointed at a number mid-offer (§258). */
+  /** A new exit is written before the verify takes the account's lease, so none is pointed at a
+   *  number mid-offer (§258). */
   const canDial = (row: AccountSummary) =>
     row.availability !== "sold" && row.availability !== "offered" && row.dialable;
+  /** *Try a fresh exit* and *Change proxy*. An account that works keeps its exit (D175), and the
+   *  server says so on the row, so neither is offered only to be refused. */
+  const canTakeNewExit = (row: AccountSummary) => canDial(row) && !row.new_exit_refused;
+  const whyKept = (row: AccountSummary) => (row.new_exit_refused ? pcTime(row.new_exit_refused) : null);
   const canVerify = (row: AccountSummary) => row.availability !== "sold" && row.dialable;
   /** Why a Telegram act is not on offer for this row — the server's own sentences, shortened. */
   const refusedBecause = (row: AccountSummary): string | null =>
@@ -2242,7 +2199,7 @@ export function InventoryPage() {
               ...(tabFromParams(params) === "multi"
                 ? [{ value: "multi", label: "Multi-state" }]
                 : []),
-              { value: "", label: "All", count: stats.data?.total },
+              { value: "", label: "All", count: counts?.total },
             ],
   };
 
@@ -2359,13 +2316,13 @@ export function InventoryPage() {
       )}
 
       {/* Ready for nobody.
-          `readiness.py` asks seven questions about the account — credentials, exit, sign-in,
+          `readiness.py` asks about the account — credentials, exit, sign-in, the age of that,
           other sessions, 2FA, country, a buyer paying for it — and none about whether this
           app can speak at all. With no connected account every one of them still answers
           *ready*, the rail badges the count, and the operator finds out at the confirmation
           modal. Said here instead, where the stock is, and the page ticks nothing while it
           stands. */}
-      {inventorySnapshot.canBulkAct && readyRows.length > 0 && !canSell && (
+      {inventorySnapshot.canBulkAct && readyCount > 0 && !canSell && (
         <Banner
           tone="warn"
           icon={<Icon.Alert size={13} {...ICON} />}
@@ -2375,7 +2332,7 @@ export function InventoryPage() {
             </Button>
           }
         >
-          {readyRows.length} ready, nothing connected to sell {readyRows.length === 1 ? "it" : "them"}
+          {readyCount} ready, nothing connected to sell {readyCount === 1 ? "it" : "them"}
         </Banner>
       )}
 
@@ -2479,9 +2436,7 @@ export function InventoryPage() {
                column filter's options, so a held account is found there rather than here. */
             quick={quickTabs}
             extraChips={extraChips}
-            onClearAll={() =>
-              setParams(clearFilters(params, { keepTab: true }), { replace: true })
-            }
+            onClearAll={() => clearAll(true)}
             /* What the ticks have in common, beside the count that states them — so the bar
                says what is about to be acted on rather than only how much of it there is.
                It stops being a claim the moment it stops being true: tick a blocked row and
@@ -2625,7 +2580,12 @@ export function InventoryPage() {
                       close();
                       bulk.mutate({ action, phones });
                     };
-                    const dialable = picked.filter(canDial);
+                    const movable = picked.filter(canTakeNewExit);
+                    const whyNoExit =
+                      picked.map(whyKept).find((why) => why !== null) ??
+                      "None of these can take a new exit";
+                    const movableOnly =
+                      movable.length < picked.length ? ` · ${movable.length} of ${picked.length}` : "";
                     const clearable = picked.filter(canClearAll);
                     const withDevices = picked.filter(canEndSessions);
                     /* Every ticked row that owes a sign-out: a sale whose sign-out never
@@ -2637,21 +2597,21 @@ export function InventoryPage() {
                         <MenuLabel>{plural(phones.length, "account")}</MenuLabel>
                         <MenuItem
                           icon={<Icon.Refresh {...ICON} />}
-                          disabled={!dialable.length}
+                          disabled={!movable.length}
                           title={
-                            dialable.length
+                            movable.length
                               ? "A new exit in each account's own country, then a re-verify"
-                              : "None of these can take a new exit"
+                              : whyNoExit
                           }
                           onClick={() => {
                             close();
                             bulk.mutate({
                               action: "refresh_exit",
-                              phones: dialable.map((row) => row.phone),
+                              phones: movable.map((row) => row.phone),
                             });
                           }}
                         >
-                          Try a fresh exit
+                          Try a fresh exit{movable.length ? movableOnly : ""}
                         </MenuItem>
                         <MenuItem
                           icon={<Icon.LogOut {...ICON} />}
@@ -2673,11 +2633,15 @@ export function InventoryPage() {
                         </MenuItem>
                         <MenuItem
                           icon={<Icon.Link {...ICON} />}
-                          disabled={!dialable.length}
-                          title="Each its own exit from a connected proxy account, or one typed line for all"
+                          disabled={!movable.length}
+                          title={
+                            movable.length
+                              ? "Each its own exit from a connected proxy account, or one typed line for all"
+                              : whyNoExit
+                          }
                           onClick={() => {
                             close();
-                            setChangingExit(dialable.map((row) => row.phone));
+                            setChangingExit(movable.map((row) => row.phone));
                           }}
                         >
                           Change proxy…
@@ -2797,7 +2761,7 @@ export function InventoryPage() {
                         title={
                           refusedBecause(row) ??
                           (row.sessions_endable_at
-                            ? `Possible from ${new Date(row.sessions_endable_at).toLocaleString()}`
+                            ? `Possible from ${momentLabel(row.sessions_endable_at)}`
                             : "Every other device signed out; ours keeps working")
                         }
                         onClick={() => {
@@ -2809,13 +2773,14 @@ export function InventoryPage() {
                       </MenuItem>
                       <MenuItem
                         icon={<Icon.Link {...ICON} />}
-                        disabled={!canDial(row)}
+                        disabled={!canTakeNewExit(row)}
                         title={
                           !row.dialable
                             ? "No API credentials in its sidecar"
                             : row.availability === "offered"
                               ? "Being offered to a buyer right now"
-                              : "Its own exit from a connected proxy account, or a typed line"
+                              : (whyKept(row) ??
+                                "Its own exit from a connected proxy account, or a typed line")
                         }
                         onClick={() => {
                           close();
@@ -2908,7 +2873,7 @@ export function InventoryPage() {
                 </Dropdown>
               </>
             )}
-            actionsWidth="118px"
+            actionsWidth="96px"
             filterPanel={false}
             loading={accounts.isLoading && !accounts.data}
             error={accounts.error && !accounts.data ? accounts.error : undefined}
@@ -2931,26 +2896,21 @@ export function InventoryPage() {
             onFiltersChange={onColumnFilters}
             empty={
               <EmptyState
-                title={hasFilters ? "No accounts match these filters" : "No accounts yet"}
-                hint={
-                  hasFilters
-                    ? "Try clearing a filter."
-                    : "Import a folder of .session and .json pairs from the Imports screen."
-                }
+                {...emptyWords({ tab, filters: narrowed, stock: counts?.total ?? 0, elsewhere })}
                 icon={<Icon.Inventory size={16} {...ICON} />}
                 action={
                   hasFilters ? (
-                    <Button
-                      size="sm"
-                      onClick={() =>
-                        setParams(
-                          clearFilters(params, { keepTab: activeFilterCount(params) > 0 }),
-                          { replace: true },
-                        )
-                      }
-                    >
-                      {activeFilterCount(params) > 0 ? "Clear filters" : "Show all accounts"}
-                    </Button>
+                    <span className="flex flex-wrap items-center justify-center gap-2">
+                      {narrowed > 0 &&
+                        elsewhere.map((other) => (
+                          <Button key={other.value} size="sm" onClick={() => setStateFilter(other.value)}>
+                            {other.label} ({other.count})
+                          </Button>
+                        ))}
+                      <Button size="sm" variant="ghost" onClick={() => clearAll(narrowed > 0)}>
+                        {narrowed > 0 ? "Clear filters" : "Show all accounts"}
+                      </Button>
+                    </span>
                   ) : undefined
                 }
               />
@@ -2986,6 +2946,12 @@ export function InventoryPage() {
               const hasSelection = selectedRows.length > 0;
               const targetRows = hasSelection ? selectedRows : visible;
               const isReady = !!accounts.data && !accounts.isPlaceholderData;
+              /* With no tick the figures are the whole list's, from the server. They were the
+                 sum of the page in hand, and changed with it: 50, then 31, where 85 was right. */
+              const whole =
+                !hasSelection && visible.length === rows.length && !facets.isPlaceholderData
+                  ? facets.data
+                  : undefined;
               const range =
                 isReady && total !== undefined ? (
                   <span className="text-xs font-medium text-muted">
@@ -3011,10 +2977,10 @@ export function InventoryPage() {
                   ) : (
                     isReady &&
                     !viewingSold &&
-                    readyRows.length > 0 && (
+                    readyCount > 0 && (
                       <span className="hidden items-center gap-1 rounded-control bg-good-soft px-1.5 py-0.5 font-mono text-2xs font-medium text-good md:inline-flex">
                         <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-good" />
-                        {readyRows.length} ready
+                        {readyCount} ready
                       </span>
                     )
                   )}
@@ -3047,9 +3013,11 @@ export function InventoryPage() {
               ) : null;
 
               if (viewingSold) {
-                const quoted = targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
+                const quoted =
+                  whole?.quoted_cents ??
+                  targetRows.reduce((sum, row) => sum + (row.sold_quoted_cents ?? 0), 0);
                 // Refused sales stay out of *Paid*, as the column's own total leaves them out.
-                const paid = paidTotal(targetRows.map(soldPaid));
+                const paid = whole?.paid_cents ?? paidTotal(targetRows.map(soldPaid));
                 return (
                   <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
                     {leftCluster}
@@ -3077,14 +3045,18 @@ export function InventoryPage() {
                 );
               }
 
-              const worth = targetRows.reduce(
-                (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
-                0,
-              );
+              const worth =
+                whole?.worth_cents ??
+                targetRows.reduce(
+                  (sum, row) => sum + (row.country_iso ? (best.get(row.country_iso)?.cents ?? 0) : 0),
+                  0,
+                );
               /* Counted out of the worth, and said beside it: a stale price is not money (F). */
-              const staleRows = targetRows.filter(
-                (row) => row.country_iso && !best.has(row.country_iso) && stale.has(row.country_iso),
-              ).length;
+              const staleRows =
+                whole?.worth_stale_count ??
+                targetRows.filter(
+                  (row) => row.country_iso && !best.has(row.country_iso) && stale.has(row.country_iso),
+                ).length;
 
               return (
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -3455,7 +3427,7 @@ function StampLine({
      fresh". The clock to the minute is the one nobody scans a list for, so it moved to the
      hover, where the exact moment is the only thing being asked. */
   return (
-    <Tooltip tip={`${what} ${stampDate(at)} at ${stampTime(at)}${batch ? ` · import #${batch}` : ""}`}>
+    <Tooltip tip={`${what} ${dayLabel(at)} at ${timeLabel(at)}${batch ? ` · ${batchSaidAs(batch)}` : ""}`}>
       <span
         /* No `reg`/`imp` prefix any more (§213). It existed to tell two stamps apart inside one
            cell; with a heading over each column it was the same word printed twice on every
@@ -3464,7 +3436,7 @@ function StampLine({
            never off screen (§185). Both are still on the hover. */
         className="flex items-baseline gap-1.5 whitespace-nowrap leading-[1.35]"
       >
-        <span className="text-xs tabular-nums text-muted">{stampDate(at)}</span>
+        <span className="text-xs tabular-nums text-muted">{dayLabel(at)}</span>
         <span className="text-xs text-faint">
           <RelativeTime value={at} />
         </span>
@@ -3521,34 +3493,10 @@ function OutcomeMark({ value }: { value: string | null }) {
   );
 }
 
-/** `05 Sep 2026` — the browser's own locale for the month, two-digit day so a column of these
- *  lines up. Deliberately not `toLocaleDateString()` alone: `05/09/2026` is a day/month order
- *  that is ambiguous to half the world in a cell meant to be scanned rather than parsed. */
-function stampDate(value: string): string {
-  const when = new Date(value);
-  if (Number.isNaN(when.getTime())) return "—";
-  return when.toLocaleDateString(undefined, {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-/** `12:30`. Twenty-four hour, and no seconds — four characters nobody reads in a table. */
-function stampTime(value: string): string {
-  const when = new Date(value);
-  if (Number.isNaN(when.getTime())) return "";
-  return when.toLocaleTimeString(undefined, {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
-
 /** Liveness, the last proof, and the exit — one glance says whether this can be sold. */
 function HealthCell({ row }: { row: AccountSummary }) {
   const proxy = row.proxy_health;
-  const stuck = stuckWords(row);
+  const stuck = noExitWords(row) ?? stuckWords(row);
   const proxyTone = proxy === "ok" ? "bg-good" : proxy === "dead" ? "bg-bad" : proxy === "degraded" ? "bg-warn" : "bg-line-strong";
   const provider =
     row.proxy_provider ||

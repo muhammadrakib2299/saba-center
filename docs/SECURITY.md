@@ -77,7 +77,7 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   people who hold a copy made under their present password, so they know whom to ask.
   **What is disclosed, and to whom:** a full name, or the part of an address before the `@`
   where there is none, of colleagues on the same installation; to the holder of a waiting
-  sign-in only, which is an id made within the last five minutes for somebody who has just
+  sign-in only, which is an id made within the last half hour for somebody who has
   passed the password, the authenticator code and the project switch. Never an address,
   never to a browser without that id, and so never to a stranger at a server's public
   address (**D125**'s masking of `unlocked` and `sessions` is as it was). It does not say
@@ -95,9 +95,12 @@ passphrase ──(Argon2id)──► KEK ──unwraps──► DEK (AES-256-GCM
   brought under it (each person's copy in it kept as it was, so a set still opens with the
   password of its day; a key file is proved this installation's with the live data key first,
   and another installation's is left as it was), and so is the vault's row in the copy an
-  update keeps of the database (`data\app.pre-<revision>.db`, D241, kept two weeks at the most, §9); a folder or copy that
+  update keeps of the database (`data\app.pre-<revision>.db`, D241, removed at the first start once two weeks have passed, §9); a folder or copy that
   cannot be reached is named in the answer, and the
-  database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. A copy
+  database file is rebuilt (`VACUUM`) so the row as it stood is not in its free space. That
+  waits two seconds for another writer, or for a read that still holds the old pages, and is
+  then left: the answer says so (`old_row_wiped`),
+  and the dialog asks for a new key again when nothing is running. A copy
   taken off the PC before — the backup folder on a USB stick, a copied data folder — is out of
   reach: a recovery key that leaked *together with* such a copy is not made harmless by this;
   only a re-key of the vault is, and the dialog says so.
@@ -352,12 +355,17 @@ Limits exist to protect *us*:
   rather than the account — and, being the last session, take the vault's key with them.
   Since §217 a sign-in *ends* on that screen for anyone holding a PIN, so the account password
   is accepted there as well: whoever has it can open a session of their own at the sign-in form
-  anyway, and without it a forgotten PIN would have no door at all.
+  anyway, and without it a forgotten PIN would have no door at all. **What wrong tries cost is
+  committed before they are refused** (2026-12-26): each is a row in the audit trail, and the
+  fifth ends the session, this PC's copy of the vault's key (D218) and the sign-in the window
+  was asked to keep (D208). Until then the refusal took all of it back but the session. **Its
+  limit:** tries are counted on the session, so four, *Sign out* and a sign-in through the
+  browser give four more (`todo.md` §56.2).
 - **The two-step sign-in gives nothing away** (**§216**). `/auth/login` with no passphrase
   answers `vault_required` when the password was right and `401 auth.invalid_credentials`
   when it was not — the same pair the old single form drew with `auth.vault_locked` against
   `auth.invalid_credentials`, so the split tells an attacker nothing new. The pending id it
-  hands out lives five minutes in memory, is `HttpOnly` and `SameSite=Strict`, is spent by
+  hands out lives half an hour in memory, is `HttpOnly` and `SameSite=Strict`, is spent by
   the step that uses it, and opens nothing on its own: `/auth/vault` still wants the key.
   A wrong key there is counted against that name exactly as it always was. `/auth/vault`
   **verifies the key even when the vault is already open** — the KDF runs and its result is
@@ -524,7 +532,9 @@ second and then sit refused for fifty-nine — which looks broken rather than th
 **Logs are rolled, and were already scrubbed.** `app.jsonl` and `run.logs` rotate at 32 MB × 5.
 Neither was rotated at all before, and both had passed 6 MB in eight days. The scrubbing was
 already right and is worth restating: `infra/logging.scrub` redacts a named set of secret keys
-and masks phone numbers in every string it writes.
+and masks phone numbers in every string it writes: ten to fifteen digits together, whatever
+stands beside them, and a number written with spaces after its `+` (since 2026-12-26). One
+written with spaces and no `+` is not known for a number.
 
 **Backups are hourly and encrypted.** The recovery point was 24 hours, on a database that is a
 money ledger; the WAL is no help because it is on the same disk. `backup_keep` rose to 72 so the

@@ -119,6 +119,12 @@ def get(prescan_id: str) -> Prescan | None:
         return _known.get(prescan_id)
 
 
+def being_read() -> set[str]:
+    """The folders a pre-scan has still to finish: nothing may be cleared from under it."""
+    with _guard:
+        return {prescan.source_path for prescan in _known.values() if not prescan.finished}
+
+
 def give_up(prescan_id: str) -> Prescan | None:
     """Stop reading: said at once, and acted on before the next pair is counted."""
     with _guard:

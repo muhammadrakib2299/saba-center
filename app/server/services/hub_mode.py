@@ -578,16 +578,35 @@ def _restored(reason: str) -> Availability:
 
 
 def _lift_the_hubs_hold(session: Session, lease: HubLease, account: Account) -> None:
-    from . import inventory
+    """Undo the hold a lost lease put on it, now that the hub has granted the account here again.
+
+    Not onto the market while a buyer may have the number: the lease can end in the middle of an
+    offer, after the login code went. That is a question for a person (**D98**), and the hold that
+    asks it is not the hub's, so no later turn lifts it."""
+    from . import inventory, possession
 
     if account.availability is not Availability.HELD:
         return
     if not (account.held_reason or "").startswith(HUB_HOLD):
         return  # a person's hold, or another rule's: not the hub's to lift
+    back_to = _restored(account.held_reason or "")
+    offer = (
+        possession.unanswered_offer(session, account) if back_to is Availability.SELLABLE else None
+    )
+    if offer is not None:
+        possession.hold_for_an_answer(
+            session,
+            account,
+            offer,
+            because="The hub granted this computer a new lease of it",
+            actor="hub",
+            ends_the_hold=True,
+        )
+        return
     inventory.set_availability(
         session,
         account,
-        _restored(account.held_reason or ""),
+        back_to,
         reason="The hub granted this computer a new lease of it.",
         actor="hub",
     )

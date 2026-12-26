@@ -487,6 +487,9 @@ def _outcome(row: Task) -> tuple[str | None, str | None, int]:
             return "ok", "No buyer's bot is in this account's chats yet", 0
         return "ok", None, 0
 
+    if result.get("nothing_to_read"):
+        return "ok", str(result["nothing_to_read"]), 0
+
     read = _READ.get(row.kind)
     if read is None:
         return ("partial", errors[0], len(errors)) if errors else ("ok", None, 0)

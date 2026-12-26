@@ -17,6 +17,8 @@
  * same place, on sale, a week later. It is asked the same question now, in its own words.
  */
 
+import { pcTime } from "../../components/format.ts";
+
 /** The skip's code for a release of a number a buyer may have (`possession.WITH_A_BUYER`). */
 export const WITH_A_BUYER = "account.with_a_buyer";
 
@@ -61,7 +63,27 @@ export function askedBeforeRelease(skipped: readonly BulkSkip[]): BulkSkip[] {
 export function bulkHint(skipped: readonly BulkSkip[], fallback: string | null): string | null {
   const said = skipped.filter((skip) => skip.code !== WITH_A_BUYER);
   if (said.length === 0) return fallback;
-  return `${said.length} skipped: ${said[0].reason}`;
+  return `${said.length} skipped: ${pcTime(said[0].reason)}`;
+}
+
+/** The toast for a bulk click. One that changed nothing is not a success: every row refused used
+ *  to be a green tick over *0 accounts queued* (`todo.md` §53, 14). */
+export function bulkSaid(
+  result: { changed: number; skipped: readonly BulkSkip[] },
+  verb: string,
+  hint: string | null,
+): { tone: "success" | "error"; title: string; body: string | undefined } {
+  if (result.changed === 0)
+    return {
+      tone: "error",
+      title: "Nothing was changed",
+      body: bulkHint(result.skipped, null) ?? undefined,
+    };
+  return {
+    tone: "success",
+    title: `${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`,
+    body: bulkHint(result.skipped, hint) ?? undefined,
+  };
 }
 
 /** Why a one-number move did not happen, in the server's words, or `null` when it did.

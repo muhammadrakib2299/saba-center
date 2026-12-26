@@ -26,7 +26,7 @@ export const HELD_ASIDE_REASON: Record<string, string> = {
   bad_sidecar: "A details file that could not be read",
   bad_session: "A session file that could not be read",
   legacy_marker: "An old-format marker, not an account",
-  collision: "A number already held, with different files",
+  collision: "A pair that names two numbers: the file name says one, its .json another",
   dead_session: "Telegram holds no sign-in for it any more",
   banned_account: "Telegram says the account is banned",
 };

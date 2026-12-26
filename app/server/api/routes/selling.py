@@ -16,7 +16,7 @@ from ...domain.states import (
     OfferState,
     Verdict,
 )
-from ...infra.db import utcnow
+from ...infra.db import in_parts, utcnow
 from ...infra.models import (
     Account,
     BuyerCountryPrice,
@@ -542,14 +542,14 @@ def overview(
     )
     if payload.countries:
         stmt = stmt.where(Account.country_iso.in_([c.lower() for c in payload.countries]))
-    if payload.phones:
-        stmt = stmt.where(Account.phone.in_(payload.phones))
+    phones = list(dict.fromkeys(payload.phones))
+    asked = [stmt.where(Account.phone.in_(part)) for part in in_parts(phones)] or [stmt]
 
-    stock = {
-        iso: count
-        for iso, count in session.execute(stmt.group_by(Account.country_iso)).all()
-        if iso
-    }
+    stock: dict[str, int] = {}
+    for one in asked:
+        for iso, count in session.execute(one.group_by(Account.country_iso)).all():
+            if iso:
+                stock[iso] = stock.get(iso, 0) + count
     grid = pricing.matrix(session, stock)
     return SellOverviewOut(**grid, sellable_total=sum(stock.values()))
 

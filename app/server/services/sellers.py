@@ -783,12 +783,14 @@ def note_signed_out(phone: str, who) -> None:
         if row is None or not row.authorized:
             return
         row.authorized = False
-        row.last_error = (
-            "Telegram is asking this account for its cloud password — reconnect it and "
-            "enter the password."
-            if who.outcome is VerifyOutcome.NEEDS_2FA
-            else "Signed out at Telegram's end — reconnect this account to use it."
-        )
+        row.last_error = {
+            VerifyOutcome.NEEDS_2FA: (
+                "Telegram is asking this account for its cloud password — reconnect it and "
+                "enter the password."
+            ),
+            # Nothing brings it back, so it is not told to reconnect.
+            VerifyOutcome.BANNED: "Telegram has banned this account.",
+        }.get(who.outcome, "Signed out at Telegram's end — reconnect this account to use it.")
         audit.record(
             session,
             action="seller.deauthorized",

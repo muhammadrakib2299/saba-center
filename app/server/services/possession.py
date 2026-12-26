@@ -534,7 +534,13 @@ def answered_up_to(session: Session, phone: str) -> int:
 
 
 def hold_for_an_answer(
-    session: Session, account: Account, offer: Offer, *, because: str, actor: str
+    session: Session,
+    account: Account,
+    offer: Offer,
+    *,
+    because: str,
+    actor: str,
+    ends_the_hold: bool = False,
 ) -> None:
     """*Held*, where a release asks first: the buyer of this offer may have the number.
 
@@ -542,22 +548,43 @@ def hold_for_an_answer(
     over, Telegram's word that our own session is alive, a reset taken back. None of them is the
     buyer's answer. ``because`` is which one it was. The buyer and the offer follow it, so the
     row says whose chat to read. A hand-sale that had ended is opened again for that person.
+
+    A number that is held already keeps the reason it has, which can be a person's.
+    ``ends_the_hold`` is for a caller whose own hold that is and who has just ended it: the hub's,
+    of a lease it granted again. The question then takes the place of that reason.
     """
     if offer.state is OfferState.ABORTED:
         from . import manual_sales  # it imports this module
 
         manual_sales.ask_again(session, offer, actor=actor)
-    inventory.set_availability(
-        session,
-        account,
-        Availability.HELD,
-        reason=(
-            f"{because}, and {_buyer_name(session, offer)} may have this number (offer "
-            f"#{offer.id} is not closed); check the buyer's chat, then record the sale or "
-            "release the number"
-        ),
-        actor=actor,
+    reason = (
+        f"{because}, and {_buyer_name(session, offer)} may have this number (offer "
+        f"#{offer.id} is not closed); check the buyer's chat, then record the sale or "
+        "release the number"
     )
+    if ends_the_hold and account.availability is Availability.HELD:
+        before, account.held_reason = account.held_reason, reason
+        account.updated_at = utcnow()
+        audit.account_event(
+            session,
+            account_id=account.id,
+            kind=AccountEventKind.HELD,
+            from_state=Availability.HELD.value,
+            to_state=Availability.HELD.value,
+            actor=actor,
+            detail={"reason": reason, "reason_before": before},
+        )
+        audit.record(
+            session,
+            action="account.held",
+            actor=actor,
+            entity_type="account",
+            entity_id=account.phone,
+            before={"availability": Availability.HELD.value, "reason": before},
+            after={"availability": Availability.HELD.value, "reason": reason},
+        )
+        return
+    inventory.set_availability(session, account, Availability.HELD, reason=reason, actor=actor)
 
 
 def _buyer_name(session: Session, offer: Offer | None) -> str:

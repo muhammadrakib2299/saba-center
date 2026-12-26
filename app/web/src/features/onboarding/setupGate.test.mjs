@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { setupState, waitsForSetup } from "./setupGate.ts";
+import {
+  checklistShown,
+  finishedHere,
+  rememberFinished,
+  setupState,
+  waitsForSetup,
+} from "./setupGate.ts";
 
 const step = (key, done) => ({ key, done, count: done ? 1 : 0, to: "/" });
 const onboarding = (telegram, proxy, setupDoneAt = null) => ({
@@ -65,4 +71,42 @@ test("a failed read keeps the app waiting on a PC, not open (S11)", () => {
   assert.equal(waitsForSetup(null, { onAServer: true, mustChangePassword: false }), false);
   // A temporary password is refused the read; the shell sends that person to My account.
   assert.equal(waitsForSetup(null, { onAServer: false, mustChangePassword: true }), false);
+});
+
+test("a PC where setup was finished once opens on a failed read too", () => {
+  const pc = { onAServer: false, mustChangePassword: false };
+  const store = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => store.get(key) ?? null,
+    setItem: (key, value) => store.set(key, value),
+  };
+  try {
+    assert.equal(waitsForSetup(null, { ...pc, finishedHere: finishedHere() }), true, "never seen finished");
+    rememberFinished(onboarding(true, false));
+    assert.equal(finishedHere(), false, "half a setup is not remembered");
+    rememberFinished(onboarding(true, true, "2026-11-25T08:00:00.000Z"));
+    assert.equal(waitsForSetup(null, { ...pc, finishedHere: finishedHere() }), false);
+    globalThis.localStorage = {
+      getItem: () => { throw new Error("blocked"); },
+      setItem: () => { throw new Error("blocked"); },
+    };
+    rememberFinished(onboarding(true, true, "2026-11-25T08:00:00.000Z"));
+    assert.equal(finishedHere(), false, "a browser that keeps nothing is asked again, not broken");
+  } finally {
+    delete globalThis.localStorage;
+  }
+});
+
+test("a connection lost after setup brings the checklist back, hidden or not", () => {
+  const finished = "2026-11-25T08:00:00.000Z";
+  const shown = (data, more) => checklistShown(data, { hidden: false, asked: false, ...more });
+  assert.equal(shown(undefined), false);
+  assert.equal(shown({ ...onboarding(true, true, finished), complete: true }), false);
+  assert.equal(shown({ ...onboarding(true, true, finished), complete: true }, { asked: true }), true);
+  assert.equal(shown({ ...onboarding(true, true, finished), complete: false }, { hidden: true }), false);
+  // Prices or an import not done yet stay hidden; the two connections do not.
+  assert.equal(shown({ ...onboarding(false, true, finished), complete: false }, { hidden: true }), true);
+  assert.equal(shown({ ...onboarding(true, false, finished), complete: false }, { hidden: true }), true);
+  // Before setup was ever finished there is nothing lost: Hide is kept.
+  assert.equal(shown({ ...onboarding(false, true), complete: false }, { hidden: true }), false);
 });

@@ -229,12 +229,10 @@ def test_a_new_buyer_that_gives_no_price_does_not_turn_the_pass_red(session, sai
     ("raised", "is_error"),
     [
         (ValueError("Could not find the input entity for PeerUser(user_id=1)"), False),
-        (FloodWait("Telegram is asking us to wait 30s.", retry_after_s=30), True),
         (TimeoutError("no answer in time"), True),
     ],
 )
 def test_only_a_bot_never_opened_is_excused_and_not_a_fault(session, raised, is_error):
-    """A new buyer is no reason to be quiet about a wait Telegram asks for."""
 
     class _Raises(_Says):
         async def send(self, peer, text):
@@ -245,6 +243,22 @@ def test_only_a_bot_never_opened_is_excused_and_not_a_fault(session, raised, is_
     report = price_sync.SyncReport()
     asyncio.run(price_sync._ask(_Raises(), targets["elite_tg"], report, actor="test"))
     assert (len(report.errors), len(report.skipped)) == ((1, 0) if is_error else (0, 1))
+
+
+def test_a_wait_telegram_asks_for_is_the_accounts_and_no_buyers_error(session):
+    """A new buyer is no reason to be quiet about it: the wait leaves `_ask` whole, and the pass
+    ends through it with the figure on the account (`sync_all`)."""
+
+    class _Waits(_Says):
+        async def send(self, peer, text):
+            raise FloodWait("Telegram is asking us to wait 30s.", retry_after_s=30)
+
+    targets = {t["key"]: t for t in price_sync._price_targets(session)}
+    session.commit()
+    report = price_sync.SyncReport()
+    with pytest.raises(FloodWait):
+        asyncio.run(price_sync._ask(_Waits(""), targets["elite_tg"], report, actor="test"))
+    assert (report.errors, report.skipped) == ([], [])
 
 
 def test_a_buyer_that_gave_prices_before_or_sells_live_is_still_an_error(session):

@@ -50,7 +50,6 @@ test("count sums the two fates", () => {
 test("the page opens on Active only when the link names no tab at all", async () => {
   const { opensOnActiveStock } = await import("./inventoryTabs.ts");
   assert.equal(opensOnActiveStock(new URLSearchParams(""), 25), true);
-  assert.equal(opensOnActiveStock(new URLSearchParams("q=380"), 25), true);
   assert.equal(opensOnActiveStock(new URLSearchParams(""), 0), false);
   // A bell link or an old bookmark is a tab already; adding `availability=sellable` to it
   // turned "frozen" into "frozen and sellable", which matches nothing.

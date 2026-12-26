@@ -47,6 +47,8 @@ import { ImportReportModal } from "./ImportReportModal";
 import { ImportWizard } from "./ImportWizard";
 import { IncomingDeliveriesCard } from "./IncomingDeliveriesCard";
 import { scanPollMs } from "./runFollow";
+import { rescanSaid } from "./scanWords";
+import { WHERE } from "./batchWords";
 import { useImportRun } from "./useImportRun";
 import { problemDetail } from "./vocabulary";
 
@@ -82,24 +84,16 @@ export function ImportsPage() {
     mutationFn: () => api.importRescan(modalId as number),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ["import-scan", modalId] });
-      toast.success("Scan queued", `${result.verify_queued} account(s) will be dialled again.`);
+      const said = rescanSaid(result);
+      toast.success(said.title, said.body);
     },
     onError: (error) => toast.error("Could not queue that scan", problemDetail(error)),
   });
 
-  const openAccounts = (importId: number) => navigate(`/inventory?import=${importId}`);
-  /** Where a refused number lives: Inventory's **Dead** tab, as a row, with its country and
-   *  Telegram's own verdict in the note. It used to be a tab on *this* page listing the two
-   *  files each rejection left behind, then a *Refused* tab of its own on Inventory — and since
-   *  **D69** it is simply an account that has been set aside, in the same bucket as the ones the
-   *  operator sets aside by hand, because "Telegram holds no authorisation" and "dead" are one
-   *  fact and were two screens. */
-  const openRefused = () => navigate("/inventory?disposition=dead");
-  /** Where a number the scan found a cloud password on now is (D84): parked, reset queued. */
-  const openTwofaWaiting = () => navigate("/inventory?twofa_waiting=true");
-  /** The cloud-password-wall sessions (§240): in 2FA Waiting (todo.md §3), marked *never signed
-   *  in* — no reset is possible from inside the app, so unrecoverable here. */
-  const openWall = () => navigate("/inventory?twofa_wall=true");
+  /** The accounts of one batch in Inventory: all of them, or one part of its card. A refused
+   *  number is a row there too, under *Dead* with Telegram's own words (**D69**). */
+  const openAccounts = (importId: number, part?: string) =>
+    navigate(`/inventory?import=${importId}${part ? `&${WHERE[part] ?? ""}` : ""}`);
 
   return (
     <Page>
@@ -118,16 +112,10 @@ export function ImportsPage() {
             }}
           />
 
-          {/* ------------------------------------------------------------ wizard
-              Bounded and scrolling inside itself: the review table and the health scan can
-              both grow past a laptop screen, and the history below must not be pushed off
-              the bottom to make room for them. */}
+          {/* ------------------------------------------------------------ wizard */}
           <Panel
-            title="Take delivery"
+            title="Import accounts"
             icon={<Icon.Imports size={13} {...ICON} />}
-            hint={
-              run.stage === "source" ? "see what a folder holds before you take it" : undefined
-            }
             tourId="import-form"
             bodyClassName="p-0"
             className="shrink-0"
@@ -140,15 +128,7 @@ export function ImportsPage() {
               )
             }
           >
-            <div className="scroll-area max-h-[min(56vh,620px)]">
-              <ImportWizard
-                run={run}
-                onOpenAccounts={openAccounts}
-                onOpenRefused={openRefused}
-                onOpenTwofaWaiting={openTwofaWaiting}
-                onOpenWall={openWall}
-              />
-            </div>
+            <ImportWizard run={run} onOpenAccounts={openAccounts} />
           </Panel>
 
           {/* Every import in flight, in the order it will be taken (D264). */}
@@ -216,10 +196,7 @@ export function ImportsPage() {
           onClose={run.closeReport}
           onRescan={() => modalRescan.mutate()}
           rescanPending={modalRescan.isPending}
-          onOpenAccounts={() => openAccounts(run.modalReport!.import_id)}
-          onOpenRefused={openRefused}
-          onOpenTwofaWaiting={openTwofaWaiting}
-          onOpenWall={openWall}
+          onOpenAccounts={(part) => openAccounts(run.modalReport!.import_id, part)}
         />
       )}
     </Page>

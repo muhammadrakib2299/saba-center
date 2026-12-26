@@ -54,7 +54,7 @@ import {
 import { CleanupPanel } from "./Cleanup";
 import { LanesTab } from "./Lanes";
 import { SiteSettingsTab } from "./SiteSettings";
-import { duration } from "../../components/format";
+import { duration, momentLabel } from "../../components/format";
 import { useCan, useOnAServer } from "../account/session";
 import { AiSettingsTab } from "../ai/AiSettingsTab";
 
@@ -324,7 +324,7 @@ function ScheduleTab({
             tip={
               (row.last_error ? `It gave up: ${row.last_error}` : "Its last run gave up.") +
               (row.last_ok_at
-                ? ` It last worked ${new Date(row.last_ok_at).toLocaleString()}.`
+                ? ` It last worked ${momentLabel(row.last_ok_at)}.`
                 : " It has not worked since the app has a record of it.") +
               " Settings → Lanes lists the task."
             }

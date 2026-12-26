@@ -182,6 +182,18 @@ def get_session_factory() -> sessionmaker[Session]:
     return _SessionFactory
 
 
+def read_one_moment(session: Session) -> None:
+    """From here to the end of this session's transaction, every read is of one moment.
+
+    SQLite's driver opens a transaction at the first write and not before, so each SELECT reads
+    the database as it is at that SELECT, and two of them in one request can be of two moments.
+    For an answer whose parts are held against each other, and that writes nothing.
+    """
+    connection = session.connection()
+    if connection.dialect.name == "sqlite" and not connection.connection.in_transaction:
+        connection.exec_driver_sql("BEGIN")
+
+
 @contextmanager
 def session_scope() -> Iterator[Session]:
     """One use case, one transaction."""

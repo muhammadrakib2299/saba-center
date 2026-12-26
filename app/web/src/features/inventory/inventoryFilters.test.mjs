@@ -28,8 +28,8 @@ test("resolveSort lets client-side col.sort win over the default server sort", (
 });
 
 test("applySort writes server keys to sort and client keys to col.sort", () => {
-  const p1 = applySort(new URLSearchParams("page=3"), { key: "worth", dir: "desc" });
-  assert.equal(p1.get("col.sort"), "-worth");
+  const p1 = applySort(new URLSearchParams("page=3"), { key: "sold_how", dir: "desc" });
+  assert.equal(p1.get("col.sort"), "-sold_how");
   assert.equal(p1.get("sort"), null);
   assert.equal(p1.get("page"), null);
 

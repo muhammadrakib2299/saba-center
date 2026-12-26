@@ -30,8 +30,8 @@ export type DeliveryState = { label: string; tone: "good" | "warn" | "neutral"; 
 
 /** A delivery's state as the tab shows it. A pending one whose import stopped part way says so:
  *  accepting it again imports the rest (review I4). */
-export function deliveryState(delivery: DeliveryLike): DeliveryState {
-  if (delivery.hub) return hubState(delivery.hub);
+export function deliveryState(delivery: DeliveryLike, hubClosed = false): DeliveryState {
+  if (delivery.hub) return hubState(delivery.hub, hubClosed);
   if (delivery.status === "accepted") {
     return { label: "imported", tone: "good", hint: "Accepted and handed to an import" };
   }
@@ -46,7 +46,7 @@ export function deliveryState(delivery: DeliveryLike): DeliveryState {
 
 /** What is on its way to the hub -- a client's delivery from center, or an import from a
  *  desktop (D235): where it is, and how it came out there. */
-export function hubState(hub: HubHandoff): DeliveryState {
+export function hubState(hub: HubHandoff, closed = false): DeliveryState {
   if (hub.state === "done") {
     const counts = hub.accounts;
     const said = counts
@@ -74,6 +74,13 @@ export function hubState(hub: HubHandoff): DeliveryState {
   }
   if (hub.state === "parked") {
     return { label: "parked", tone: "warn", hint: hub.error || "The hub refused it. Put it right, then send it again" };
+  }
+  if (closed) {
+    return {
+      label: "waits for the hub",
+      tone: "neutral",
+      hint: "The hub is closed. It is sent by itself once the hub answers again, and is this computer's until then",
+    };
   }
   return {
     label: "going to the hub",

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { QueryClient } from "@tanstack/query-core";
 
@@ -288,4 +289,13 @@ test("late results for an older filter stay in that query cache, not the current
   assert.equal(client.getQueryData(currentKey).label, "current");
   assert.equal(client.getQueryData(oldKey).label, "late old result");
   client.clear();
+});
+
+test("the page holds its rows against the counts that came with them", () => {
+  const page = readFileSync(new URL("./InventoryPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /api\.accounts\(\{ \.\.\.query, with_counts: true \}\)/);
+  assert.match(page, /const counts = accounts\.data\?\.counts \?\? stats\.data;/);
+  assert.match(page, /inventorySnapshotState\(\{\s+stats: counts,/);
+  // Nothing on the page reads the other request's counts beside them.
+  assert.equal(page.match(/stats\.data/g).length, 1);
 });

@@ -7,18 +7,16 @@
  * translation of something the backend already says; nothing invents a state.
  */
 
-import type { ReactNode } from "react";
-
-import type { ImportReport, ImportScan, ImportSummary } from "../../api/client";
+import type { ImportReport, ImportScan } from "../../api/client";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
-  Stat,
   cx,
   problemOf,
   type Tone,
 } from "../../components/ui";
 import { Tooltip } from "../../components/tooltip";
+import { passwordWords, signInWords } from "./batchWords";
 import { folderParts } from "./manyFolders";
 
 /* ============================================================ error messages */
@@ -46,6 +44,7 @@ export const PREVIEW_LABEL: Record<string, string> = {
   reimport: "re-import",
   resolves_orphan: "completes a pair",
   orphan: "half a pair",
+  two_numbers: "two numbers",
   unreadable: "unreadable",
   incomplete: "cannot dial",
   legacy: "legacy marker",
@@ -57,13 +56,14 @@ export const PREVIEW_TONE: Record<string, Tone> = {
   reimport: "good",
   duplicate: "neutral",
   orphan: "warn",
+  two_numbers: "warn",
   legacy: "warn",
   unreadable: "bad",
   incomplete: "bad",
 };
 
 /**
- * The pre-scan's five groups, in the order a person triages them.
+ * The pre-scan's groups, in the order a person triages them.
  *
  * `resolves_orphan` is folded into **new** on purpose: it is a pair that will enter stock,
  * which is the only distinction that changes what the operator does next. The preview
@@ -74,6 +74,7 @@ export const PREVIEW_GROUPS = [
   { key: "new", label: "New", tone: "good" as Tone, statuses: ["new", "resolves_orphan", "reimport"] },
   { key: "duplicate", label: "Already held", tone: "neutral" as Tone, statuses: ["duplicate"] },
   { key: "orphan", label: "Half a pair", tone: "warn" as Tone, statuses: ["orphan"] },
+  { key: "two_numbers", label: "Two numbers", tone: "warn" as Tone, statuses: ["two_numbers"] },
   { key: "incomplete", label: "Cannot dial", tone: "bad" as Tone, statuses: ["incomplete"] },
   { key: "unreadable", label: "Unreadable", tone: "bad" as Tone, statuses: ["unreadable", "legacy"] },
 ] as const;
@@ -90,7 +91,7 @@ export const EXIT_LABEL: Record<string, string> = {
   refused: "refused",
   unreachable: "not answering",
   dns_failed: "will not resolve",
-  no_proxy: "no proxy — your own IP",
+  no_proxy: "no proxy in its file",
   unsupported: "unsupported type",
   not_connected: "proxy account not connected — not dialled",
 };
@@ -134,7 +135,7 @@ export const VERDICT_LABEL: Record<string, string> = {
   banned: "banned",
   needs_2fa: "cloud password",
   unreachable: "unreachable",
-  // Not dialled: it would have gone out from this machine's own IP (review T2).
+  // Nothing dials an account that has no exit (review T2, D99).
   no_exit: "no exit — not dialled",
   // The session signs in, but as a different number than the pair is saved under (review I7).
   wrong_number: "another number's session",
@@ -240,15 +241,6 @@ export function duration(startedAt: string, finishedAt: string | null): string {
   return elapsed(new Date(finishedAt).getTime() - new Date(startedAt).getTime());
 }
 
-/** The three ways a delivery can end, for the history row's bar. */
-export function outcomeParts(row: ImportSummary) {
-  return [
-    { label: "admitted", value: row.admitted, color: "var(--c-good)" },
-    { label: "already held", value: row.duplicates_skipped, color: "var(--c-line-strong)" },
-    { label: "dead or broken", value: row.refused, color: "var(--c-warn)" },
-  ];
-}
-
 /* ================================================================ verdict */
 
 /** What actually happened, said in the order it matters: admitted, then why not. */
@@ -281,34 +273,24 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
   const admitted = scan?.admitted ?? report?.imported ?? 0;
   const custody = scan?.total ?? report?.found ?? 0;
   const rejected = scan?.rejected ?? 0;
-  // Admitted, and parked: a number the scan found a cloud password on is inventory that
-  // cannot go out for a week, and a verdict that calls it "proved it still signs in" without
-  // saying so is the sentence that sent the operator to *Active* to look for it.
-  const locked = scan?.outcomes?.needs_2fa ?? 0;
-  const parked =
-    locked > 0
-      ? ` ${locked} ${locked === 1 ? "carries" : "carry"} a cloud password nobody here holds and ${
-          locked === 1 ? "is" : "are"
-        } in 2FA Waiting with the reset queued.`
-      : "";
-  // Known before the dial: the registrator saved these at the cloud-password wall and never
-  // signed in (§240). Said beside the refusal, so "Telegram refused 36" does not read as
-  // thirty-six sessions that died since the delivery — **and not as a subset of it**, which
-  // it was worded as and is not: this is counted over everything the delivery brought in,
-  // the refusal is counted after the dial, and a wall session that verifies alive is in the
-  // first and not the second.
+  // Kept, and parked: a number with a cloud password in the way cannot go out yet.
+  const waits = passwordWords(scan);
+  const parked = waits && ` ${waits}`;
+  // Known before the dial: the registrator saved these at the cloud-password wall and never signed
+  // in (§240). Said beside the refusal and **not as a part of it**: this is counted over everything
+  // the delivery brought in, the refusal after the dial.
   const walled = scan?.twofa_wall ?? 0;
   const atTheWall =
     walled > 0
-      ? ` ${walled} of the numbers this delivery brought in ${walled === 1 ? "was" : "were"} saved at the cloud-password wall by the registrator — never signed in.`
+      ? ` ${walled} ${walled === 1 ? "was" : "were"} saved at the password wall and never signed in.`
       : "";
 
   if (report && report.imported === 0 && report.found > 0) {
     return {
       tone: "neutral" as const,
       icon: <Icon.Ok size={18} {...ICON} />,
-      title: "Nothing new arrived",
-      body: "Every item was already held or could not be paired, as for a folder imported before",
+      title: "Nothing new in this folder",
+      body: "Every account was here already, or could not be paired",
     };
   }
   // The operator stopped the scan (2026-11-09): the rows not dialled are neither admitted
@@ -326,27 +308,30 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
       }; the ${stopped} not dialled ${stopped === 1 ? "stays" : "stay"} unverified until Scan again.${parked}`,
     };
   }
+  const deadAre = "Their files are kept, and each is in Inventory under Dead with the reason.";
   if (custody > 0 && admitted === 0) {
     return {
       tone: "bad" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
       title: `None of the ${custody} could be kept`,
-      body: `Telegram refused ${rejected || custody}.${atTheWall} Each is on Inventory under Dead, with Telegram's words on the row and its files kept — nothing was lost, but there is no new stock.`,
+      body: `Telegram refused ${rejected || custody}. ${deadAre}${atTheWall}`,
     };
   }
   if (rejected > 0) {
     return {
       tone: "warn" as const,
       icon: <Icon.Alert size={18} {...ICON} />,
-      title: `${admitted} of ${custody} admitted`,
-      body: `Telegram refused ${rejected}.${atTheWall} Custody and admission are separate: the pairs were copied safely, and the refused ones are on Inventory under Dead, with Telegram's words on each row.${parked}`,
+      title: `${admitted} of ${custody} kept`,
+      body: `Telegram refused ${rejected}. ${deadAre}${atTheWall}${parked}`,
     };
   }
+  // Every one is in stock, and *signs in* is said only of those that did: an exit that did not
+  // answer leaves an account unproved, and nobody has refused it (`signInWords`).
   return {
     tone: "good" as const,
     icon: <Icon.Ok size={18} {...ICON} />,
-    title: admitted === custody ? `All ${custody} admitted` : `${admitted} of ${custody} admitted`,
-    body: `Every account Telegram accepted is in inventory and has proved it still signs in.${parked}`,
+    title: admitted === custody ? `All ${custody} kept` : `${admitted} of ${custody} kept`,
+    body: [signInWords(scan), waits].filter(Boolean).join(" "),
   };
 }
 
@@ -397,25 +382,4 @@ export function FolderName({ path, className }: { path: string; className?: stri
       </span>
     </Tooltip>
   );
-}
-
-/** A figure with a caption. The report modal's unit of measure. */
-export function Tile({
-  label,
-  value,
-  sub,
-  tone = "ink",
-  onClick,
-  title,
-}: {
-  label: string;
-  value: ReactNode;
-  sub?: ReactNode;
-  tone?: "ink" | "good" | "warn" | "bad" | "neutral" | "faint" | "accent";
-  onClick?: () => void;
-  title?: string;
-}) {
-  // The import's figures are the app's own tiles (`Stat`), not a second look-alike.
-  const statTone = tone === "ink" || tone === "faint" ? "neutral" : tone;
-  return <Stat label={label} value={value} sub={sub} tone={statTone} onClick={onClick} hint={title} />;
 }

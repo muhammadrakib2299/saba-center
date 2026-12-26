@@ -199,6 +199,56 @@ def refuse_unusable(session: Session, provider: str) -> None:
         raise ConflictError(f"{NAMES[provider]} cannot be used: {reason}.", code="proxy.provider")
 
 
+def usable(session: Session) -> list[str]:
+    """The proxy accounts an exit can be composed from right now, the default one first."""
+    default = proxy_provider.default_provider(session)
+    ready = [
+        key
+        for key in PROVIDERS
+        if (_nodemaven_reason() if key == NODEMAVEN else _kookeey_reason(session)) is None
+    ]
+    return sorted(ready, key=lambda key: key != default)
+
+
+def give_one(
+    session: Session, account: Account, *, asked_by: str, scan_conversations: bool = False
+) -> str | None:
+    """Queue an exit for an account that arrived with none → the provider, or ``None``.
+
+    An account with no exit is never dialled (**D99**), and a pair whose file names no proxy, or
+    whose file was built here, has none: it was taken in and stayed *no exit* until a person
+    gave it one (``todo.md`` §52, 3). The import asks here once its check has answered so.
+
+    Nothing is raised and nothing is said for an account that may not be given one: with no
+    proxy account connected, or no country to look in, *no exit* is already its answer.
+    ``asked_by`` is part of the task's key, so one import asks once. ``scan_conversations``
+    goes with it: the import wants the chats of what signs in read, and this account signs in
+    for the first time through that task.
+    """
+    from ..worker import enqueue
+
+    for provider in usable(session):
+        try:
+            refuse_move(session, account, provider)
+        except (ConflictError, ValidationError):
+            continue
+        if _moving_already(session, account):
+            return provider
+        enqueue(
+            session,
+            TASK,
+            {
+                "phone": account.phone,
+                "provider": provider,
+                "scan_conversations": scan_conversations,
+            },
+            idempotency_key=f"exit:{asked_by}:{account.phone}",
+            account_id=account.id,
+        )
+        return provider
+    return None
+
+
 # --------------------------------------------------------------------------- composing
 
 

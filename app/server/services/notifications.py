@@ -38,7 +38,7 @@ from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.states import Availability, Liveness, OfferState, RunState, Verdict
-from ..infra.db import utcnow
+from ..infra.db import in_parts, utcnow
 from ..infra.models import (
     Account,
     AuditEvent,
@@ -161,10 +161,11 @@ def _inventory_for(session: Session, phones: list[str]) -> str:
     tabs = sorted(
         {
             str(availability)
+            for part in in_parts(phones)
             for availability in session.scalars(
-                select(Account.availability).where(
-                    Account.phone.in_(phones), Account.deleted_at.is_(None)
-                )
+                select(Account.availability)
+                .where(Account.phone.in_(part), Account.deleted_at.is_(None))
+                .distinct()
             )
             if availability is not None
         }

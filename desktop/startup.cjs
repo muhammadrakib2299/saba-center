@@ -132,7 +132,7 @@ function howItEnded({ code, signal }) {
  *   { kind: "launch", error }       the server could not be started at all
  *   { kind: "exit", code, signal }  it stopped before it answered
  *   { kind: "timeout" }             it has not answered within the wait
- *   { kind: "unhealthy", status }   it answers, with an error
+ *   { kind: "unhealthy", status }   it answers, with an error; `lately`, only since a moment
  *   { kind: "stopped", code, signal } it stopped while the app was open
  *   { kind: "other", error }        anything else before it started
  *
@@ -226,10 +226,15 @@ function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null
       words = {
         message: "Saba Center's local service started, but answers with an error.",
         detail:
-          `It is running, and asked whether it is ready it answered with error ${ending.status} ` +
-          "each time. Why is written in its own log, app.jsonl, in the folder below." +
+          (ending.lately
+            ? `It is running, and its last answer was error ${ending.status}. You can keep ` +
+              "waiting: it may still become ready. Why"
+            : `It is running, and asked whether it is ready it answered with error ${ending.status} ` +
+              "each time. Why") +
+          " is written in its own log, app.jsonl, in the folder below." +
           said +
           where,
+        choices: ending.lately ? ["wait", "folder", "again", "close"] : undefined,
       };
       break;
     case "stopped":
@@ -248,7 +253,7 @@ function whyItDidNotStart(ending, { executable, logs, lines = [], notKept = null
   }
   const choices = words.choices || ["folder", "again", "close"];
   return {
-    type: ending.kind === "timeout" ? "warning" : "error",
+    type: ending.kind === "timeout" || ending.lately ? "warning" : "error",
     title: words.title || "Saba Center could not start",
     message: words.message,
     detail: words.detail,

@@ -10,6 +10,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { EmptyState, Pill, RelativeTime, type Tone } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 export const STATUS_TONE: Record<LoginStatus, Tone> = {
@@ -32,7 +33,7 @@ export const REASON_LABEL: Record<string, string> = {
   twofa_failed: "wrong code",
   rate_limited: "too many attempts",
   vault_locked: "vault was locked",
-  bad_passphrase: "wrong recovery key",
+  bad_passphrase: "wrong recovery key or previous password",
 };
 
 export const LOGOUT_LABEL: Record<string, string> = {
@@ -80,7 +81,7 @@ export function LoginEventsTable({
       width: "112px",
       value: (row) => row.at,
       render: (row) => (
-        <Tooltip tip={new Date(row.at).toLocaleString()}>
+        <Tooltip tip={momentLabel(row.at)}>
           <span className="text-muted">
             <RelativeTime value={row.at} />
           </span>

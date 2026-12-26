@@ -69,6 +69,7 @@ def a_delivery_of_alike_numbers(count: int) -> None:
                     availability=Availability.SELLABLE,
                     liveness=Liveness.ALIVE,
                     verify_result="alive",
+                    last_verified_at=now,
                     api_id=6,
                     api_hash_enc=b"hash",
                     proxy_id=proxy.id,

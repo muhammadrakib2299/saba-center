@@ -135,13 +135,20 @@ export function firstSyncView({
     if (TERMINAL.has(task.state)) return "failed";
     return task.state === "leased" ? "running" : "waiting";
   };
+  const scanEnded = TERMINAL.has(byKind.get("seller_conversation_scan")?.state ?? "");
   const noteOf = (task: TaskState | undefined, status: StageStatus): string | null => {
     if (!task) return null;
     if (status === "running") return runningWords(task);
     // A task the worker put back says why on its row, and it was drawn as a grey *Waiting* with
     // nothing under it: Telegram asked for a wait, the account was in use, or it waits for the
     // scan it reads along (the setup review's S6). One not yet started has nothing to say.
-    if (status === "waiting") return task.error?.trim() ? capitalised(task.error.trim()) : null;
+    // Nor one that was put back for the scan, once the scan has ended: the row keeps its words
+    // until its turn comes, and they stood under a scan that read *Done* for minutes.
+    if (status === "waiting") {
+      const why = task.error?.trim();
+      if (!why || (scanEnded && why.startsWith("waiting for the scan"))) return null;
+      return capitalised(why);
+    }
     return status === "failed" ? (task.note ?? task.error) : task.note;
   };
   const stages = SYNC_STAGES.map((stage): Stage => {
@@ -164,6 +171,19 @@ export function firstSyncView({
     ended,
     percentage: Math.round((ended / SYNC_STAGES.length) * 100),
   };
+}
+
+/**
+ * Whether what is missing is a chat with a buyer's bot, which only the person can start.
+ *
+ * The history step is also *skipped* when the scan failed, and when the account was found signed
+ * out: *open each bot and press Start* helps with neither. The scan says it in its own note, the
+ * only one it has when it did its work.
+ */
+export function noBuyerYet(stages: Pick<Stage, "kind" | "status" | "note">[]): boolean {
+  const of = (kind: string) => stages.find((stage) => stage.kind === kind);
+  const scan = of("seller_conversation_scan");
+  return of("seller_history_sync")?.status === "skipped" && scan?.status === "done" && !!scan.note;
 }
 
 /**

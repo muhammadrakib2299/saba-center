@@ -17,7 +17,7 @@
  */
 
 import { Countdown, useSecondClock } from "./clock";
-import { Pill, RelativeTime, cx, dayLabel, timeLabel } from "./ui";
+import { Pill, RelativeTime, cx, dayLabel, momentLabel, timeLabel } from "./ui";
 import { Tooltip } from "./tooltip";
 
 /** The facts about a sale both screens carry, whatever row they sit on. */
@@ -71,11 +71,11 @@ const VERIFIED_LABEL: Record<VerifiedWord, string> = {
 function verifiedTitle(sale: SaleLike): string | undefined {
   switch (verifiedWord(sale)) {
     case "verified":
-      return `The buyer confirmed the money on ${new Date(sale.verified_at as string).toLocaleString()}.`;
+      return `The buyer confirmed the money on ${momentLabel(sale.verified_at)}.`;
     case "refused":
-      return `The buyer refused this sale on ${new Date(sale.rejected_at as string).toLocaleString()}. Nothing was credited and nothing will be — this is not waiting on anything.`;
+      return `The buyer refused this sale on ${momentLabel(sale.rejected_at)}. Nothing was credited and nothing will be — this is not waiting on anything.`;
     case "blocked":
-      return `The buyer found another device signed in to this number (the registration tool's, as a rule — not this app's, which signed out at the receipt). It checks again 24 hours later and pays then${sale.verification_deadline_at ? `: by ${new Date(sale.verification_deadline_at).toLocaleString()}` : ""} — 437 of 457 such sales on the record were paid exactly then.`;
+      return `The buyer found another device signed in to this number (the registration tool's, as a rule — not this app's, which signed out at the receipt). It checks again 24 hours later and pays then${sale.verification_deadline_at ? `: by ${momentLabel(sale.verification_deadline_at)}` : ""} — 437 of 457 such sales on the record were paid exactly then.`;
     default:
       return "Agreed, and still inside the buyer's verification window. Until the buyer confirms, a price is a promise.";
   }
@@ -255,7 +255,7 @@ export function NotStated() {
  *  read "1d ago", and a row cannot be matched against the buyer's own chat without a clock. */
 export function WhenCell({ value }: { value: string }) {
   return (
-    <Tooltip tip={new Date(value).toLocaleString()}>
+    <Tooltip tip={momentLabel(value)}>
       <span className="flex flex-col leading-tight">
         <span className="text-ink">{dayLabel(value)}</span>
         <span className="text-xs text-faint">
@@ -287,7 +287,7 @@ export function Window({ sale }: { sale: SaleLike }) {
         at={sale.verified_at}
         word="verified"
         tone="text-good"
-        title={`The buyer confirmed the money at ${new Date(sale.verified_at).toLocaleString()}.`}
+        title={`The buyer confirmed the money at ${momentLabel(sale.verified_at)}.`}
       />
     );
 
@@ -300,7 +300,7 @@ export function Window({ sale }: { sale: SaleLike }) {
         at={sale.rejected_at}
         word="refused"
         tone="text-bad"
-        title={`Refused on ${new Date(sale.rejected_at).toLocaleString()}. There is no window left to wait out.`}
+        title={`Refused on ${momentLabel(sale.rejected_at)}. There is no window left to wait out.`}
       />
     );
 
@@ -348,7 +348,7 @@ function LiveWindow({ sold_at, deadline_at }: { sold_at: string; deadline_at: st
   const nowMs = useSecondClock();
   const deadline = Date.parse(deadline_at);
   const left = deadline - nowMs;
-  const stamp = new Date(deadline_at).toLocaleString();
+  const stamp = momentLabel(deadline_at);
 
   // How much of the buyer's *own* window has gone: "overdue 7h" against TG-Lion's eighteen
   // hours and against TG GET's one hour are different situations. Measured from `sold_at`,

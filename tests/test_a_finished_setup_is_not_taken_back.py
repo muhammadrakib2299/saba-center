@@ -18,6 +18,8 @@ the bell report it; it no longer takes the app away.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
@@ -25,7 +27,7 @@ from test_an_import_keeps_each_files_own_proxy_account import _connect
 from test_the_registrator_reset_timer_is_read_at_import import client  # noqa: F401
 
 from app.server.infra.db import session_scope
-from app.server.infra.models import SellerAccount, SettingRow
+from app.server.infra.models import AuditEvent, SellerAccount, SettingRow
 from app.server.services import onboarding, provider_accounts, proxy_provider
 
 LOCAL = {"x-requested-with": "tg-sell"}
@@ -153,3 +155,27 @@ def test_a_record_that_lost_its_moment_still_counts(ask, value):
 
     assert (done["seller"], done["proxy"]) == (False, False)
     assert body["setup_done_at"], "finished, though nothing is connected now"
+
+
+def _was_connected(action: str, when: str) -> None:
+    with session_scope() as session:
+        session.add(AuditEvent(action=action, actor="operator", at=datetime.fromisoformat(when)))
+
+
+def test_a_setup_finished_before_there_was_a_record_is_found_in_the_audit_trail(ask):
+    """An installation from before D243 whose Telegram account is signed out on the day it
+    updates: nothing was on record, so the journey took its Inventory away."""
+    _was_connected("proxy_provider.connected", "2026-10-08T10:00:00+00:00")
+    _was_connected("seller.connected", "2026-09-01T10:00:00+00:00")
+    _was_connected("proxy_provider.connected", "2026-11-02T10:00:00+00:00")
+    _seller(authorized=False)
+
+    body, done = ask()
+
+    assert (done["seller"], done["proxy"]) == (False, False)
+    assert body["setup_done_at"].startswith("2026-10-08T10:00"), "the day the second one came in"
+
+
+def test_half_a_setup_in_the_audit_trail_is_not_a_finished_one(ask):
+    _was_connected("seller.connected", "2026-09-01T10:00:00+00:00")
+    assert ask()[0]["setup_done_at"] is None

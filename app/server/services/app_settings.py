@@ -316,10 +316,11 @@ DEFINITIONS: tuple[Definition, ...] = (
         section="selling",
         label="Sign other devices out before a hand-over",
         description=(
-            "Right before a number goes to a buyer, sign every other device out of the account "
-            "from the account's own connection and check it is alone. A buyer that finds "
-            "another device refuses to pay and waits a day (TG GET). Off means shared "
-            "accounts are only reported, never cleared."
+            "Sign every other device out of an account for sale, from the account's own "
+            "connection, and check it is alone: every hour, for each one that has been signed "
+            "in here for a day, and again right before a number goes to a buyer. A buyer that "
+            "finds another device refuses to pay and waits a day (TG GET). Off means shared "
+            "accounts are only reported. Clear all data signs them out whatever this says."
         ),
         env_var="TGSELL_SOLE_POSSESSION_BEFORE_HANDOVER",
     ),
@@ -544,8 +545,8 @@ DEFINITIONS: tuple[Definition, ...] = (
         section="workers",
         label="Housekeeping",
         description=(
-            "Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger, "
-            "so one at a time is the honest setting."
+            "Sweeps and the reconcilers. The reconcilers rewrite the ledger, so one at a time "
+            "is the honest setting."
         ),
         env_var="TGSELL_LANE_MAINTENANCE_WIDTH",
         minimum=1,

@@ -1,10 +1,10 @@
 /**
- * Every delivery this installation has taken, and how it went.
+ * Every batch this installation has taken, and how it went.
  *
- * The row's job is one question: *did I gain stock?* It used to answer with four bare
- * numbers, one of which — "Imported" — was the number an operator counts as stock gained and
- * was wrong by 57 on the day this was rewritten. Custody and admission are separate
- * (**D41**), so the row shows the split as a bar and names all three parts under it.
+ * The row's job is one question: *did I gain stock?* It had nine columns, and four of them (*Taken
+ * in*, *Admitted*, *Dead* and the figures under the *Outcome* bar) said the same thing twice. It
+ * opens on five now (D270): which batch, when, which folder, how many accounts, and what became of
+ * them. The rest is in the column menu.
  */
 
 import { useMemo } from "react";
@@ -17,12 +17,15 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, type Column } from "../../components/table";
 import { useToast } from "../../components/toast";
-import { EmptyState, Pill, RelativeTime, dayLabel, problemOf, timeLabel } from "../../components/ui";
-import { cancelledSummary, duration, importStatus, outcomeParts } from "./vocabulary";
+import { EmptyState, Pill, RelativeTime, cx, dayLabel, problemOf, timeLabel } from "../../components/ui";
+import { momentLabel } from "../../components/format";
+import { batchId } from "../../components/batchId";
+import { batchResult } from "./batchWords";
+import { cancelledSummary, duration, importStatus } from "./vocabulary";
 import { hubState } from "./deliveryWords";
 import { Tooltip } from "../../components/tooltip";
 import { offeredHere } from "../account/onAServer";
-import { useOnAServer } from "../account/session";
+import { useLocalMode, useOnAServer } from "../account/session";
 
 /**
  * The glyph at the left of the Source cell, which now opens the folder it names.
@@ -71,6 +74,17 @@ function OpenFolderButton({ id, path }: { id: number; path: string }) {
   );
 }
 
+const number = (n: number) => n.toLocaleString("en-US");
+
+/** The two figures the eye looks for have their colour; what was here before is plain. */
+const FIGURE: Record<string, string> = {
+  kept: "text-good",
+  dead: "text-bad",
+  aside: "text-warn",
+  held: "text-muted",
+  gone: "text-muted",
+};
+
 export function ImportHistory({
   query,
   onOpenReport,
@@ -85,6 +99,8 @@ export function ImportHistory({
   controlsPortal?: Element | null;
 }) {
   const onAServer = useOnAServer();
+  /** The server is closed and this PC works alone (D261): nothing is on its way to the hub. */
+  const hubClosed = useLocalMode();
   const toast = useToast();
   const rows = useMemo(() => query.data ?? [], [query.data]);
   // D235: on a desktop, what an import added goes to the hub too. A parked one waits for a
@@ -105,25 +121,45 @@ export function ImportHistory({
      column: a run that did not complete says so in its Outcome cell. The View menu stays —
      it is the column chooser, and it is one button at the far right. */
 
+  /** Where the batch is on its way to the hub, and *Send again* where the hub refused it. */
+  const hubCell = (row: ImportSummary) => {
+    const state = hubState(row.hub!, hubClosed);
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Pill kind="plain" size="sm" value={state.label} tone={state.tone} title={state.hint} />
+        {row.hub!.state === "parked" && (
+          <button
+            type="button"
+            className="press rounded px-1 text-xs font-medium text-accent hover:underline"
+            disabled={sendAgain.isPending}
+            onClick={(event) => {
+              event.stopPropagation();
+              sendAgain.mutate(row.id);
+            }}
+          >
+            Send again
+          </button>
+        )}
+      </span>
+    );
+  };
+
   const columns: Column<ImportSummary>[] = [
     {
       key: "batch",
-      header: "Batch",
-      title: "The delivery's own number — what every other screen, report and log line calls it.",
-      width: "68px",
+      header: "Batch ID",
+      title: "This batch's own number: five digits, never another batch's, and the same on every screen and in every file.",
+      width: "96px",
       sortable: true,
+      required: true,
       value: (row) => row.id,
-      // Asked for 2026-09-15. The number was on the row object all along and on no column: the
-      // report modal is reached by clicking the row, the report CSV is named for it, the
-      // quarantine rows cite it and `GET /imports/{id}` is the whole API — so *import #11* was
-      // the app's own way of naming a delivery, and the one screen listing deliveries never
-      // said it. Two runs of the same folder on the same day are otherwise told apart only by
-      // a clock, which is a worse handle than a number that never repeats.
-      render: (row) => <span className="font-mono tabular-nums text-muted">#{row.id}</span>,
+      render: (row) => (
+        <span className="font-mono font-semibold tabular-nums text-ink">{batchId(row.id)}</span>
+      ),
     },
     {
       key: "when",
-      header: "Date & time",
+      header: "Imported",
       width: "168px",
       sortable: true,
       required: true,
@@ -132,7 +168,7 @@ export function ImportHistory({
       // separates two runs of the same folder on the same day, and the relative age is what
       // the eye actually reads when scanning for the newest.
       render: (row) => (
-        <Tooltip tip={new Date(row.started_at).toLocaleString()}>
+        <Tooltip tip={momentLabel(row.started_at)}>
           <span className="flex flex-col leading-tight">
             <span className="text-ink">{dayLabel(row.started_at)}</span>
             <span className="text-xs text-faint">
@@ -146,7 +182,7 @@ export function ImportHistory({
     },
     {
       key: "source",
-      header: "Source",
+      header: "Folder",
       ellipsis: true,
       // The folder's own name leads, and the path it came from sits under it in the faint ink.
       //
@@ -185,23 +221,36 @@ export function ImportHistory({
       },
     },
     {
+      key: "found",
+      header: "Accounts",
+      title: "Pairs found in the folder.",
+      width: "96px",
+      align: "right",
+      sortable: true,
+      value: (row) => row.found_pairs,
+      render: (row) => <span className="font-mono tabular-nums text-ink">{number(row.found_pairs)}</span>,
+      total: (all) => number(all.reduce((sum, row) => sum + row.found_pairs, 0)),
+    },
+    {
       key: "outcome",
-      header: "Outcome",
+      header: "Result",
       title:
-        "Where this delivery ended up, counted now rather than at import time: admitted to inventory, already held, dead and broken, or cleared — no longer in either list.",
+        "What became of them, counted now and not at import time: kept in stock, already held, dead, held aside at the import for you to look at, or no longer here (sold and cleaned up, deleted, or taken in again by a later batch).",
       grow: true,
-      width: "268px",
+      width: "300px",
+      total: (all) => {
+        const kept = all.reduce((sum, row) => sum + row.admitted, 0);
+        const dead = all.reduce((sum, row) => sum + row.refused, 0);
+        return `${number(kept)} kept · ${number(dead)} dead`;
+      },
       render: (row) => {
         const state = importStatus(row, row.error);
-        // A run that did not complete has no outcome to draw: the bar would be three empty
-        // segments over a row that never got as far as an answer. The state *is* the outcome
-        // there, so it stands in the same cell rather than in a column of dashes beside every
-        // ordinary row. The quick tabs above still filter on it.
+        // A run that did not complete has no result to draw: the state *is* the result there.
         if (state.key !== "completed") {
           return (
             <span className="flex items-center gap-2">
               <Pill size="sm" kind="plain" value={state.label} tone={state.tone} dot={state.key === "running"} />
-              <span className="truncate text-xs text-faint">
+              <span className="truncate text-xs text-muted">
                 {state.key === "running"
                   ? "copying the folder"
                   : state.key === "cancelled"
@@ -211,104 +260,57 @@ export function ImportHistory({
             </span>
           );
         }
-        const parts = outcomeParts(row);
-        // Custody, minus every number still countable somewhere. It is **not** "still being
-        // checked": a refused account is deleted from inventory and quarantined in the same
-        // breath, so the three parts always sum to `found_pairs` while a scan runs. The gap
-        // opens later — when a quarantined number is marked as seen, or an account is deleted
-        // — and calling that "in progress" would be a spinner over finished work.
-        const gone = Math.max(0, row.found_pairs - row.admitted - row.duplicates_skipped - row.refused);
+        const parts = batchResult(row);
         return (
-          <span className="flex w-full min-w-0 flex-col gap-1 py-0.5">
-            <MiniStack
-              parts={[
-                ...parts.filter((part) => part.value > 0),
-                ...(gone > 0
-                  ? [{ label: "no longer listed", value: gone, color: "var(--c-line-strong)" }]
-                  : []),
-              ]}
-              height={5}
-            />
-            <span className="flex items-baseline gap-x-2 whitespace-nowrap text-xs leading-none text-faint">
-              <span className={row.admitted ? "text-good" : undefined}>
-                <b className="font-mono tabular-nums">{row.admitted}</b> admitted
-              </span>
-              {row.duplicates_skipped > 0 && (
-                <span>
-                  <b className="font-mono tabular-nums">{row.duplicates_skipped}</b> held
+          <span className="flex w-full min-w-0 flex-col gap-1.5 py-0.5">
+            <MiniStack parts={parts} height={5} />
+            <span className="flex items-center gap-x-3 whitespace-nowrap text-xs leading-none text-muted">
+              {parts.length === 0 && <span className="text-faint">no accounts</span>}
+              {parts.map((one) => (
+                <span key={one.key}>
+                  <b className={cx("font-mono tabular-nums", FIGURE[one.key] ?? "text-ink")}>{number(one.value)}</b>{" "}
+                  {one.label}
                 </span>
-              )}
-              <span className={row.refused ? "text-warn" : undefined}>
-                <b className="font-mono tabular-nums">{row.refused}</b> dead
-              </span>
-              {row.twofa_wall > 0 && (
-                <Tooltip tip="Saved at the password wall and never signed in — a fault the delivery arrived with">
-                  <span>
-                    <b className="font-mono tabular-nums">{row.twofa_wall}</b> at the password wall
-                  </span>
-                </Tooltip>
-              )}
-              {gone > 0 && (
-                <Tooltip tip="Numbers this import took in that are in neither list any more — marked as seen in quarantine, or deleted from inventory.">
-                  <span>
-                    <b className="font-mono tabular-nums">{gone}</b> cleared
-                  </span>
-                </Tooltip>
-              )}
-              <span>of {row.found_pairs}</span>
+              ))}
+              {/* The hub only where a person has something to do: *going to the hub* on every row
+                  was a column that said nothing. */}
+              {row.hub?.state === "parked" && hubCell(row)}
             </span>
           </span>
         );
       },
     },
     {
-      key: "found",
-      header: "Taken in",
-      title:
-        "Pairs this import copied into the vault. Taking custody is not the same as being allowed to keep it — see Admitted.",
-      width: "82px",
-      align: "right",
-      sortable: true,
-      value: (row) => row.found_pairs,
-      total: (all) => all.reduce((sum, row) => sum + row.found_pairs, 0),
-    },
-    {
-      key: "admitted",
-      header: "Admitted",
-      title:
-        "Accounts from this import that Telegram accepted and that are still in inventory. Counted now, not at import time.",
-      width: "88px",
+      key: "kept",
+      header: "Kept",
+      defaultHidden: true,
+      title: "Accounts of this batch that Telegram accepted and that are still in Inventory.",
+      width: "80px",
       align: "right",
       sortable: true,
       value: (row) => row.admitted,
-      render: (row) => (
-        <span className={row.admitted ? "font-semibold text-good" : "text-faint"}>{row.admitted}</span>
-      ),
-      total: (all) => all.reduce((sum, row) => sum + row.admitted, 0),
     },
     {
-      key: "duplicates",
-      header: "Already held",
-      width: "100px",
+      // Its own column, and not a figure in *Result*: these are kept or dead too, and a count of
+      // accounts already counted made the parts come to more than the batch.
+      key: "wall",
+      header: "Password wall",
+      defaultHidden: true,
+      title: "Saved at the password wall and never signed in: a fault the delivery arrived with.",
+      width: "120px",
       align: "right",
       sortable: true,
-      defaultHidden: true,
-      value: (row) => row.duplicates_skipped,
-      render: (row) => <span className="text-muted">{row.duplicates_skipped}</span>,
+      value: (row) => row.twofa_wall,
     },
     {
       key: "refused",
       header: "Dead",
-      title:
-        "Numbers from this delivery that turned out to be no good — set aside as dead or banned, whether Telegram refused them or the operator did. Counted now, not at import time.",
-      width: "72px",
+      defaultHidden: true,
+      title: "Accounts of this batch set aside as dead or banned, whether Telegram refused them or you did.",
+      width: "80px",
       align: "right",
       sortable: true,
       value: (row) => row.refused,
-      render: (row) => (
-        <span className={row.refused ? "font-semibold text-warn" : "text-faint"}>{row.refused}</span>
-      ),
-      total: (all) => all.reduce((sum, row) => sum + row.refused, 0),
     },
     // The hub column is a desktop's: center imports nothing of its own into the hub.
     ...(onAServer
@@ -317,37 +319,18 @@ export function ImportHistory({
           {
             key: "hub",
             header: "Hub",
+            defaultHidden: true,
             title:
-              "Where the accounts this import added are on their way to the hub: sealed on this computer and sent, then checked there. They stay this computer's accounts.",
-            width: "150px",
-            value: (row: ImportSummary) => (row.hub ? hubState(row.hub).label : ""),
-            render: (row: ImportSummary) => {
-              if (!row.hub) return <span className="text-faint">—</span>;
-              const state = hubState(row.hub);
-              return (
-                <span className="inline-flex items-center gap-1.5">
-                  <Pill kind="plain" size="sm" value={state.label} tone={state.tone} title={state.hint} />
-                  {row.hub.state === "parked" && (
-                    <button
-                      type="button"
-                      className="press rounded px-1 text-xs font-medium text-accent hover:underline"
-                      disabled={sendAgain.isPending}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        sendAgain.mutate(row.id);
-                      }}
-                    >
-                      Send again
-                    </button>
-                  )}
-                </span>
-              );
-            },
+              "Where the accounts this batch added are on their way to the hub. They stay this computer's accounts.",
+            width: "170px",
+            value: (row: ImportSummary) => (row.hub ? hubState(row.hub, hubClosed).label : ""),
+            render: (row: ImportSummary) => (row.hub ? hubCell(row) : <span className="text-faint">—</span>),
           } satisfies Column<ImportSummary>,
         ]),
     {
       key: "duration",
       header: "Took",
+      defaultHidden: true,
       width: "78px",
       align: "right",
       sortable: true,
@@ -368,7 +351,8 @@ export function ImportHistory({
 
   return (
     <DataTable
-      id="import-history"
+      // A new id with the new columns: what somebody hid or widened in the old nine is not theirs.
+      id="import-batches"
       rows={rows}
       columns={columns}
       getKey={(row) => row.id}

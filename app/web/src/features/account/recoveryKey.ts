@@ -106,10 +106,11 @@ export function recoveryFileText(
  *  it names the file and says where it belongs rather than claiming it was saved. */
 export const AFTER_DOWNLOAD = `Saved as ${RECOVERY_FILE}? Keep it offline: move it to a USB stick, then delete the downloaded copy.`;
 
-/** Said under the key after *Print* (A11): whether a print window opened at all. */
+/** Said under the key after *Print* (A11). `opened` is false only when the browser refused to
+ *  print; true is not a printed page, so the person is asked to look. */
 export function afterPrint(opened: boolean): string {
   return opened
-    ? "Printed? Keep the paper somewhere safe."
+    ? "Printed? Check the paper, and keep it somewhere safe."
     : "The print window did not open here. Copy the key, or download it, instead.";
 }
 
@@ -130,7 +131,7 @@ export function downloadRecoveryKey(recoveryKey: string, madeAt: string | null):
  * Print through a frame of its own, so the printout is the key and nothing of the app. Built with
  * DOM calls and `textContent` only — no markup is ever parsed from a string.
  *
- * **Says whether a print window opened** (A11). It said nothing either way, and whether a hidden
+ * **Says when the browser refused to print** (A11). It said nothing either way, and whether a hidden
  * frame prints at all in the installed window is the one thing no test here can see. The
  * browser's `beforeprint` is it saying printing began; a print refused from here (a frame not
  * allowed to, prints asked too often) comes without one. Chromium sends it as `print()` starts,
@@ -185,12 +186,20 @@ export function printRecoveryKey(recoveryKey: string, madeAt: string | null): Pr
 /* ---------------------------------------------------------- a new key's dialog (A4, D127) */
 
 /** What the server says it did to the backups with a new key (`RecoveryKeyOut`). */
-export type BackupsRewrapped = { backups_rewrapped?: number; backups_left?: string[] };
+export type BackupsRewrapped = {
+  backups_rewrapped?: number;
+  backups_left?: string[];
+  /** Whether the database file was rebuilt without the retired key's row. */
+  old_row_wiped?: boolean;
+};
 
-/** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`),
- *  or the server's word for it when it could not even be looked for. */
+/** The copy an update keeps of the database before it migrates (D241, `app.pre-<revision>.db`,
+ *  or `.db.part` where a start was stopped half way), or the server's word for it when it could
+ *  not even be looked for. */
 export function isAnUpdateCopy(where: string): boolean {
-  return /app\.pre-[^\\/]*\.db$/.test(where) || where === "the copy kept before the last update";
+  return (
+    /app\.pre-[^\\/]*\.db(\.part)?$/.test(where) || where === "the copy kept before the last update"
+  );
 }
 
 /** A backup's own key file (`backup.kind_of`: `key-<stamp>.json`) that the server could not read
@@ -228,7 +237,16 @@ export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string)
   // there to go back to if that update failed, so it is said apart, with what to do about it.
   const copies = left.filter(isAnUpdateCopy);
   const keyFiles = left.filter((where) => !isAnUpdateCopy(where) && isAKeyFile(where));
-  const folders = left.filter((where) => !isAnUpdateCopy(where) && !isAKeyFile(where));
+  // The server's word for all of them, where bringing them under the new key failed outright.
+  const none = left.includes("the backup folder");
+  const folders = left.filter(
+    (where) => !isAnUpdateCopy(where) && !isAKeyFile(where) && where !== "the backup folder",
+  );
+  if (none) {
+    lines.push(
+      "The backups here could not be brought under the new key, so they still open with the old one. Make a new key again.",
+    );
+  }
   if (folders.length > 0) {
     lines.push(
       `Not reached, so still opening with the old key: ${folders.join(", ")}. Make a new key again once ${folders.length === 1 ? "it is" : "they are"} back.`,
@@ -244,8 +262,14 @@ export function whatTheOldKeyStillOpens(answer: BackupsRewrapped, place: string)
       `Could not be brought under the new key, so still opening with the old one: ${copies.join(", ")}, the data as it was before the last update, kept in case that update had to be undone. Once ${place} has run well since the update, delete it.`,
     );
   }
+  if (answer.old_row_wiped === false) {
+    lines.push(
+      "The database was busy, so its file still holds the old key's row, which the right tool could read and the old key open. Make a new key again when nothing is running.",
+    );
+  }
+  const such = place === "this PC" ? ", such as the backup folder on a USB stick," : "";
   lines.push(
-    `A copy taken off ${place} before now, such as the backup folder on a USB stick, still opens with the old key, and what it opens would open today's data too. If the old key was seen, delete those copies.`,
+    `A copy taken off ${place} before now${such} still opens with the old key, and what it opens would open today's data too. If the old key was seen, delete those copies.`,
   );
   return lines;
 }
@@ -307,6 +331,9 @@ export function unsavedKeyLead(
 
 /** A key on screen, and when it was made: what *I saved it* is said of. */
 export type ShownKey = { key: string; madeAt: string | null };
+
+/** A key made at the gate in place of another, with what the old one still opens, in sentences. */
+export type MadeKey = ShownKey & { oldKey?: string[] };
 
 /** The key a sign-in's answer carries, with its moment, or `null` when it carries none. */
 export function keyInAnswer(answer: {

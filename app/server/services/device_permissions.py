@@ -402,6 +402,28 @@ def _get_storage_path() -> Path:
     return data_dir / "device_permissions.json"
 
 
+def _system() -> tuple[str, str, str]:
+    """The system's name, its release and its whole version, as the page shows them.
+
+    On Windows from Windows' own version call. ``platform`` asks the WMI service for the same since
+    Python 3.12, and that query once failed with a fatal exception that ended the process
+    (``bugs.md``, 2026-12-23): not a price for a line of text. Windows 11 still calls itself 10.0
+    and is told by its build.
+    """
+    if sys.platform != "win32":
+        return platform.system(), platform.release(), platform.platform()
+    now = sys.getwindowsversion()
+    major, minor, build = now.major, now.minor, now.build
+    release = "11" if major == 10 and build >= 22000 else str(major)
+    return "Windows", release, f"Windows-{release}-{major}.{minor}.{build}"
+
+
+def _architecture() -> str:
+    if sys.platform != "win32":
+        return platform.machine()
+    return os.environ.get("PROCESSOR_ARCHITEW6432") or os.environ.get("PROCESSOR_ARCHITECTURE", "")
+
+
 def get_real_device_info() -> dict[str, Any]:
     """Inspect the host for its real OS and hardware attributes (read-only)."""
     is_admin = _is_admin()
@@ -417,13 +439,14 @@ def get_real_device_info() -> dict[str, Any]:
         except Exception:
             pass
 
+    name, _release, version = _system()
     return {
-        "os": platform.system(),
-        "os_version": platform.platform(),
-        "machine": platform.node(),
+        "os": name,
+        "os_version": version,
+        "machine": socket.gethostname(),
         "username": getpass.getuser(),
         "platform": sys.platform,
-        "architecture": platform.machine(),
+        "architecture": _architecture(),
         "is_admin": is_admin,
         "python_version": platform.python_version(),
         "screen_resolution": screen_resolution,
@@ -480,10 +503,15 @@ def get_device_permissions() -> dict[str, Any]:
     # The admin-only capabilities that are granted but need elevation the app does not hold, plus
     # whether a "Restart as Administrator" would actually change anything (Windows, not already admin).
     record["admin_capabilities"] = sorted(ADMIN_CAPABILITY_NAMES)
+    # Empty in the installed app, which has no elevated restart to offer (D237), as a check there
+    # says `unavailable` and never `needs_elevation`.
+    installed_app = get_settings().installed_app
     record["needs_elevation"] = sorted(
         c
         for c in ADMIN_CAPABILITY_NAMES
-        if availability.get(c, {}).get("granted") and not availability[c]["available"]
+        if not installed_app
+        and availability.get(c, {}).get("granted")
+        and not availability[c]["available"]
     )
     record["can_elevate"] = can_elevate()
     # The last on-demand verification (POST /system/permissions/verify), if one is stored.
@@ -762,10 +790,10 @@ def _v_command_execution() -> tuple[bool, str]:
 
 
 def _v_system_info() -> tuple[bool, str]:
-    name = platform.system()
+    name, release, _version = _system()
     if not name:
         return False, "no system information available"
-    return True, f"read system info — {name} {platform.release()}".rstrip()
+    return True, f"read system info — {name} {release}".rstrip()
 
 
 def _v_registry_read() -> tuple[bool, str]:

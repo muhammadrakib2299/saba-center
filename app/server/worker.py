@@ -253,6 +253,11 @@ class TaskRanTooLong(Exception):
     the task row says, so it is written for the person who reads the dead-task notice."""
 
 
+#: Kinds whose next try is the hour's own pass. Stopped at the ceiling, one was queued again two
+#: seconds later, and once more after that: every buyer asked three times over three hours.
+_STOPPED_IS_FINAL = frozenset({"sync_prices_all", "sync_buyer_books"})
+
+
 class NotYet(Exception):
     """A handler's work reads what another task makes, and that task has not made it yet.
 
@@ -641,12 +646,13 @@ async def _read_login_code(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@handler("verify_account")
-async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
-    from .services.verification import verify_account
+def _read_its_chats_too(payload: dict[str, Any], report: Any) -> None:
+    """Queue the scan of an account's chats, when its import asked for one and it signs in.
 
-    report = await verify_account(str(payload["phone"]), owner=worker_id())
-
+    Asked by every task of an import that proves an account: the first check, the one through
+    a fresh exit, and the one through the exit an account without one is given. The last two did
+    not ask, so those accounts' chats were never read (review of 2026-12-26).
+    """
     # Phase 9: an import can ask that every account which *proves it signs in* also get a
     # conversation-classification scan. The scan is a separate task — its failure is a scan
     # failure, never a verification failure.
@@ -690,6 +696,14 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
                     account_id=account.id,
                 )
 
+
+@handler("verify_account")
+async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.verification import verify_account
+
+    report = await verify_account(str(payload["phone"]), owner=worker_id())
+    _read_its_chats_too(payload, report)
+
     # `unreachable` is a fact about the network, not about the account (**D41**), so the first
     # thing to try is a *different exit* rather than a verdict. The import asks for that here;
     # a manual verify does not, because the operator has the Fresh exit button and turning a
@@ -713,11 +727,32 @@ async def _verify_account(payload: dict[str, Any]) -> dict[str, Any]:
                 enqueue(
                     session,
                     "reproxy_and_verify",
-                    {"phone": report.phone},
+                    {
+                        "phone": report.phone,
+                        "scan_conversations": bool(payload.get("scan_conversations")),
+                    },
                     account_id=account.id,
                     idempotency_key=f"reproxy:{payload.get('import_id')}:{report.phone}",
                 )
                 log.info("verify.unreachable_requeued", phone=report.phone)
+
+    # The same for an account that has no exit at all, which was not dialled (``todo.md`` §52,
+    # 3): the import gives it one from a connected proxy account, in the number's own country,
+    # and that task proves it through it. With none connected the answer stands.
+    if payload.get("retry_unreachable") and report.outcome == "no_exit":
+        from .services import provider_exits
+
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == report.phone))
+            if account is not None:
+                given = provider_exits.give_one(
+                    session,
+                    account,
+                    asked_by=f"import:{payload.get('import_id')}",
+                    scan_conversations=bool(payload.get("scan_conversations")),
+                )
+                if given:
+                    log.info("verify.exit_asked_for", phone=report.phone, provider=given)
 
     return {
         "phone": report.phone,
@@ -768,6 +803,7 @@ async def _reproxy_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
     from .services.reproxy import reproxy_and_verify
 
     report = await reproxy_and_verify(str(payload["phone"]), owner=worker_id())
+    _read_its_chats_too(payload, report)
     return {
         "phone": report.phone,
         "outcome": report.outcome,
@@ -796,6 +832,7 @@ async def _provider_exit_and_verify(payload: dict[str, Any]) -> dict[str, Any]:
     report = await move_and_verify(
         str(payload["phone"]), str(payload["provider"]), owner=worker_id()
     )
+    _read_its_chats_too(payload, report)
     return {
         "phone": report.phone,
         "outcome": report.outcome,
@@ -1021,6 +1058,14 @@ def _clear_sweep(_payload: dict[str, Any]) -> dict[str, Any]:
 
     with session_scope() as session:
         return sweep(session)
+
+
+@handler("tidy_unpacked")
+def _tidy_unpacked(_payload: dict[str, Any]) -> dict[str, Any]:
+    from .services.incoming_deliveries import tidy_unpacked
+
+    with session_scope() as session:
+        return {"removed": tidy_unpacked(session)}
 
 
 @handler("delivery_sweep")
@@ -2291,7 +2336,8 @@ def _execute(
             failed.last_error = str(exc)
             failed.lease_owner = None
             failed.lease_until = None
-            if attempts >= max_attempts:
+            stopped = isinstance(exc, TaskRanTooLong) and kind in _STOPPED_IS_FINAL
+            if attempts >= max_attempts or stopped:
                 failed.state = TaskState.DEAD
             else:
                 failed.state = TaskState.PENDING

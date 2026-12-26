@@ -9,15 +9,19 @@ export type Phase = "qr" | "phone" | "code" | "password" | "syncing" | "done";
 
 /** The strip. The sign-in code's step is *Code*: it was *Verify*, which two screens on — the
  *  Proxy step's "Without it nothing can be verified or sold" — means the accounts' health check
- *  (the setup review's S12). */
-export const CONNECT_STEPS = ["Connect", "Code", "Sync", "Done"];
+ *  (the setup review's S12). While the cloud password is asked for, the same step says so. */
+export function connectSteps(phase: Phase): string[] {
+  return ["Connect", phase === "password" ? "Password" : "Code", "Sync", "Done"];
+}
 
 /** Where a phase sits on the strip. The password phase is not a step of its own: most accounts
- *  skip it, and a step list that changes length halfway through is worse than one that stays put. */
-export function stepOf(phase: Phase): number {
+ *  skip it, and a step list that changes length halfway through is worse than one that stays put.
+ *  After *Continue* on a sync that did not go through, the strip stays at *Sync*: it ticked all
+ *  four over steps that had not done their work. */
+export function stepOf(phase: Phase, synced: boolean): number {
   if (phase === "qr" || phase === "phone") return 0;
   if (phase === "code" || phase === "password") return 1;
-  if (phase === "syncing") return 2;
+  if (phase === "syncing" || !synced) return 2;
   return 4;
 }
 
@@ -40,4 +44,10 @@ export function codeHelp(onAServer: boolean): string {
  */
 export function dismissibleAt(phase: Phase): boolean {
   return phase !== "code" && phase !== "password" && phase !== "syncing";
+}
+
+/** Whether closing the dialog here throws away a sign-in that is under way: Telegram has sent a
+ *  code, or waits for the cloud password. The ✕ and *Cancel* ended it without a word. */
+export function asksBeforeClosing(phase: Phase): boolean {
+  return phase === "code" || phase === "password";
 }

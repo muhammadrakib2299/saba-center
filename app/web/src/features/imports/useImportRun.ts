@@ -43,13 +43,14 @@ import {
   prescansLost,
   prescansToGiveUp,
   queueRows,
+  startEach,
   tooManyFoldersSaid,
   type BatchRow,
   type QueueRow,
 } from "./manyFolders";
 import { runToFollow, scanPollMs, scanSettles, workPollMs } from "./runFollow";
 import { uploadImportDeliveryInPieces } from "./uploadPieces";
-import { stopSaid, stopTitle } from "./scanWords";
+import { rescanSaid, stopSaid, stopTitle } from "./scanWords";
 import { problemDetail } from "./vocabulary";
 
 export type Stage = "source" | "prescan" | "review" | "importing" | "health" | "done";
@@ -144,6 +145,10 @@ export function useImportRun() {
   /** Whether the pre-scans on screen were found again rather than asked for on this page. One
    *  the server no longer knows (it restarted) is then dropped without a word: nobody asked. */
   const found = useRef(resumed !== null);
+  /** Which *Pre-scan* press is still wanted: *Stop* moves it on (`startEach`). */
+  const asking = useRef(0);
+  /** What was in the folder box when *Watch* took the panel, to be put back after. */
+  const typedBefore = useRef<string | null>(null);
   /** The operator has taken the panel back while imports are in flight (`runFollow.ts`). A
    *  tab that comes back to a pre-scan stays on it, for the same reason. */
   const [letGo, setLetGo] = useState(resumed !== null);
@@ -187,7 +192,8 @@ export function useImportRun() {
   const finish = useCallback(
     (id: number) => {
       clear();
-      setPath("");
+      setPath(typedBefore.current ?? "");
+      typedBefore.current = null;
       setFinished(id);
     },
     [clear],
@@ -285,17 +291,17 @@ export function useImportRun() {
    */
   const prescan = useMutation({
     mutationFn: async (text: string) => {
-      const started: (Asked & { raw?: unknown })[] = [];
-      for (const input of foldersTyped(text)) {
-        try {
+      const mine = ++asking.current;
+      return startEach(foldersTyped(text), {
+        start: async (input) => {
           const now = await api.startPrescan(input);
           queryClient.setQueryData(["prescan", now.id], now);
-          started.push({ input, id: now.id, error: null });
-        } catch (error) {
-          started.push({ input, id: null, error: problemDetail(error), raw: error });
-        }
-      }
-      return started;
+          return now;
+        },
+        giveUp: api.giveUpPrescan,
+        wanted: () => asking.current === mine,
+        onError: problemDetail,
+      });
     },
     onMutate: () => {
       setProblem(null);
@@ -303,6 +309,7 @@ export function useImportRun() {
       setRefused([]);
     },
     onSuccess: (started, text) => {
+      if (started === null) return; // *Stop* was pressed before the last folder was asked about
       found.current = false;
       // One folder that could not be opened is the folder step's own error, as it was.
       if (started.length === 1 && started[0].id === null) {
@@ -383,6 +390,7 @@ export function useImportRun() {
   /** Stop reading: every pre-scan on screen that has not finished is given up, and the panel
    *  goes back to the folder step. Nothing was written, so there is nothing to undo. */
   const stopPrescan = useCallback(() => {
+    asking.current += 1;
     giveUpReading();
     setAsked([]);
     setPreviewedInput("");
@@ -393,6 +401,8 @@ export function useImportRun() {
   const reset = useCallback(() => {
     stopPrescan();
     clear();
+    if (typedBefore.current !== null) setPath(typedBefore.current);
+    typedBefore.current = null;
     setLetGo(true);
   }, [stopPrescan, clear]);
 
@@ -472,11 +482,12 @@ export function useImportRun() {
       clear();
       setFinished(null);
       setLetGo(false);
+      typedBefore.current ??= path;
       setPath(sourcePath);
       setTaskId(id);
       queryClient.invalidateQueries({ queryKey: ["active-imports"] });
     },
-    [giveUpReading, clear, queryClient],
+    [giveUpReading, clear, path, queryClient],
   );
 
   // The preview is deliberately *not* cleared when the run starts. It is the evidence that a
@@ -526,7 +537,8 @@ export function useImportRun() {
     mutationFn: (id: number) => api.importRescan(id),
     onSuccess: (result, id) => {
       queryClient.invalidateQueries({ queryKey: ["import-scan", id] });
-      toast.success("Scan queued", `${result.verify_queued} account(s) will be dialled again.`);
+      const said = rescanSaid(result);
+      toast.success(said.title, said.body);
     },
     onError: (error) => toast.error("Could not queue that scan", problemDetail(error)),
   });

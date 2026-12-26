@@ -57,6 +57,7 @@ import {
   cx,
   problemOf,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 type TglabStatusFilter = "all" | "frozen" | "banned" | "twofa";
@@ -584,7 +585,7 @@ export function TgLabPage() {
                                 {item.status.replace(/_/g, " ")}
                               </span>
                               {item.waiting_until && (
-                                <span className="ml-1 text-muted">until {new Date(item.waiting_until).toLocaleString()}</span>
+                                <span className="ml-1 text-muted">until {momentLabel(item.waiting_until)}</span>
                               )}
                               {item.reason && <span className="ml-1 text-muted">· {item.reason}</span>}
                             </span>

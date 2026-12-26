@@ -129,8 +129,8 @@ def apply(session: Session, source: Path, items: list[RefreshItem] | None = None
         if account is None:
             continue
         candidates, _warnings = scan(source)
-        by_phone = {cand.phone: cand for cand in candidates}
-        cand = by_phone.get(item.phone)
+        # The first for a number, as the import takes it: a whole pair before a lone copy.
+        cand = next((c for c in candidates if c.phone == item.phone), None)
         if cand is None:
             continue
         sidecar, error = _read_sidecar(cand.sidecar, item.phone)

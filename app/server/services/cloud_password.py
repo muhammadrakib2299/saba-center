@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import not_, select
+from sqlalchemy import and_, case, not_, or_, select
 from sqlalchemy.orm import Session
 
 from ..domain.errors import BuyersNumberError, ConflictError, NoExitError
@@ -645,6 +645,29 @@ def _due_reask_decision(session: Session, account: Account, now: datetime) -> di
     return {"status": "eligible", "reason": None, "task_id": None, "task_state": None}
 
 
+def a_reset_is_coming():
+    """Accounts whose seven-day reset is running, or that the hourly sweep asks one for.
+
+    For the report of an import, which promised it to every number in 2FA Waiting (review of
+    2026-12-26). A session saved at the password wall cannot ask for one, and a number that
+    has waited there since its import was never dialled, which :func:`reset_eligibility` asks
+    for first.
+    """
+    return or_(
+        and_(
+            Account.availability == Availability.QUARANTINED,
+            Account.waiting_kind == WAITING_KIND,
+        ),
+        and_(
+            Account.availability == Availability.LOCKED_2FA,
+            Account.liveness == Liveness.ALIVE,
+            Account.twofa_present.is_(True),
+            Account.twofa_password_enc.is_(None),
+            Account.twofa_wall.is_(False),
+        ),
+    )
+
+
 def reset_eligibility(session: Session, account: Account) -> dict:
     """Return the shared, conservative decision used by previews and both queue paths."""
     from . import possession
@@ -1028,6 +1051,10 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
     if not automatic():
         return {"queued": [], "queued_removals": [], "parked": parked, "skipped": "switched off"}
 
+    # Whom Telegram can be asked for at all comes first. One never proved to sign in, or with
+    # no exit, is refused by `queue_reset` and stays here: 25 older ones were the whole pass,
+    # every hour, and nobody else's reset was started (``todo.md`` §56.1).
+    can_be_asked_for = and_(Account.liveness == Liveness.ALIVE, Account.proxy_id.is_not(None))
     candidates = session.scalars(
         select(Account)
         .where(
@@ -1042,7 +1069,7 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
             # Nor one a buyer has: refused too, and 25 of them would fill every pass (**D140**).
             not_(inventory.is_a_buyers()),
         )
-        .order_by(Account.id)
+        .order_by(case((can_be_asked_for, 0), else_=1), Account.id)
         .limit(limit)
     ).all()
 

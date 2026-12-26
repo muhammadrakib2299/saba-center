@@ -384,3 +384,70 @@ def test_the_same_moment_written_another_way_is_the_same_key(fake) -> None:
 
     assert said.status_code == 200, said.text
     assert _unsaved(browser) is None
+
+
+def test_a_key_that_has_just_opened_the_vault_is_not_asked_about(fake) -> None:
+    """Whoever types the recovery key has it. The next screen told them it was *not marked saved,
+    and is not shown again*, and offered to make another in its place."""
+    _, made = _the_first_sign_in(fake)
+    fake.member(OWNER, "Another-Passw0rd1", display_name="Pat Owner")
+    _restart()
+    browser = _browser()
+    waiting = _sign_in(browser, fake, OWNER, "Another-Passw0rd1")
+    assert waiting.json()["vault_required"], waiting.text
+
+    wrong = browser.post("/api/v1/auth/vault", json={"passphrase": "not-it"}, headers=HEADERS)
+    assert wrong.status_code != 200
+    assert _the_record() is not None
+
+    opened = browser.post(
+        "/api/v1/auth/vault", json={"passphrase": made["recovery_key"]}, headers=HEADERS
+    )
+
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["recovery_key_unsaved"] is None
+    assert _the_record() is None
+    assert _said_saved() == 1, "and it is on the audit trail"
+
+
+def test_a_key_made_while_the_older_one_was_being_typed_is_still_asked_about(
+    fake, monkeypatch
+) -> None:
+    """Checking a key takes a moment. A new one made in another window in that moment is a key
+    nobody has said is saved, and the older one typed here said so for it (the security audit of
+    2026-12-26)."""
+    browser, made = _the_first_sign_in(fake)
+    assert _unsaved(browser) is not None
+    fake.member(OWNER, "another-passw0rd", display_name="Pat Owner")
+    _restart()
+    browser = _browser()
+    waiting = _sign_in(browser, fake, OWNER, "another-passw0rd")
+    assert waiting.json()["vault_required"] is True
+
+    opens = auth._open_vault
+    newer: list[str] = []
+
+    def opened_while_another_window_makes_a_key(session, passphrase):
+        with session_scope() as another_window:
+            newer.append(auth._unsaved_from_now(another_window).isoformat())
+        opens(session, passphrase)
+
+    monkeypatch.setattr(auth, "_open_vault", opened_while_another_window_makes_a_key)
+    answer = browser.post(
+        "/api/v1/auth/vault", json={"passphrase": made["recovery_key"]}, headers=HEADERS
+    )
+    assert answer.status_code == 200, answer.text
+    assert newer and _the_record() is not None, "the newer key was marked saved"
+
+
+def test_the_password_from_before_says_nothing_about_the_key(fake) -> None:
+    _the_first_sign_in(fake)
+    fake.member(OWNER, "Another-Passw0rd1", display_name="Pat Owner")
+    _restart()
+    browser = _browser()
+    _sign_in(browser, fake, OWNER, "Another-Passw0rd1")
+
+    opened = browser.post("/api/v1/auth/vault", json={"passphrase": PASSWORD}, headers=HEADERS)
+
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["recovery_key_unsaved"] is not None

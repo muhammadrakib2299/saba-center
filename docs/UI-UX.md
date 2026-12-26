@@ -201,6 +201,11 @@ fate. A frozen deep link (`?disposition=frozen`) opens that tab rather than Acti
 Filters (in the URL): availability · **ready** · **which check is in the way** · liveness ·
 country · offerable-to-buyer · has 2FA · stale · import · search.
 
+*2026-12-26 (**D267**, **D268**):* the counts, the orders and the two sums at the bottom are of the whole
+list. A link with any filter in it opens on *All*. *Ready* asks the age of the last check as well. A button
+that the server would refuse is off, with the server's reason on it. A moment is written one way on every
+page: *26 Dec 2026, 13:59*, in the PC's time (`momentLabel`).
+
 `ready` is a different axis from `availability` and clears it (and is cleared by it): a
 `sellable` account with a dead exit is still `sellable`, so folding the two into one
 parameter would show a subset of a subset that no control on screen describes.
@@ -619,14 +624,14 @@ sold yet* the moment a blocked row is ticked by hand — because a count the pag
 reason beside it is the screen asserting something it has not said.
 
 **And it says what cannot, and why.** The table footer, beside the paging, carries the split:
-*N ready to sell · N blocked — 3 no buyer wants it · 1 someone else is still signed in*. Each
+*N ready to sell · N blocked — 3 no buyer now · 1 someone else is still signed in*. Each
 blocked account is counted once, against the **first** thing standing in its way, so the leading
 entry is the single fix that frees the most stock — the same rule the imports report counts by,
-in the same words (`components/readiness.ts`, one home for all seven since §138). Not under the
+in the same words (`components/readiness.ts`, one home for all of them since §138). Not under the
 heading: §121 took eight summary lines out of eight page headers, which is where the eye learns
 to skip a block.
 
-**Ready for nobody.** Readiness asks seven questions about the *account* and none about the app,
+**Ready for nobody.** Readiness asks about the *account* and never about the app,
 so with no connected Telegram account every sellable row still reads *ready*, the rail badges the
 count, and the run refuses at the confirmation modal. A warning banner says so where the stock
 is, links to *Connects*, and the page ticks nothing while it stands.
@@ -1680,11 +1685,36 @@ the legacy ledger it was migrated from.
 ```
 /imports
 ├── Header      (empty on the left; safe mode · help · bell on the right)
-├── Take delivery — a five-step rail, one panel, the step body swapped underneath it
-│      Folder → Pre-scan → Review → Import → Health scan
+├── Import accounts — a rail of four steps, one panel, the step swapped underneath it
+│      Folder → Pre-scan → Import → Health scan
 ├── Queue       (D264 — drawn only while a folder waits or is being copied)
-└── History     (one list; the table has a floor of ~12 rows)
+└── History     (one list; Batch ID · Imported · Folder · Accounts · Result)
 ```
+
+**The page as it is since 2026-12-26 (D270).** Where a paragraph further down says otherwise, this one is right; those
+keep the reasons.
+
+- **Batch ID.** Every import goes by five digits, `10001` and up: in the history, the queue, the report's title (*Batch
+  10002*), Inventory's rows, filter and side panel, the activity log and the files.
+- **History has five columns.** *Result* is a bar and its parts in words: *41 kept · 7 already held · 9 dead · 1 held aside ·
+  2 no longer here*. *Held aside* waits for a person since the import; *no longer here* was marked as seen, or deleted.
+  A run that did not complete says that instead. The hub is in it only when it refused the batch, with *Send
+  again*. *Already held*, *Kept*, *Dead*, *Password wall*, *Hub* and *Took* are in the column menu. The dot on that menu's
+  button means that a person hid something, not that a column starts hidden.
+- **Folder.** The path, the note and *Pre-scan* on the left, the drop box on the right, *Recent folders* under both. A
+  press on a recent folder pre-scans it; one taken in already carries its Batch ID; a folder that only holds folders is
+  not offered.
+- **Pre-scan.** One card: *5 new accounts ready to import*, a bar of *new · already held · need a look*, and the button
+  *Import 5 new*. Under it a line for each thing to know, the worst first, and the accounts in three columns. A
+  filter with nothing in it is not drawn. For several folders the table is *Folder · Status · Accounts · New · To know*,
+  and a folder with no account file in it is said and left out.
+- **What a batch came to** is one card (`BatchCard`), the same over the folder box, at the end of an import and at
+  the head of the report: *for sale · in 2FA Waiting · not proved yet · held · sold · set aside · dead*, which add up to the
+  batch. A press on a figure opens those accounts in Inventory.
+- **Health scan** draws the progress bar while it runs and the answer afterwards, never both, and no count that is 0.
+- **While the hub is closed** (local mode) what is meant for it *waits for the hub*, in grey; it is not a fault.
+- The rail stays while a step scrolls. The strongest neutral is *sold*: the accent is red in the light theme, and read as
+  *dead*.
 
 **There is no *Dead & broken* tab** (2026-09-07, §184). It stood beside History and held two
 unrelated populations under one word. Most of it was **numbers** Telegram refused, shown as

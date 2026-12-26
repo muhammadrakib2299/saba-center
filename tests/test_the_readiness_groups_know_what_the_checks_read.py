@@ -40,6 +40,7 @@ CARRIED_BY = {
     "flood_until": "waiting",
     "verify_result": "unreachable",
     "liveness": "liveness",
+    "last_verified_at": "too_old",
     "other_sessions": "others",
     "session_created_at": "others",
     "cloud_password_gap": "password",  # twofa_present, twofa_password_enc, twofa_wall

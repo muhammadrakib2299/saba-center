@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from .domain.states import TaskState
@@ -133,6 +134,13 @@ JOBS: tuple[Job, ...] = (
         every=timedelta(days=1),
         payload={},
         description="Shred revoked session copies past the retention window (B22).",
+    ),
+    Job(
+        kind="tidy_unpacked",
+        every=timedelta(minutes=15),
+        payload={},
+        description="Remove what a pre-scan unpacked from a .zip that nobody imported: its "
+        "sessions are plain files while it is there. The .zip itself is never touched.",
     ),
     Job(
         kind="cleanup_sold_accounts",
@@ -535,6 +543,12 @@ def due(session: Session) -> list[Job]:
             last = get_last_run(session, job.kind)
             if (last is None or now - last >= every(job)) and _has_a_turn(session, job.kind):
                 out.append(job)
+        except SQLAlchemyError:
+            # The database's fault and not this job's: the session is broken for every job
+            # after it, and each said so on a line of its own, 22 in one second (``todo.md``
+            # §52, 10). The pass ends here, the worker's loop says it once, and the next tick
+            # has a session of its own.
+            raise
         except Exception as exc:
             # One job's bad switch — `app_settings._coerce` raises on an override that is not
             # true/false — used to take every other job's turn with it, every tick, for ever.
@@ -600,12 +614,18 @@ def schedule_due(session: Session) -> list[str]:
         # while the whole tick was one transaction (2026-11-01 review, §5.10).
         try:
             with session.begin_nested():
-                waiting = session.scalar(
-                    select(Task.id)
-                    .where(Task.kind == job.kind, Task.state == TaskState.PENDING)
-                    .limit(1)
+                # A first sync's step held back behind its account's scan is not this job's copy:
+                # it may be put back for as long as the scan is, and the hour's own pass, for
+                # every buyer and every account, was not queued meanwhile (``todo.md`` §27).
+                waiting = any(
+                    not (payload or {}).get("after_scan")
+                    for payload in session.scalars(
+                        select(Task.payload).where(
+                            Task.kind == job.kind, Task.state == TaskState.PENDING
+                        )
+                    )
                 )
-                if waiting is not None:
+                if waiting:
                     # Already queued and not yet claimed. Mark the period run so this does not
                     # ask again on every tick, and leave the queue the one copy it already has.
                     mark_ran(session, job.kind)

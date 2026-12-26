@@ -167,7 +167,6 @@ LANES: tuple[Lane, ...] = (
                 # first sale of a run started a drain that starved every other lane for the
                 # length of the run (2026-11-01 review, §5.1).
                 "purge_sessions",
-                "check_proxies",
                 "possession_sweep",
                 # D115: one HTTPS question per person signed in, to Saba Center; nothing dials.
                 "center_keep_alive",
@@ -187,6 +186,9 @@ LANES: tuple[Lane, ...] = (
                 # D216: reads the staged deliveries and queues one `import_path` each; the
                 # imports run in their own lane.
                 "delivery_sweep",
+                # Removes the folders a pre-scan unpacked and no import came for. It touches the
+                # disk and nothing else.
+                "tidy_unpacked",
                 # H-28: seals a client's delivery and sends it to the hub beside this copy. It
                 # reads files and talks to the hub; nothing dials.
                 "hub_handoff",
@@ -223,8 +225,21 @@ LANES: tuple[Lane, ...] = (
         setting="lane_maintenance_width",
         label="Housekeeping",
         description=(
-            "Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger, "
-            "so they stay one at a time whatever else is running."
+            "Sweeps and the reconcilers. The reconcilers rewrite the ledger, so they stay one "
+            "at a time whatever else is running."
+        ),
+    ),
+    Lane(
+        name="exits",
+        # It dials the exits themselves and writes each one's own row. *Check exits* on 40,000 is
+        # eighty tasks of 500 (D264): in *Housekeeping* every hourly pass stood behind the last.
+        kinds=frozenset({"check_proxies"}),
+        width=1,
+        setting="lane_exits_width",
+        label="Checking exits",
+        description=(
+            "The check of the exits, 500 at a time. In a lane of its own, so that a long check "
+            "never holds the hourly passes."
         ),
     ),
     Lane(

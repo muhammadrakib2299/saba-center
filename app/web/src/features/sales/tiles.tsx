@@ -19,6 +19,7 @@ import { MiniStack } from "../../components/charts";
 import { Countdown, useSecondClock } from "../../components/clock";
 import { saidWord } from "../../components/sale";
 import { Flag, cx } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 type Tone = "good" | "warn" | "bad" | "neutral";
@@ -101,7 +102,7 @@ export function NextDue({
     <ul className="space-y-1">
       {due.slice(0, limit).map((row) => {
         const left = Date.parse(row.verification_deadline_at as string) - now;
-        const stamp = new Date(row.verification_deadline_at as string).toLocaleString();
+        const stamp = momentLabel(row.verification_deadline_at);
         return (
           <li key={row.id}>
             <Tooltip tip={`${buyerName(row.buyer)} confirms ${row.phone_masked} by ${stamp}.`}>

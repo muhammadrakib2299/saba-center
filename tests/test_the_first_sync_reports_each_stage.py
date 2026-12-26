@@ -752,3 +752,28 @@ def test_the_history_pass_tells_each_buyer_and_channel_as_it_comes_to_them(clien
     asyncio.run(sync_seller_history(PHONE, progress=lambda *step: told.append(step)))
 
     assert told == [(0, 2, "TG-Lion"), (1, 2, "TG-Lion Prices")]
+
+
+def test_a_retry_that_meets_a_running_scan_names_it_and_the_steps_after_it(client):
+    """The answer once left the step out when a scan was under way already, and the line that opens
+    the sync again kept the older one."""
+    _start(client)
+    _first_scan_finished()
+    worker._seller_conversation_rescan({})
+    with session_scope() as session:
+        hourly = session.scalar(
+            select(Task.id)
+            .where(Task.kind == "seller_conversation_scan", Task.state == TaskState.PENDING)
+            .order_by(Task.id.desc())
+        )
+
+    alone = _retry(client, ["seller_conversation_scan"]).json()["tasks"]
+    assert [task["id"] for task in alone] == [hourly]
+
+    more = _retry(client, ["seller_conversation_scan", "seller_history_sync"]).json()["tasks"]
+    assert [task["kind"] for task in more] == ["seller_conversation_scan", "seller_history_sync"]
+    assert more[0]["id"] == hourly
+
+    latest = {task["kind"]: task["id"] for task in _latest(client).json()["tasks"]}
+    assert latest["seller_conversation_scan"] == hourly
+    assert latest["seller_history_sync"] == more[1]["id"]

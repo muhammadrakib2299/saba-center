@@ -215,7 +215,7 @@ def script_the_exits() -> None:
     """
     from app.server.services import proxies
 
-    proxies.probe = lambda value, *, timeout_s=0.0: proxies.ProxyProbe(
+    proxies.probe = lambda value, **_asked: proxies.ProxyProbe(
         True, "reachable", "the demo's exits always answer", 12
     )
 

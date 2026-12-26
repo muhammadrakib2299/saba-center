@@ -9,7 +9,10 @@ route). Two things only this layer can see are done here, by a wrapper around th
 * **The answer**, kept once the app has finished with the request — which is after its
   transaction has committed, so nothing here waits on a lock the request still holds. Since
   **D126** that commit comes before the answer is even sent; until then it came after, and
-  either way it is over by the time this runs.
+  either way it is over by the time this runs. An answer sent ``Cache-Control: no-store``
+  is not kept: it says itself that nothing may hold a copy, and this kept one for a day,
+  in plain letters, in the database and in every backup made that day (the security audit
+  of 2026-12-26: a new recovery key). Its repeat is told that it was done.
 
 And a request still only *started* when the app has finished with it did not happen: its
 name is given back. That one line is the safety net for every way a request can end early.
@@ -34,7 +37,11 @@ _READS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 
 def _settle(
-    reservation: int, in_transaction: bool, status: int | None, content_type: str, body: bytes
+    reservation: int,
+    in_transaction: bool,
+    status: int | None,
+    content_type: str,
+    body: bytes | None,
 ) -> None:
     """After the app has finished with a named request: keep its answer, or free its name."""
     try:
@@ -78,6 +85,7 @@ class NamedRequests:
         status: list[int | None] = [None]
         content_type = [""]
         body = bytearray()
+        may_be_kept = [True]
 
         async def watched(message) -> None:
             if message["type"] == "http.response.start":
@@ -85,7 +93,13 @@ class NamedRequests:
                 for name, value in message.get("headers") or ():
                     if name == b"content-type":
                         content_type[0] = value.decode("latin-1")
-            elif message["type"] == "http.response.body" and "idempotency" in state:
+                    elif name == b"cache-control" and b"no-store" in value.lower():
+                        may_be_kept[0] = False
+            elif (
+                message["type"] == "http.response.body"
+                and "idempotency" in state
+                and may_be_kept[0]
+            ):
                 chunk = message.get("body") or b""
                 # One byte past the limit is enough to know it is too large to keep.
                 if len(body) <= idempotency.MAX_ANSWER:
@@ -103,7 +117,7 @@ class NamedRequests:
                     bool(state.get("in_transaction")),
                     status[0],
                     content_type[0],
-                    bytes(body),
+                    bytes(body) if may_be_kept[0] else None,
                 )
 
 

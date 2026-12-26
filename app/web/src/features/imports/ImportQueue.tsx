@@ -15,6 +15,7 @@
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { Button, Panel, Progress, cx } from "../../components/ui";
+import { batchId } from "../../components/batchId";
 import { queueSaid, type QueueRow } from "./manyFolders";
 import type { useImportRun } from "./useImportRun";
 import { FolderName } from "./vocabulary";
@@ -65,6 +66,9 @@ export function ImportQueue({ run }: { run: Run }) {
             <li key={row.taskId} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5">
               <Mark row={row} />
               <FolderName path={row.path} className="min-w-[160px] flex-1" />
+              {row.importId !== null && (
+                <span className="font-mono text-xs font-semibold tabular-nums text-ink">{batchId(row.importId)}</span>
+              )}
               <span className={cx("text-sm", begun ? "text-ink" : "text-muted")}>{queueSaid(row)}</span>
               {row.state === "running" && row.total ? (
                 <Progress value={row.processed ?? 0} max={row.total} className="w-[120px] shrink-0" />

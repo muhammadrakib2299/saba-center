@@ -16,10 +16,12 @@ import { shortReason } from "../../components/format";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { Tooltip } from "../../components/tooltip";
-import { Button, Callout, Pill, Progress, cx, plural } from "../../components/ui";
+import { Button, Pill, Progress, cx, plural } from "../../components/ui";
+import { BatchCard } from "./BatchCard";
+import { folderNotes, foldersToImport } from "./batchWords";
 import { batchTotals, prescanSaid } from "./manyFolders";
 import type { ScanRow, useImportRun } from "./useImportRun";
-import { FolderName, Tile } from "./vocabulary";
+import { FolderName } from "./vocabulary";
 
 type Run = ReturnType<typeof useImportRun>;
 
@@ -27,10 +29,9 @@ const number = (n: number) => n.toLocaleString("en-US");
 
 /** A count in a cell: faint when it is nothing, in its tone when it is something. */
 function Cell({ value, tone = "text-ink" }: { value: number | null; tone?: string }) {
-  if (value === null) return <td className="px-2 py-1.5 text-right font-mono text-sm text-faint">—</td>;
   return (
-    <td className={cx("px-2 py-1.5 text-right font-mono text-sm tabular-nums", value ? tone : "text-faint")}>
-      {number(value)}
+    <td className={cx("px-3 py-2 text-right font-mono text-sm tabular-nums", value ? tone : "text-faint")}>
+      {value === null ? "—" : number(value)}
     </td>
   );
 }
@@ -63,20 +64,34 @@ function StateCell({ row }: { row: ScanRow }) {
   );
 }
 
-/** What a folder's pre-scan had to say besides its counts, in one clipped line. */
+const NOTE_TONE = { neutral: "text-muted", warn: "text-warn", bad: "text-bad" };
+
+/** What a person has to know about a folder, in one line: its counts that are not zero, and its
+ *  first warning. Four columns of figures said this, and in most folders they were zeros. */
 function Notes({ row }: { row: ScanRow }) {
   if (row.stage === "failed") {
     return <span className="block truncate text-sm text-bad">{shortReason(row.error ?? "")}</span>;
   }
-  const warnings = row.preview?.warnings ?? [];
-  if (warnings.length === 0) return <span className="text-sm text-faint">—</span>;
+  if (row.stage !== "done" || !row.preview) return null;
+  const notes = folderNotes(row.preview);
+  const warnings = row.preview.warnings;
+  if (notes.length === 0 && warnings.length === 0) return <span className="text-sm text-faint">nothing</span>;
   return (
-    <Tooltip tip={warnings.join("\n")}>
-      <span className="block truncate text-sm text-warn">
-        {shortReason(warnings[0])}
-        {warnings.length > 1 ? ` · +${warnings.length - 1}` : ""}
-      </span>
-    </Tooltip>
+    <span className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-sm">
+      {notes.map((note) => (
+        <span key={note.text} className={cx("whitespace-nowrap", NOTE_TONE[note.tone])}>
+          {note.text}
+        </span>
+      ))}
+      {warnings.length > 0 && (
+        <Tooltip tip={warnings.join("\n")}>
+          <span className="truncate text-warn">
+            {shortReason(warnings[0])}
+            {warnings.length > 1 ? ` · +${warnings.length - 1}` : ""}
+          </span>
+        </Tooltip>
+      )}
+    </span>
   );
 }
 
@@ -84,61 +99,75 @@ export function BatchReview({ run }: { run: Run }) {
   const rows = run.scanRows;
   const totals = batchTotals(rows);
   const stale = run.pathChanged;
-  /** The folders an import would take: those that were read. */
-  const readable = rows.filter((row) => row.stage === "done").map((row) => row.input);
+  const readable = foldersToImport(rows);
 
   return (
     <div className={cx("flex flex-col gap-3", stale && "opacity-60")}>
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Tile
-          label="Folders"
-          value={`${totals.read} / ${totals.folders}`}
-          sub={run.reading ? "read so far, one after another" : "read"}
-        />
-        <Tile label="Pairs found" value={number(totals.found)} sub="in the folders read" />
-        <Tile
-          label="New"
-          value={number(totals.new)}
-          tone={totals.new ? "good" : "faint"}
-          sub={totals.duplicates ? `${number(totals.duplicates)} already held, skipped` : "would enter stock"}
-        />
-        <Tile
-          label="Needs attention"
-          value={number(totals.attention)}
-          tone={totals.attention ? "warn" : "faint"}
-          sub="would go to quarantine"
-        />
-      </div>
-
-      {stale ? (
-        <Callout tone="warn" compact>The folders changed since the scan — pre-scan again</Callout>
-      ) : run.reading ? (
-        <Callout tone="info" compact icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}>
-          Reading {plural(totals.reading, "folder")} — nothing is copied
-        </Callout>
-      ) : totals.failed > 0 ? (
-        <Callout tone="warn" compact>
-          {plural(totals.failed, "folder")} could not be read and would be left out — the line says why
-        </Callout>
-      ) : (
-        <Callout tone="good" compact>
-          {number(totals.new)} new in {plural(totals.read, "folder")} · nothing copied yet
-        </Callout>
-      )}
+      <BatchCard
+        tone={stale || totals.failed > 0 ? "warn" : run.reading || totals.new === 0 ? "neutral" : "good"}
+        icon={
+          run.reading ? (
+            <Icon.Spinner size={18} {...ICON} className="animate-spin text-accent" />
+          ) : stale || totals.failed > 0 ? (
+            <Icon.Alert size={18} {...ICON} />
+          ) : (
+            <Icon.Ok size={18} {...ICON} />
+          )
+        }
+        title={
+          run.reading
+            ? `Reading ${plural(totals.folders, "folder")}, ${totals.read} read`
+            : totals.new === 0
+              ? `Nothing new in ${plural(totals.read, "folder")}`
+              : `${number(totals.new)} new ${totals.new === 1 ? "account" : "accounts"} in ${plural(totals.read, "folder")}`
+        }
+        body={
+          stale
+            ? "The folders changed since the scan. Pre-scan them again"
+            : totals.failed > 0
+              ? `${plural(totals.failed, "folder")} could not be read and will be left out. The line says why`
+              : "Nothing is copied yet. Each folder becomes a batch of its own, taken in this order"
+        }
+        actions={
+          <>
+            <Button variant="ghost" onClick={run.reset}>
+              {run.reading ? <Icon.Stop size={12} {...ICON} /> : <Icon.ChevronLeft size={12} {...ICON} />}
+              {run.reading ? "Stop" : "Back"}
+            </Button>
+            <Button
+              variant="primary"
+              loading={run.startMany.isPending}
+              disabled={stale || run.reading || readable.length === 0}
+              title={
+                stale
+                  ? "Pre-scan the folders in the box first"
+                  : run.reading
+                    ? "Still reading. Or go back and import without the pre-scan"
+                    : undefined
+              }
+              onClick={() => run.startMany.mutate(readable)}
+            >
+              <Icon.Imports size={12} {...ICON} />
+              Import {plural(readable.length, "folder")}
+            </Button>
+          </>
+        }
+        parts={[
+          { key: "new", label: "new", value: totals.new, tone: "good" as const, color: "var(--c-good)" },
+          { key: "held", label: "already held", value: totals.duplicates, tone: "neutral" as const, color: "var(--c-line-strong)" },
+          { key: "look", label: "need a look", value: totals.attention, tone: "warn" as const, color: "var(--c-warn)" },
+        ].filter((one) => one.value > 0)}
+      />
 
       <div className="scroll-area max-h-[min(300px,36vh)] rounded-control border border-line">
         <table className="w-full border-collapse">
           <thead className="sticky top-0 bg-sunken text-xs font-medium text-muted">
             <tr>
-              <th className="px-2 py-1.5 text-right font-medium">#</th>
-              <th className="px-2 py-1.5 text-left font-medium">Folder</th>
-              <th className="px-2 py-1.5 text-left font-medium">Pre-scan</th>
-              <th className="px-2 py-1.5 text-right font-medium">Pairs</th>
-              <th className="px-2 py-1.5 text-right font-medium">New</th>
-              <th className="px-2 py-1.5 text-right font-medium">Already held</th>
-              <th className="px-2 py-1.5 text-right font-medium">Attention</th>
-              <th className="px-2 py-1.5 text-right font-medium">Exit failing</th>
-              <th className="px-2 py-1.5 text-left font-medium">Says</th>
+              <th className="px-3 py-2 text-left font-medium">Folder</th>
+              <th className="px-3 py-2 text-left font-medium">Status</th>
+              <th className="px-3 py-2 text-right font-medium">Accounts</th>
+              <th className="px-3 py-2 text-right font-medium">New</th>
+              <th className="px-3 py-2 text-left font-medium">To know</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-line">
@@ -146,22 +175,19 @@ export function BatchReview({ run }: { run: Run }) {
               const preview = row.stage === "done" ? row.preview : null;
               return (
                 <tr key={row.input}>
-                  <td className="px-2 py-1.5 text-right font-mono text-xs text-faint">{index + 1}</td>
-                  <td className="max-w-[320px] px-2 py-1.5">
-                    <FolderName path={row.input} />
+                  <td className="max-w-[320px] px-3 py-2">
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      {/* The order they will be taken in. */}
+                      <span className="w-4 shrink-0 text-right font-mono text-xs text-faint">{index + 1}</span>
+                      <FolderName path={row.input} />
+                    </span>
                   </td>
-                  <td className="px-2 py-1.5">
+                  <td className="px-3 py-2">
                     <StateCell row={row} />
                   </td>
                   <Cell value={preview ? preview.found : null} />
                   <Cell value={preview ? preview.new : null} tone="text-good" />
-                  <Cell value={preview ? preview.duplicates : null} tone="text-muted" />
-                  <Cell
-                    value={preview ? preview.orphans + preview.incomplete + preview.unreadable : null}
-                    tone="text-warn"
-                  />
-                  <Cell value={preview ? preview.proxy_failing : null} tone="text-bad" />
-                  <td className="max-w-[260px] px-2 py-1.5">
+                  <td className="max-w-[420px] px-3 py-2">
                     <Notes row={row} />
                   </td>
                 </tr>
@@ -171,33 +197,6 @@ export function BatchReview({ run }: { run: Run }) {
         </table>
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-        <p className="text-sm text-muted">
-          Each folder is its own import, taken one after another in this order
-        </p>
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={run.reset}>
-            {run.reading ? <Icon.Stop size={12} {...ICON} /> : <Icon.ChevronLeft size={12} {...ICON} />}
-            {run.reading ? "Stop" : "Back"}
-          </Button>
-          <Button
-            variant="primary"
-            loading={run.startMany.isPending}
-            disabled={stale || run.reading || readable.length === 0}
-            title={
-              stale
-                ? "Pre-scan the folders in the box first"
-                : run.reading
-                  ? "Still reading — or go back and import without the pre-scan"
-                  : undefined
-            }
-            onClick={() => run.startMany.mutate(readable)}
-          >
-            <Icon.Imports size={12} {...ICON} />
-            Import {plural(readable.length, "folder")}
-          </Button>
-        </div>
-      </div>
     </div>
   );
 }

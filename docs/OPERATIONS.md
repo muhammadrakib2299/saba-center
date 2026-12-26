@@ -233,6 +233,7 @@ waiting out a full period.
 | `unreachable_sweep` | Hourly · switch (`SWITCHES`) | Schedules automatic backoff re-checks (1h/3h/6h/12h/daily up to 14d, **D88**) for `unreachable` accounts with exits. |
 | `clear_sweep` | Every 10 min · switch (`SWITCHES` / `clear_new_stock_automatically`) | Queues `scrub_account` on newly active stock (**D89**). |
 | `delivery_sweep` | Every 5 min · switch (`SWITCHES` / `import_deliveries_automatically`) | Auto-accepts & imports eligible partner deliveries (**D216**). |
+| `tidy_unpacked` | Every 15 min | Removes the unpacked copy of a `.zip` that was pre-scanned and that no import took, after 30 minutes (**D269**). The `.zip` itself is not touched. |
 | `ai_brief` | Scheduled daily on server (10 min check tick) | Pre-generates the morning Dashboard brief via AI Assistant on `center.sabamobela.com` (**D221**). |
 | `hub_handoff` | Every 1 min (`ONLY_WHERE`: server w/ hub) | Hands off delivered/received batches sealed to `app/hub/` (**D234**). |
 | `hub_alerts_check` | Every 5 min (`ONLY_WHERE`: server w/ hub) | Polls `app/hub/` limit & intake alerts into the server bell (**D232**). |
@@ -341,11 +342,16 @@ written, and the app may be running.
 
    `opened with key-<stamp>.json; no database was used` is the line
    that matters: the key came from the file, as it will on the day there is no database.
-2. **Unpack the archive beside the database** — with Python itself, which is on every
-   machine the app runs on:
+2. **Unpack the archive beside the database.** From a source install:
 
    ```bat
    .venv\Scripts\python.exe -m zipfile -e "D:\restore-drill\vault.zip" "D:\restore-drill\vault"
+   ```
+
+   With the installed app there is no Python; in PowerShell:
+
+   ```powershell
+   Expand-Archive "D:\restore-drill\vault.zip" "D:\restore-drill\vault"
    ```
 
 3. **Ask about the copy, not the live data.** `doctor` checks that every account in the
@@ -357,6 +363,16 @@ written, and the app may be running.
    tgsell doctor
    tgsell sales
    set TGSELL_DATA_DIR=
+   ```
+
+   With the installed app, in PowerShell:
+
+   ```powershell
+   $backend = "$env:LOCALAPPDATA\Programs\Saba Center\resources\backend\tgsell-backend.exe"
+   $env:TGSELL_DATA_DIR = "D:\restore-drill"
+   & $backend doctor
+   & $backend sales
+   Remove-Item Env:TGSELL_DATA_DIR
    ```
 
 4. **Delete `D:\restore-drill`.** It is a plaintext copy of every session file.

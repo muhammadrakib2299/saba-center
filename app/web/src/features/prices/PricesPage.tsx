@@ -55,6 +55,7 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { shortName } from "../buyers/buyerWords";
 import { BuyerPriceList } from "./BuyerPriceList";
 import { LiveDot, PricePulse } from "./PricePulse";
@@ -708,7 +709,7 @@ function PriceCell({
         )}
         {ageSeconds > 6 * 3600 && !shut && <Age seconds={ageSeconds} />}
         {change && !shut && (
-          <Tooltip tip={`${money(change.from_cents)} → ${money(change.to_cents)} · ${new Date(change.at).toLocaleString()}`}>
+          <Tooltip tip={`${money(change.from_cents)} → ${money(change.to_cents)} · ${momentLabel(change.at)}`}>
             <span
               className={cx(
                 "text-2xs font-semibold",

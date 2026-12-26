@@ -18,13 +18,13 @@ from __future__ import annotations
 import pytest
 from fake_center import sign_in_as_the_owner
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.server.config import get_settings
 from app.server.domain.states import LoginStatus
 from app.server.infra import secrets as secrets_mod
 from app.server.infra.db import session_scope
-from app.server.infra.models import AuditEvent, LoginEvent, SettingRow
+from app.server.infra.models import AuditEvent, KeptSignIn, LoginEvent, SettingRow
 from app.server.infra.secrets import SETTINGS_KEY, secret_box
 from app.server.main import create_app
 from app.server.schema import ensure_schema
@@ -205,3 +205,33 @@ def test_on_a_server_the_try_that_reaches_the_limit_ends_the_session(server, cen
 
     assert answers[-1].json()["detail"] == "Too many wrong passwords. Sign in again."
     assert browser.get("/api/v1/auth/session").json()["authenticated"] is False
+
+
+def test_with_no_pin_the_kept_sign_in_goes_with_the_session(center_gateway) -> None:
+    """*Keep me signed in* asks for the password alone, and counts its own tries: it gave five
+    more to whoever had just used up the form's, and a right one lifted the lockout. The last
+    session took it along; with a second window of the same person open, it stayed."""
+    center_gateway.member(OWNER, PASSWORD)
+    browser, elsewhere = _browser(), _browser()
+    for window, remember in ((browser, True), (elsewhere, False)):
+        signed_in = window.post(
+            "/api/v1/auth/login",
+            json={
+                "identifier": OWNER,
+                "password": PASSWORD,
+                "code": center_gateway.code(OWNER),
+                "remember": remember,
+            },
+            headers=HEADERS,
+        )
+        assert signed_in.status_code == 200, signed_in.text
+    with session_scope() as session:
+        assert session.scalar(select(func.count(KeptSignIn.id))) == 1, "nothing was kept"
+
+    for _ in range(12):
+        if "Sign in again" in _guess(browser).text:
+            break
+
+    with session_scope() as session:
+        assert session.scalar(select(func.count(KeptSignIn.id))) == 0
+    assert elsewhere.get("/api/v1/auth/session").json()["authenticated"] is True

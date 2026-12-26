@@ -46,9 +46,17 @@ CHROMIUM_WINDOW_CLASS = "Chrome_WidgetWin_1"
 #: The title of ``start.bat``'s window, as Windows has it (lower case): its page's own.
 APP_TITLE = "saba center"
 
-#: What it is titled before its page has a title: the address it opened. ``start.bat``'s port is
-#: fixed, and the installed app's is another (``desktop/port.cjs``).
-APP_ADDRESSES = ("127.0.0.1:8765", "localhost:8765")
+#: What it was titled before 2026-11-13, for a window an older build opened.
+OLD_APP_TITLE = "tg sell"
+
+
+def _addresses() -> tuple[str, str]:
+    """What the window is titled before its page has a title: the address it opened, with the
+    port this server has (``TGSELL_PORT``, 8765 unless set). The installed app's is another
+    (``desktop/port.cjs``)."""
+    port = get_settings().port
+    return f"127.0.0.1:{port}", f"localhost:{port}"
+
 
 #: The installed app's program, and its shell's run from its source (``npm start`` in
 #: ``desktop/``). Electron makes its window with Chromium's class, and the page titles it Saba
@@ -120,17 +128,13 @@ def _titled_as_start_bats(title: str) -> bool:
     the page's title in its own windows, *Saba Center - Google Chrome* or *Saba Center - Personal
     - Microsoft Edge*. A search for the name inside a title found those too: the browser
     sign-in's page is titled Saba Center, and is in front when the page asks for the frame to
-    come off (D210, D237).
+    come off (D210, D237). The two fallbacks, the old name and the address a page is titled by
+    before it has a title, are held to the same: at the start, with no browser's name after it.
     """
     title = title.lower()
-    return (
-        title == APP_TITLE
-        # The name before 2026-11-13, for a window an older build opened. No page has it now,
-        # so no browser's window does either.
-        or "tg sell" in title
-        # Before the page has a title, its address.
-        or any(address in title for address in APP_ADDRESSES)
-    )
+    if title == APP_TITLE:
+        return True
+    return title.startswith((OLD_APP_TITLE, *_addresses())) and " - " not in title
 
 
 def _the_installed_apps(program: str | None) -> bool:

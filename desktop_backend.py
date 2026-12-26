@@ -2,6 +2,7 @@
 
 import contextlib
 import faulthandler
+import logging
 import sys
 import threading
 import traceback
@@ -54,6 +55,32 @@ def _uncaught_in_a_thread(args) -> None:
         threading.__excepthook__(args)
 
 
+def _unraisable(args) -> None:
+    """``sys.unraisablehook``: an error Python could not hand to anybody, as while an object was
+    cleaned up. Masked like the rest; the object itself is not printed, as its own ``repr`` may
+    hold what it likes."""
+    try:
+        what = args.err_msg or "Exception ignored in an object being cleaned up"
+        trace = traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)
+        sys.stderr.write(_masked(f"{what}:\n" + "".join(trace)))
+        sys.stderr.flush()
+    except Exception:
+        sys.__unraisablehook__(args)
+
+
+def _line_not_logged(self, record) -> None:
+    """``logging.Handler.handleError``: a log line that could not be written. Python's own prints
+    the line's raw arguments to the console; this says which logger and why, masked."""
+    with contextlib.suppress(Exception):
+        sys.stderr.write(
+            _masked(
+                f"A line of the log could not be written ({record.name}):\n"
+                + traceback.format_exc()
+            )
+        )
+        sys.stderr.flush()
+
+
 if __name__ == "__main__":
     # The window keeps this console in a file for a start that fails (`desktop/startup.cjs`):
     # a crash in native code should leave its traceback there, and a line printed should be in
@@ -69,6 +96,8 @@ if __name__ == "__main__":
     # runtime itself, and it names files, lines and functions, not what they held.
     sys.excepthook = _uncaught
     threading.excepthook = _uncaught_in_a_thread
+    sys.unraisablehook = _unraisable
+    logging.Handler.handleError = _line_not_logged
 
     from app.server.cli import main
 

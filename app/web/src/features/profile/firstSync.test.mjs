@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  noBuyerYet,
   SHOWN_AFTER_MS,
   SLOW_AFTER_MS,
   SYNC_STAGES,
@@ -370,4 +371,31 @@ test("the first sync reads the buyer history: Import is the accounts' import", (
     [],
   );
   assert.equal(SYNC_STAGES.find((stage) => stage.kind === "seller_history_sync").label, "Reading 90 days of buyer history");
+});
+
+test("'open each bot and press Start' is said only when the scan found no buyer's bot", () => {
+  const stages = (scan, history) => [
+    { kind: "seller_conversation_scan", ...scan },
+    { kind: "seller_history_sync", ...history },
+  ];
+  const skipped = { status: "skipped", note: "no buyer bot or price channel is reachable" };
+  assert.equal(noBuyerYet(stages({ status: "done", note: "No buyer's bot is in this account's chats yet" }, skipped)), true);
+  // The scan failed, or the account was signed out: the bots are not what is missing.
+  assert.equal(noBuyerYet(stages({ status: "failed", note: "Telegram asked for a wait" }, skipped)), false);
+  assert.equal(noBuyerYet(stages({ status: "done", note: null }, skipped)), false);
+  assert.equal(noBuyerYet(stages({ status: "done", note: null }, { status: "done", note: null })), false);
+});
+
+test("a step does not say it waits for the scan once the scan has ended", () => {
+  const waits = "waiting for the scan of this account's chats to finish";
+  const row = (id, kind, state, error = null) => ({ id, kind, state, error, outcome: state === "done" ? "ok" : null, note: null, problems: 0 });
+  const note = (scan) =>
+    firstSyncView({
+      ids: [1, 2],
+      tasks: [row(1, "seller_conversation_scan", scan), row(2, "sync_prices_all", "pending", waits)],
+      answered: true,
+      startError: null,
+    }).stages.find((stage) => stage.kind === "sync_prices_all").note;
+  assert.match(note("leased"), /^Waiting for the scan/);
+  assert.equal(note("done"), null, "it waits for its turn now, not for the scan");
 });

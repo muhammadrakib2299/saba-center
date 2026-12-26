@@ -14,7 +14,7 @@ import { useNavigate } from "react-router-dom";
 import { cx } from "./cx";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
-import { Kbd, isTypingTarget, useOverlayLayer } from "./ui";
+import { Kbd, isTypingTarget, useOutsidePress, useOverlayLayer } from "./ui";
 
 export type Command = {
   id: string;
@@ -108,6 +108,8 @@ export function CommandPalette({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, results, cursor, onClose]);
 
+  const outside = useOutsidePress(onClose);
+
   if (!open) return null;
 
   const groups = ["Search", "Go to", "Actions"] as const;
@@ -116,7 +118,7 @@ export function CommandPalette({
     <div
       className="scrim-in fixed inset-0 z-[80] flex items-start justify-center px-4 pt-[12vh]"
       style={{ background: "var(--scrim)" }}
-      onClick={onClose}
+      {...outside}
     >
       <div
         role="dialog"

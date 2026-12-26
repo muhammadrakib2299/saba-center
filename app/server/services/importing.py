@@ -19,8 +19,10 @@ imported rather than nothing.
 from __future__ import annotations
 
 import contextlib
+import filecmp
 import hashlib
 import json
+import re
 import shutil
 import threading
 import time
@@ -39,7 +41,7 @@ from sqlalchemy.orm import Session
 from ..config import Settings, get_settings
 from ..domain import phones
 from ..domain.credential import SessionError, read_credential
-from ..domain.errors import ImportPathError, LockedError
+from ..domain.errors import ConflictError, ImportPathError, LockedError
 from ..domain.sidecar import Proxy as ProxyValue
 from ..domain.sidecar import Sidecar, SidecarError, parse_sidecar
 from ..domain.states import (
@@ -147,20 +149,94 @@ _SKIP_DIRS = {
 #: `Batch/Country/Provider`. Bounded so a folder pointed at a whole drive cannot walk it.
 MAX_SCAN_DEPTH = 4
 
+#: The marks a copy of a file is given in its name: Windows' `` (1)`` and `` - Copy (2)``, a
+#: Mac's `` copy 2``. Their digits were read as part of the number (``todo.md`` §52, 2).
+_COPY_MARK = re.compile(r"(?:\s*\(\d{1,2}\)|\bcopy(?:\s+\d{1,2})?)\s*$", re.IGNORECASE)
 
-def _walk(root: Path, depth: int = 0):
-    """Every file under ``root``, subfolders included, deepest-last and stable."""
+
+def number_in_name(stem: str) -> str:
+    """The number a file name holds, without the mark its copy was given."""
+    name = stem
+    while (shorter := _COPY_MARK.sub("", name).rstrip(" -")) and shorter != name:
+        name = shorter
+    return phones.normalise_phone(name)
+
+
+@dataclass
+class _LeftOut:
+    """The folders a scan did not read, to be said."""
+
+    too_deep: list[Path] = field(default_factory=list)
+    shut: list[Path] = field(default_factory=list)
+
+
+def _walk(root: Path, left_out: _LeftOut, depth: int = 0):
+    """Every file under ``root``, subfolders included, deepest-last and stable. A folder that
+    is not read is put down in ``left_out``: both reasons used to pass without a word."""
     try:
         entries = sorted(root.iterdir())
-    except OSError:  # pragma: no cover - unreadable directory
+    except OSError:
+        left_out.shut.append(root)
         return
     for entry in entries:
         if entry.is_dir():
-            if depth >= MAX_SCAN_DEPTH or entry.name.lower() in _SKIP_DIRS:
+            if entry.name.lower() in _SKIP_DIRS:
                 continue
-            yield from _walk(entry, depth + 1)
+            if depth >= MAX_SCAN_DEPTH:
+                left_out.too_deep.append(entry)
+                continue
+            yield from _walk(entry, left_out, depth + 1)
         else:
             yield entry
+
+
+#: How many names a warning gives before it says that there are more.
+_NAMED = 6
+
+
+def _some(names: Sequence[str]) -> str:
+    return ", ".join(names[:_NAMED]) + (" …" if len(names) > _NAMED else "")
+
+
+def _number_in_sidecar(path: Path) -> str:
+    """The number a sidecar names, for a pair whose file name holds none. ``""`` for none."""
+    try:
+        said = _read_sidecar(path, fallback_phone="").stated_number or ""
+    except (OSError, json.JSONDecodeError, SidecarError):
+        return ""  # reported on the pair's own row, like any sidecar that cannot be read
+    return said if phones.is_plausible(said) else ""
+
+
+def _join_halves(candidates: list[_Candidate]) -> list[_Candidate]:
+    """One pair of a session in one folder and its only sidecar in another.
+
+    Sessions in one folder and sidecars in the next is a layout people keep. Each half was a
+    candidate of its own, and one number was counted as two taken in. They are joined only
+    where the delivery has exactly one of each for the number and no whole pair: with two of
+    either, which belongs to which is not known, and they stay apart as they always have.
+    """
+    halves: dict[str, list[_Candidate]] = {}
+    for cand in candidates:
+        if phones.is_plausible(cand.phone) and (cand.session or cand.sidecar):
+            halves.setdefault(cand.phone, []).append(cand)
+    gone: set[int] = set()
+    for same in halves.values():
+        if len(same) != 2:
+            continue
+        first, second = same
+        if first.session and not first.sidecar and second.sidecar and not second.session:
+            first.sidecar = second.sidecar
+        elif first.sidecar and not first.session and second.session and not second.sidecar:
+            first.session = second.session
+        else:
+            continue
+        first.extras.extend(second.extras)
+        gone.add(id(second))
+    return [cand for cand in candidates if id(cand) not in gone]
+
+
+def _whole(cand: _Candidate) -> bool:
+    return cand.session is not None and cand.sidecar is not None
 
 
 def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
@@ -177,18 +253,23 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
     number — a delivery split by country and then re-sorted, the same account filed twice — and
     keying on the stem alone would pair *one folder's session with another folder's sidecar*.
     In a flat folder every entry shares a parent, so this is exactly the old behaviour.
+
+    **What is not read is said** (``todo.md`` §52, 4): a folder too far down, a folder that
+    would not open, and the files that are not accounts, one line for each reason.
     """
     grouped: dict[tuple[str, str], _Candidate] = {}
     warnings: list[str] = []
     noise = 0
     folders: set[str] = set()
+    unrelated: list[str] = []
+    left_out = _LeftOut()
 
-    for entry in _walk(root):
+    for entry in _walk(root, left_out):
         if _is_filesystem_noise(entry.name):
             noise += 1
             continue
         stem, ext = entry.stem, entry.suffix.lower()
-        phone = phones.normalise_phone(stem)
+        phone = number_in_name(stem)
         try:
             where = entry.parent.relative_to(root).as_posix()
         except ValueError:  # pragma: no cover - defensive
@@ -205,8 +286,32 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
         elif ext in LEGACY_MARKER_EXTS:
             candidate.extras.append(entry)
         else:
-            warnings.append(f"ignored unrelated file: {entry.name}")
+            unrelated.append(entry.name)
 
+    for candidate in grouped.values():
+        # A name that holds no number (``account_1``): the sidecar may say it.
+        if candidate.sidecar is not None and not phones.is_plausible(candidate.phone):
+            candidate.phone = _number_in_sidecar(candidate.sidecar) or candidate.phone
+
+    def where_is(path: Path) -> str:
+        try:
+            return path.relative_to(root).as_posix()
+        except ValueError:  # pragma: no cover - defensive
+            return str(path)
+
+    if left_out.too_deep:
+        warnings.append(
+            f"{len(left_out.too_deep)} folder(s) not read, more than four folders down: "
+            + _some([where_is(path) for path in left_out.too_deep])
+            + ". Give one of them as the folder to import, or move it up."
+        )
+    if left_out.shut:
+        warnings.append(
+            f"{len(left_out.shut)} folder(s) could not be opened, so nothing in them was read: "
+            + _some([where_is(path) for path in left_out.shut])
+        )
+    if unrelated:
+        warnings.append(f"ignored {len(unrelated)} unrelated file(s): {_some(unrelated)}")
     if noise:
         warnings.append(
             f"ignored {noise} filesystem metadata files (._*, .DS_Store, Thumbs.db) — "
@@ -215,12 +320,160 @@ def scan(root: Path) -> tuple[list[_Candidate], list[str]]:
     if folders:
         # Said out loud, because "found 459" from a folder that looks empty needs a reason.
         warnings.append(
-            f"read {len(folders)} subfolder(s) as well as the top level: "
-            + ", ".join(sorted(folders)[:6])
-            + (" …" if len(folders) > 6 else "")
+            f"read {len(folders)} subfolder(s) as well as the top level: " + _some(sorted(folders))
         )
 
-    return list(grouped.values()), warnings
+    # Every whole pair before every lone file. Of two files for one number the first is the
+    # one taken in, and a copied session with no ``.json`` knows neither the password nor
+    # the exit: by name, `` (1).session`` comes before ``.session`` and took its pair's place.
+    found = _join_halves(list(grouped.values()))
+    found.sort(key=lambda cand: not _whole(cand))
+    return found, warnings
+
+
+def two_numbers(cand_phone: str, sidecar: Sidecar) -> str | None:
+    """Why a pair is held aside for naming two numbers, or ``None``.
+
+    The number was the file name's alone, and a renamed or copied file made a second account
+    of one session: both could be dialled at once, and Telegram revokes a session it sees in
+    use from two places. Two spellings of one number are one number (``phones.same_number``).
+    """
+    said = sidecar.stated_number
+    if not said or not phones.is_plausible(said) or phones.same_number(said, cand_phone):
+        return None
+    return (
+        f"the file's name says +{cand_phone} and its .json says +{said}: name both files after "
+        "the right number and import them again"
+    )
+
+
+def same_session(vault: Vault, phone: str, incoming: Path) -> bool:
+    """Is the session in hand the one already stored for this number?
+
+    By its **key**, not its file. The stored copy is a SQLite database that every dial
+    writes to — a change counter, Telethon's own tables — so after the first
+    verification its bytes differ from the delivery's, and a hash of the file would call
+    the same session new (review I5). A copy that cannot be read is not the same as
+    anything: there is nothing to compare with, and the pair in hand is the only session
+    there is.
+    """
+    try:
+        return (
+            read_credential(incoming).auth_key
+            == read_credential(vault.session_path(phone)).auth_key
+        )
+    except (SessionError, OSError):
+        return False
+
+
+#: A run of digits in a file's name: ``<number>_1`` holds two.
+_DIGITS_IN_A_ROW = re.compile(r"\d+")
+
+
+def _key_mark(path: Path) -> bytes:
+    """What tells one session from another: a digest of its key, not the key itself, because
+    a delivery's worth of them is kept for the length of an import."""
+    return hashlib.sha256(read_credential(path).auth_key).digest()
+
+
+def delivery_sessions(candidates: list[_Candidate]) -> dict[bytes, Path]:
+    """The file each session of this delivery is taken in from, by the session's key.
+
+    A whole pair before a lone file, and then the shorter name: a copy is given a longer one
+    than its original. Read through once, when something asks (:func:`copy_of_a_session`);
+    most deliveries hold nothing that does.
+    """
+    first: dict[bytes, Path] = {}
+    for cand in sorted(candidates, key=lambda cand: (not _whole(cand), len(cand.stem))):
+        if cand.session is None:
+            continue
+        try:
+            first.setdefault(_key_mark(cand.session), cand.session)
+        except (SessionError, OSError):
+            continue  # said on its own row
+    return first
+
+
+def copy_of_a_session(
+    session: Session,
+    vault: Vault,
+    cand: _Candidate,
+    here: Callable[[], dict[bytes, Path]],
+    *also: str,
+) -> str | None:
+    """Of which session this file is a copy, in words for the row, or ``None``.
+
+    Asked where a file's name is all that says whose the session is: one with no ``.json``,
+    and a pair whose two files name two numbers. A copy's name holds a digit more, or another
+    number altogether, so it was taken in as a second account. That one was given an exit of
+    its own and dialled while the first was open, and Telegram revokes a session it sees in
+    use from two places. The key is what no name changes. It is looked for in the delivery
+    (``here``), and in the stock under every number the name holds, and those in ``also``.
+    """
+    if cand.session is None:
+        return None
+    try:
+        original = here().get(_key_mark(cand.session))
+    except (SessionError, OSError):
+        return None  # a session that cannot be read is said where it is opened
+    if original is not None and original != cand.session:
+        return f"a copy of {original.name}, which is in this folder too: one session is one account"
+    for number in dict.fromkeys((*_DIGITS_IN_A_ROW.findall(cand.stem), cand.phone, *also)):
+        if not phones.is_plausible(number):
+            continue
+        account = session.scalar(select(Account).where(Account.phone == number))
+        if account is None or not same_session(vault, number, cand.session):
+            continue
+        # Its own number is answered further on, in the words for where the account is. Only
+        # one that waits at the password wall is not: a ``.json`` built here says nothing of
+        # a wall, and read as the registrator's new registration of the number.
+        if number != cand.phone or _wall_row(account):
+            return f"a copy of the session of +{number}, which is already in inventory"
+    return None
+
+
+def refused_before(
+    vault: Vault, account: Account | None, phone: str, incoming: Path | None
+) -> bool:
+    """A dead or banned number, and the very session Telegram refused is what arrived again.
+
+    Asked by the import and by the pre-scan: the pre-scan did not ask, and promised a
+    *re-import* that was then *already held* (``todo.md`` §52, 8).
+    """
+    return (
+        account is not None
+        and incoming is not None
+        and account.disposition in _SESSION_FATES
+        and same_session(vault, phone, incoming)
+    )
+
+
+ALREADY_REFUSED = (
+    "already held — the same session Telegram refused; a fresh one for this number would be taken"
+)
+DELETED_BEFORE = "previously deleted — restore it from inventory rather than re-importing"
+OWN_SIDECAR_CAME = "the registrator's own sidecar arrived and replaced the one built on import"
+
+
+def late_sidecar(vault: Vault, account: Account, sidecar_file: Path | None) -> Sidecar | None:
+    """The registrator's own sidecar for an account admitted on a built one, or ``None``.
+
+    The import gives it to the account, and the pre-scan counts it as taken: both ask here.
+    """
+    from .inventory import NEVER_REJECT
+
+    if sidecar_file is None or account.availability in NEVER_REJECT:
+        return None
+    try:
+        stored = json.loads(vault.sidecar_path(account.phone).read_text(encoding="utf-8-sig"))
+        if not isinstance(stored, dict) or not stored.get(REBUILT_MARK):
+            return None
+        sidecar = _read_sidecar(sidecar_file, fallback_phone=account.phone)
+    except (OSError, json.JSONDecodeError, SidecarError):
+        return None
+    if sidecar.missing_required or two_numbers(account.phone, sidecar):
+        return None
+    return sidecar
 
 
 @dataclass
@@ -229,7 +482,8 @@ class PreviewItem:
     phone: str
     phone_masked: str
     status: str
-    """new · duplicate · resolves_orphan · orphan · unreadable · incomplete · legacy"""
+    """new · duplicate · reimport · resolves_orphan · orphan · two_numbers · unreadable ·
+    incomplete · legacy"""
     detail: str
     country_iso: str | None = None
     country_name: str | None = None
@@ -295,6 +549,9 @@ class ImportPreview:
     unreadable: int = 0
     incomplete: int = 0
     """Pairs whose sidecar is readable but too thin to dial. They would be quarantined."""
+    two_numbers: int = 0
+    """Pairs whose file name says one number and whose sidecar another. They would be held
+    aside: which of the two is right is a person's to say."""
     proxy_failing: int = 0
     """Pairs whose exit did not answer, or rejected our credentials, when probed just now."""
     twofa_held: int = 0
@@ -348,7 +605,11 @@ PREVIEW_ROWS = 1000
 PREVIEW_EXITS_NAMED = 20
 
 #: The statuses a person has to do something about: the rows an answer leads with.
-_NEEDS_ATTENTION = ("unreadable", "incomplete", "orphan", "legacy")
+_NEEDS_ATTENTION = ("two_numbers", "unreadable", "incomplete", "orphan", "legacy")
+
+
+#: The statuses of a pair that would be taken in.
+_WOULD_COME_IN = ("new", "resolves_orphan", "reimport")
 
 
 def bounded(report: ImportPreview) -> ImportPreview:
@@ -412,6 +673,8 @@ def preview(
     # when a pair asks. It was read before the first pair, for every delivery — every
     # sidecar opened twice — and most deliveries have no pair that borrows.
     borrowed = _Once(lambda: delivery_credentials(candidates))
+    # …and which file each session is taken in from, for a file that may be a copy.
+    sessions = _Once(lambda: delivery_sessions(candidates))
     report = ImportPreview(source_path=str(source), warnings=list(warnings))
     counts: Counter[str] = Counter()
     # Each readable sidecar's exit, by the pair's name: ``None`` for a pair that names none.
@@ -422,9 +685,12 @@ def preview(
 
     def read(cand: _Candidate) -> tuple[PreviewItem, Sidecar | None]:
         with session_scope() as session:  # a reader's own: a session is one thread's
-            return _preview_one(session, cand, borrowed)
+            return _preview_one(session, cand, borrowed, sessions)
 
     with_files = [c for c in candidates if c.session is not None or c.sidecar is not None]
+    #: The numbers this folder has already been counted as bringing. The import takes the
+    #: first and finds the next *already held*, so that is what is said here.
+    taken: set[str] = set()
     done = 0
     if progress:
         progress(0, len(with_files), "reading")
@@ -460,6 +726,19 @@ def preview(
                 continue
 
             item, sidecar = next(verdicts)
+            if item.phone in taken and item.status in (*_WOULD_COME_IN, "orphan"):
+                item = PreviewItem(
+                    item.stem,
+                    item.phone,
+                    item.phone_masked,
+                    "duplicate",
+                    "this folder has the number more than once; the first is taken in",
+                    country_iso=item.country_iso,
+                    country_name=item.country_name,
+                )
+                sidecar = None
+            elif item.status in _WOULD_COME_IN:
+                taken.add(item.phone)
             done += 1
             if progress:
                 progress(done, len(with_files), "reading")
@@ -468,7 +747,7 @@ def preview(
                 session_files[item.stem] = cand.session
             report.items.append(item)
             report.found += 1
-            if item.status in ("new", "resolves_orphan", "reimport"):
+            if item.status in _WOULD_COME_IN:
                 if item.twofa_state == "held":
                     report.twofa_held += 1
                 elif item.twofa_state == "protected":
@@ -498,6 +777,8 @@ def preview(
                 report.orphans += 1
             elif item.status == "incomplete":
                 report.incomplete += 1
+            elif item.status == "two_numbers":
+                report.two_numbers += 1
             else:
                 report.unreadable += 1
     finally:
@@ -588,6 +869,7 @@ def _attach_proxy_health(
     (**R5** — the outage this makes loud is precisely the one that used to be silent).
     """
     from ..domain.errors import LockedError, ProxyAccountMissing
+    from . import provider_exits
     from . import proxies as proxy_service
 
     # Probe with the same password resolution the importer will store, so a preview and
@@ -632,6 +914,17 @@ def _attach_proxy_health(
             (value, session_files.get(stem)) for stem, value in tried.items()
         ),
     )
+    # What becomes of a pair whose file names no exit. It is never dialled without one
+    # (**D99**), and this said that it would be.
+    with session_scope() as session:
+        gives_one = next(iter(provider_exits.usable(session)), None)
+    none_of_its_own = (
+        f"no exit of its own: the import gives it one from {provider_exits.NAMES[gives_one]}, "
+        "in the number's country"
+        if gives_one
+        else "no exit, so nothing dials it: connect a proxy account on Connects → Proxy and the "
+        "import gives it one"
+    )
     for item in report.items:
         if item.stem not in exits:
             continue  # no sidecar that could be read: nothing is known of its exit
@@ -639,8 +932,21 @@ def _attach_proxy_health(
         if exit_ is None:
             item.proxy_provider = proxy_service.NO_PROVIDER
             item.proxy_code = "no_proxy"
-            item.proxy_detail = "this pair would dial over your own IP"
-            report.proxy_failing += 1
+            if item.twofa_state in _WAITS_FOR_A_PASSWORD:
+                # Not dialled, so none is looked for (`_waits_for_a_password`).
+                item.proxy_detail = (
+                    "no exit of its own, and none is needed: it waits in 2FA Waiting"
+                )
+                continue
+            no_country = bool(gives_one) and not item.country_iso
+            item.proxy_detail = (
+                "no exit of its own, and the number's country is not known, so none can be "
+                "looked for: nothing dials it until a person gives it one"
+                if no_country
+                else none_of_its_own
+            )
+            if no_country or not gives_one:
+                report.proxy_failing += 1
             continue
         item.proxy_label = f"{exit_.host}:{exit_.port}"
         item.proxy_provider = proxy_service.provider_of(exit_.host)
@@ -1003,6 +1309,10 @@ def _sidecar_twofa(sidecar: Sidecar) -> str | None:
     return None
 
 
+#: The sidecar's words for a password that stands and is not here (:func:`_sidecar_twofa`).
+_WAITS_FOR_A_PASSWORD = ("wall", "timer", "protected")
+
+
 def _waits_for_a_password(sidecar: Sidecar) -> bool:
     """Does this pair go straight to 2FA Waiting — a password stands, and it is not here?
 
@@ -1019,13 +1329,14 @@ def _waits_for_a_password(sidecar: Sidecar) -> bool:
     is a ``reregister`` pair: no password stands on it any more, only a dead session, and
     Telegram is left to say so (**D41**).
     """
-    return _sidecar_twofa(sidecar) in ("wall", "timer", "protected")
+    return _sidecar_twofa(sidecar) in _WAITS_FOR_A_PASSWORD
 
 
 def _preview_one(
     session: Session,
     cand: _Candidate,
     borrowed: tuple[int, str] | Callable[[], tuple[int, str] | None] | None = None,
+    sessions: Callable[[], dict[bytes, Path]] = dict,
 ) -> tuple[PreviewItem, Sidecar | None]:
     """One candidate's verdict, plus its parsed sidecar so the caller can probe exits.
 
@@ -1068,25 +1379,57 @@ def _preview_one(
             else:
                 sidecar_file = Path(held.stored_path)
 
-    existing = session.scalar(
-        select(Account).where(Account.phone == cand.phone, Account.deleted_at.is_(None))
-    )
+    vault = Vault()
+
+    def a_copy(*also: str) -> PreviewItem | None:
+        why = copy_of_a_session(session, vault, cand, sessions, *also)
+        return why and PreviewItem(cand.stem, cand.phone, masked, "duplicate", why)
+
+    lone = session_file is not None and sidecar_file is None
+    if lone and (copied := a_copy()) is not None:
+        return copied, None
+
+    # A deleted row is found too, as the import finds it: the number is still ours, and the
+    # import answers *already held* and says to restore it.
+    existing = session.scalar(select(Account).where(Account.phone == cand.phone))
+    deleted = existing is not None and existing.deleted_at is not None
     # Parsed early only for a wall row, whose fate turns on what the *incoming* file says.
     incoming = (
         _peek_sidecar(sidecar_file, cand.phone)
-        if existing is not None and _wall_row(existing)
+        if existing is not None and not deleted and _wall_row(existing)
         else None
     )
-    reimport = existing is not None and _reimportable(existing, incoming)
+    whole = session_file is not None and sidecar_file is not None
+    reimport = (
+        existing is not None
+        and not deleted
+        # A lone session that is no copy has a key of its own, and the import takes it for a
+        # number that waits at the password wall: the ``.json`` it is given names no wall.
+        and (_reimportable(existing, incoming) or (lone and _wall_row(existing) and lent()))
+    )
+    again = (
+        reimport
+        and (whole or lent() is not None)
+        and refused_before(vault, existing, cand.phone, session_file)
+    )
     was_wall = reimport and existing is not None and _wall_row(existing)
-    if existing is not None and not reimport:
+    # Half a pair for a deleted number waits for its other half, as the import has it wait.
+    half = not whole and (session_file is None or lent() is None)
+    if existing is not None and (again or not reimport) and not (deleted and half):
+        late = None if deleted or session_file else late_sidecar(vault, existing, sidecar_file)
         return (
             PreviewItem(
                 cand.stem,
                 cand.phone,
                 masked,
-                "duplicate",
-                f"already in inventory as {existing.availability.value}",
+                "duplicate" if late is None else "resolves_orphan",
+                OWN_SIDECAR_CAME.replace("arrived and replaced", "would replace")
+                if late is not None
+                else DELETED_BEFORE
+                if deleted
+                else ALREADY_REFUSED
+                if again
+                else f"already in inventory as {existing.availability.value}",
                 country_iso=existing.country_iso,
                 country_name=phones.country_name(existing.country_iso),
                 existing_availability=existing.availability.value,
@@ -1098,6 +1441,13 @@ def _preview_one(
     # "would wait in quarantine for it", which is the one thing that will not happen — and a
     # pre-scan describing the old behaviour is worse than no pre-scan.
     if session_file is not None and sidecar_file is None and (pair := lent()) is not None:
+        try:
+            read_credential(session_file)
+        except SessionError as exc:
+            return (
+                PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad session: {exc}"),
+                None,
+            )
         country = phones.resolve_country(cand.phone, None)
         return (
             PreviewItem(
@@ -1136,6 +1486,9 @@ def _preview_one(
             PreviewItem(cand.stem, cand.phone, masked, "unreadable", f"bad sidecar: {exc}"),
             None,
         )
+    if (why := two_numbers(cand.phone, sidecar)) is not None:
+        copied = a_copy(sidecar.stated_number)
+        return copied or PreviewItem(cand.stem, cand.phone, masked, "two_numbers", why), None
     try:
         read_credential(session_file)
     except SessionError as exc:
@@ -1354,6 +1707,24 @@ def schedule_scan(
     #: Set aside because a buyer has the number (**D140**) — never dialled, on the first scan or
     #: on *Scan again*: the number is the buyer's. Released by a person, it is dialled as usual.
     held_back = held_back_by_a_sale(session, accounts)
+    #: Waiting for a check already, or in one. *Scan again* makes tasks with no name of their
+    #: own, so three presses were three checks of every account (``todo.md`` §52, 9).
+    in_the_queue: set[int] = set()
+    exits_in_the_queue: set[int] = set()
+    if rerun:
+        unfinished = Task.state.in_([TaskState.PENDING, TaskState.LEASED])
+        in_the_queue = set(
+            session.scalars(
+                select(Task.account_id)
+                .join(Account, Account.id == Task.account_id)
+                .where(Task.kind.in_(SCAN_KINDS), unfinished, Account.import_id == import_id)
+            )
+        )
+        for payload in session.scalars(
+            select(Task.payload).where(Task.kind == "check_proxies", unfinished)
+        ):
+            exits_in_the_queue.update((payload or {}).get("proxy_ids") or ())
+    already = 0
     if verify:
         proofs: list[Queued] = []
         for account in accounts:
@@ -1363,6 +1734,9 @@ def schedule_scan(
                 continue
             if account.availability is Availability.LOCKED_2FA and not account.holds_password:
                 twofa_waiting += 1
+                continue
+            if account.id in in_the_queue:
+                already += 1
                 continue
             proofs.append(
                 Queued(
@@ -1391,7 +1765,9 @@ def schedule_scan(
         # The exit check follows the import context: only the exits these accounts use.
         # "Check every exit" is the `check_proxies` job with no list (proxies.check_all),
         # which is switched off as a schedule (D175) and run by hand, and *Check exits*.
-        proxy_ids = sorted({account.proxy_id for account in accounts if account.proxy_id})
+        proxy_ids = sorted(
+            {account.proxy_id for account in accounts if account.proxy_id} - exits_in_the_queue
+        )
         # No exits in this import's context means there is nothing to check — *not* "check
         # them all". The worker reads a missing `proxy_ids` as the hourly job's "every
         # exit", and an empty list is falsy, so queuing one here used to dial every exit in
@@ -1413,6 +1789,7 @@ def schedule_scan(
         entity_id=import_id,
         after={
             "verify_queued": queued,
+            "already_queued": already,
             "proxy_check": bool(exits),
             # How many, and the first of them: the list itself is on the tasks, and an import
             # of forty thousand exits wrote forty thousand numbers into this one line.
@@ -1427,6 +1804,7 @@ def schedule_scan(
     )
     return {
         "verify_queued": queued,
+        "already_queued": already,
         "proxy_check": exits,
         "wall_named": wall_named,
         "undialable": undialable,
@@ -1470,6 +1848,9 @@ STOPPED_BY_OPERATOR = "stopped by the operator"
 #: The task kinds a health scan runs on, all in the verify lane and all keyed by account:
 #: the first proof, the fresh-exit retry (**D43**), and the provider-exit retry.
 SCAN_KINDS = ("verify_account", "reproxy_and_verify", "provider_exit_and_verify")
+
+#: Those that look for another exit first and check through it.
+NEW_EXIT_KINDS = SCAN_KINDS[1:]
 
 
 def stop_scan(session: Session, import_id: int, *, actor: str) -> dict:
@@ -1643,7 +2024,7 @@ def scan_status(session: Session, import_id: int) -> dict:
     """
     from ..domain.states import TaskState
     from ..infra.models import Task
-    from . import inventory
+    from . import cloud_password, inventory
     from . import readiness as readiness_service
 
     run = session.get(ImportRun, import_id)
@@ -1674,7 +2055,7 @@ def scan_status(session: Session, import_id: int) -> dict:
     # would show the operator a number the app is in the middle of correcting, and make the
     # scan look finished while a second pass is still running.
     fresh_exit = exists().where(
-        Task.kind == "reproxy_and_verify",
+        Task.kind.in_(NEW_EXIT_KINDS),
         Task.account_id == Account.id,
         Task.state.in_(open_states),
     )
@@ -1686,6 +2067,7 @@ def scan_status(session: Session, import_id: int) -> dict:
         Account.verify_result.label("verdict"),
         Account.disposition.label("fate"),
         func.coalesce(Account.twofa_wall, False).label("wall"),
+        func.coalesce(cloud_password.a_reset_is_coming(), False).label("to_reset"),
     )
     inner = select(Account.id.label("id"), *kind).where(*mine).subquery()
     keys = [inner.c[column.name] for column in kind]
@@ -1722,9 +2104,10 @@ def scan_status(session: Session, import_id: int) -> dict:
     outcomes: Counter[str] = Counter()
     availability: Counter[str] = Counter()
     total = checked = pending = retrying = rejected = sellable = twofa_wall = 0
+    twofa_waiting = twofa_reset = 0
     dialled = False
     for key, members in groups.items():
-        dial, is_retrying, state, reset, verdict, fate, wall = key
+        dial, is_retrying, state, reset, verdict, fate, wall, to_reset = key
         dialled = dialled or dial is not None
         total += members
         availability[state.value] += members
@@ -1732,8 +2115,14 @@ def scan_status(session: Session, import_id: int) -> dict:
             rejected += members
         if state is Availability.SELLABLE:
             sellable += members
+        # Inventory's *2FA Waiting* tab, by the tab's own rule (**D81**), so that the figure and
+        # the list it opens are one question.
+        if state is Availability.LOCKED_2FA or fate == AccountDisposition.WAITING:
+            twofa_waiting += members
         if wall:
             twofa_wall += members
+        if to_reset:
+            twofa_reset += members
         if is_retrying:
             retrying += members
         # Set aside for a buyer: its place is decided, like a 2FA Waiting row's below, so it
@@ -1777,6 +2166,21 @@ def scan_status(session: Session, import_id: int) -> dict:
     if not outcomes["sold_before"]:
         del outcomes["sold_before"]
 
+    # Another device is signed in to it as well. Said by the report because nothing else on
+    # this page does, and a refused number's devices are nobody's concern.
+    shared = (
+        session.scalar(
+            select(func.count(Account.id)).where(
+                *mine,
+                Account.other_sessions > 0,
+                func.coalesce(Account.disposition, "").not_in(
+                    [fate.value for fate in inventory.SESSION_FATES]
+                ),
+            )
+        )
+        or 0
+    )
+
     # Verification is "skipped" only when the operator asked to skip it *and* no one has
     # since queued a proof for these accounts ("Scan again" on a skipped import queues
     # real tasks, and the scan then reports on them instead of pretending they are absent).
@@ -1817,11 +2221,14 @@ def scan_status(session: Session, import_id: int) -> dict:
         "admitted": total - rejected,
         "rejected": rejected,
         "sellable": sellable,
+        "shared": shared,
         "outcomes": dict(outcomes),
         "proxies": _scan_exits(session, import_id),
         "duplicates": items.get(ImportItemOutcome.DUPLICATE, 0),
         "quarantined": items.get(ImportItemOutcome.QUARANTINED, 0),
         "twofa_wall": twofa_wall,
+        "twofa_waiting": twofa_waiting,
+        "twofa_reset": twofa_reset,
         # Dials withdrawn by *Stop importing* before they ran — neither checked nor waiting.
         "stopped": outcomes.get("stopped", 0),
         "availability": dict(availability),
@@ -1938,13 +2345,12 @@ def resolve_quarantine(
         raise ImportPathError("Say which quarantine items to resolve: ids, or a reason.")
 
     stmt = select(QuarantineItem).where(QuarantineItem.resolved_at.is_(None))
-    if ids:
-        stmt = stmt.where(QuarantineItem.id.in_(ids))
     if reason:
         stmt = stmt.where(QuarantineItem.reason == reason)
+    asked = [stmt.where(QuarantineItem.id.in_(part)) for part in in_parts(ids)] if ids else [stmt]
 
     now = utcnow()
-    changed = list(session.scalars(stmt))
+    changed = [item for one in asked for item in session.scalars(one)]
     for item in changed:
         item.resolved_at = now
     return changed
@@ -2000,6 +2406,8 @@ def validate_source(path_str: str, settings: Settings | None = None) -> Path:
                 try:
                     if json.loads(marker.read_text(encoding="utf-8")) == fingerprint:
                         path = dest_dir
+                        # Its time starts again: `incoming_deliveries.tidy_unpacked` goes by it.
+                        marker.touch()
                     else:
                         raise ValueError("archive changed")
                 except (OSError, ValueError, json.JSONDecodeError):
@@ -2146,6 +2554,8 @@ class Importer:
         self._delivery: list[_Candidate] = []
         self._agreed: object = _NOT_READ
         self._reading_through = threading.Lock()
+        #: Which file each session of it is taken in from, for a file that may be a copy.
+        self._sessions: Callable[[], dict[bytes, Path]] = dict
         #: What the pair this thread has in hand is holding until its commit.
         self._pair = threading.local()
 
@@ -2305,6 +2715,17 @@ class Importer:
 
         try:
             candidates, warnings = scan(source)
+            if not candidates:
+                # A folder waits its turn for hours behind a large one (D264). One that has gone
+                # meanwhile *completed* with nothing found, and nobody was told.
+                if not source.exists():
+                    raise ConflictError(
+                        f"The folder is not there any more: {source}. Put it back, or plug its "
+                        "disk in, and import it again.",
+                        code="import.folder_missing",
+                        details={"path": str(source)},
+                    )
+                warnings = [*warnings, "There is no account file in this folder."]
         except Exception as exc:
             self._mark_failed(import_id, exc)
             raise
@@ -2312,6 +2733,7 @@ class Importer:
         # What a session with no sidecar of its own will be given is a fact about the whole
         # delivery. It is read through for when a pair asks (:attr:`_borrowed`).
         self._delivery, self._agreed = candidates, _NOT_READ
+        self._sessions = _Once(lambda: delivery_sessions(candidates))
 
         report = ImportReport(import_id=import_id, source_path=str(source), warnings=list(warnings))
         # What the progress bar counts down: candidates that could become an account. A
@@ -2596,8 +3018,9 @@ class Importer:
             return None
 
         if not phones.is_plausible(cand.phone):
-            path = cand.session or cand.sidecar
-            if path is not None:
+            # Both files: only the session was kept, and the sidecar beside it is what
+            # would say whose it is.
+            for path in filter(None, (cand.session, cand.sidecar)):
                 self._quarantine(
                     session,
                     import_id,
@@ -2635,6 +3058,20 @@ class Importer:
                     session_file = Path(held.stored_path)
                 else:
                     sidecar_file = Path(held.stored_path)
+
+        def a_copy(*also: str) -> ImportItemResult | None:
+            why = copy_of_a_session(session, self.vault, cand, self._sessions, *also)
+            if why is None:
+                return None
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.phone, ImportItemOutcome.DUPLICATE, why),
+            )
+
+        lone = session_file is not None and sidecar_file is None
+        if lone and (copied := a_copy()) is not None:
+            return copied
 
         # The registrator wrote no sidecar. Build one rather than shelve the number.
         #
@@ -2719,22 +3156,16 @@ class Importer:
         # a folder imported a second time — the documented way to work (**B1**) — carries the
         # very file Telegram refused, and every dead number in it was copied over itself, its
         # verdict wiped, and dialled again. The same session is told by its key.
-        same_session = (
-            reimport
-            and existing is not None
-            and existing.disposition in _SESSION_FATES
-            and self._same_session(cand.phone, session_file)
-        )
-        if same_session:
+        again = reimport and refused_before(self.vault, existing, cand.phone, session_file)
+        if again:
             reimport = False
         if existing is not None and not reimport:
             detail = (
-                "already held — the same session Telegram refused; a fresh one for this "
-                "number would be taken"
-                if same_session
+                ALREADY_REFUSED
+                if again
                 else "already in inventory"
                 if existing.deleted_at is None
-                else "previously deleted — restore it from inventory rather than re-importing"
+                else DELETED_BEFORE
             )
             return self._record_item(
                 session,
@@ -2771,6 +3202,26 @@ class Importer:
                 session,
                 import_id,
                 ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, f"bad sidecar: {exc}"),
+            )
+
+        if (why := two_numbers(cand.phone, sidecar)) is not None:
+            if (copied := a_copy(sidecar.stated_number)) is not None:
+                return copied
+            # Held under the number the ``.json`` names: a name is what a copy changes. Once
+            # both files carry the right one, the pair that comes in closes these.
+            for path in (session_file, sidecar_file):
+                self._quarantine(
+                    session,
+                    import_id,
+                    QuarantineReason.COLLISION,
+                    path,
+                    sidecar.stated_number,
+                    note=why,
+                )
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(cand.phone, ImportItemOutcome.QUARANTINED, why),
             )
 
         # A sidecar can parse and still be thin: `build_credential` refuses an account with
@@ -2926,10 +3377,16 @@ class Importer:
                         # otherwise admit the number and leave the Quarantine page still saying
                         # *the account could never be dialled* about an account that now is.
                         QuarantineReason.BAD_SIDECAR,
+                        # …and a session that could not be read: the good one for this
+                        # number is in (``todo.md`` §52, 7).
+                        QuarantineReason.BAD_SESSION,
                     ]
                 ),
             )
         ):
+            open_item.resolved_at = utcnow()
+            open_item.resolved_by_import_id = import_id
+        for open_item in self._this_pair_held_aside(session, cand.phone, credential.auth_key):
             open_item.resolved_at = utcnow()
             open_item.resolved_by_import_id = import_id
 
@@ -3202,34 +3659,23 @@ class Importer:
           a fresh pair may replace that last (**D69**), so its fresh half is kept to be
           completed, exactly as before.
         """
-        from .inventory import NEVER_REJECT
-
         existing = session.scalar(select(Account).where(Account.phone == cand.phone))
         if existing is None or existing.deleted_at is not None or _reimportable(existing):
             return None
 
-        if (
-            sidecar_file is not None
-            and existing.availability not in NEVER_REJECT
-            and self._stored_sidecar_was_built(cand.phone)
-        ):
-            try:
-                sidecar = _read_sidecar(sidecar_file, fallback_phone=cand.phone)
-            except (OSError, json.JSONDecodeError, SidecarError):
-                sidecar = None
-            if sidecar is not None and not sidecar.missing_required:
-                self._complete_with_own_sidecar(session, import_id, existing, sidecar, sidecar_file)
-                return self._record_item(
-                    session,
-                    import_id,
-                    ImportItemResult(
-                        cand.phone,
-                        ImportItemOutcome.RESOLVED,
-                        "the registrator's own sidecar arrived and replaced the one built on "
-                        "import",
-                        country_iso=existing.country_iso,
-                    ),
-                )
+        sidecar = late_sidecar(self.vault, existing, sidecar_file)
+        if sidecar is not None and sidecar_file is not None:
+            self._complete_with_own_sidecar(session, import_id, existing, sidecar, sidecar_file)
+            return self._record_item(
+                session,
+                import_id,
+                ImportItemResult(
+                    cand.phone,
+                    ImportItemOutcome.RESOLVED,
+                    OWN_SIDECAR_CAME,
+                    country_iso=existing.country_iso,
+                ),
+            )
 
         return self._record_item(
             session,
@@ -3241,14 +3687,6 @@ class Importer:
                 country_iso=existing.country_iso,
             ),
         )
-
-    def _stored_sidecar_was_built(self, phone: str) -> bool:
-        """Is the sidecar in the vault one this importer built (:func:`rebuilt_sidecar`)?"""
-        try:
-            stored = json.loads(self.vault.sidecar_path(phone).read_text(encoding="utf-8-sig"))
-        except (OSError, json.JSONDecodeError):
-            return False
-        return isinstance(stored, dict) and bool(stored.get(REBUILT_MARK))
 
     def _complete_with_own_sidecar(
         self,
@@ -3339,24 +3777,6 @@ class Importer:
             import_id=import_id,
             password=bool(password),
         )
-
-    def _same_session(self, phone: str, incoming: Path) -> bool:
-        """Is the session in hand the one already stored for this number?
-
-        By its **key**, not its file. The stored copy is a SQLite database that every dial
-        writes to — a change counter, Telethon's own tables — so after the first
-        verification its bytes differ from the delivery's, and a hash of the file would call
-        the same session new (review I5). A copy that cannot be read is not the same as
-        anything: there is nothing to compare with, and the pair in hand is the only session
-        there is.
-        """
-        try:
-            return (
-                read_credential(incoming).auth_key
-                == read_credential(self.vault.session_path(phone)).auth_key
-            )
-        except (SessionError, OSError):
-            return False
 
     def _staging_dir(self, import_id: int) -> Path:
         """Where this run stages the sidecars it rebuilds. Swept when the run ends."""
@@ -3659,6 +4079,25 @@ class Importer:
         *,
         note: str | None = None,
     ) -> QuarantineItem:
+        """Hold one file, once. A folder is imported again as a matter of course (**B1**), and
+        each time the same half pair was one more row and one more copy (``todo.md`` §52, 7).
+        A row that is still open for the very same file is given to this import instead. A
+        file that differs, or one somebody has dealt with, is a row of its own."""
+        for item in session.scalars(
+            select(QuarantineItem).where(
+                QuarantineItem.reason == reason,
+                QuarantineItem.filename == source.name,
+                QuarantineItem.phone == phone if phone else QuarantineItem.phone.is_(None),
+                QuarantineItem.resolved_at.is_(None),
+            )
+        ):
+            copy = Path(item.stored_path)
+            if not copy.is_file():
+                item.stored_path = str(self.vault.quarantine(reason.value, source))
+            elif not filecmp.cmp(copy, source, shallow=False):
+                continue
+            item.import_id, item.source_path, item.note = import_id, str(source), note
+            return item
         stored = self.vault.quarantine(reason.value, source)
         item = QuarantineItem(
             import_id=import_id,
@@ -3671,6 +4110,37 @@ class Importer:
         )
         session.add(item)
         return item
+
+    def _this_pair_held_aside(
+        self, session: Session, phone: str, auth_key: bytes
+    ) -> list[QuarantineItem]:
+        """The open rows of a pair that named two numbers, when it is this pair put right.
+
+        Told by its session. One of the two numbers belongs to another account, and that
+        account's own good pair closed the row of a session that was nowhere in stock (review
+        of 2026-12-26). It is looked for under both numbers: the row is held under the one in
+        the ``.json``, and the file's name holds the other.
+        """
+        held = session.scalars(
+            select(QuarantineItem).where(
+                QuarantineItem.reason == QuarantineReason.COLLISION,
+                QuarantineItem.resolved_at.is_(None),
+                or_(QuarantineItem.phone == phone, QuarantineItem.filename.contains(phone)),
+            )
+        ).all()
+
+        def is_this_one(item: QuarantineItem) -> bool:
+            try:
+                return read_credential(Path(item.stored_path)).auth_key == auth_key
+            except (SessionError, OSError):
+                return False
+
+        ours = {
+            (item.phone, Path(item.filename).stem)
+            for item in held
+            if Path(item.filename).suffix.lower() == SESSION_EXT and is_this_one(item)
+        }
+        return [item for item in held if (item.phone, Path(item.filename).stem) in ours]
 
     def _record_item(
         self, session: Session, import_id: int, result: ImportItemResult

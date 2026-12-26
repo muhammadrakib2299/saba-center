@@ -3,7 +3,7 @@
 `claim_one` re-leased any expired LEASED row with ``attempts += 1`` and never looked at
 ``max_attempts``, so a task whose handler took the process down came back on every restart —
 attempts 4/3, 5/3, … — never dead, never triaged, never in the bell. And startup gave back only
-the leases that had *expired*, waiting out up to five minutes on the rest although the PID lock
+the leases that had *expired*, waiting out up to five minutes on the rest although `serve.lock`
 had already proved that nothing could be holding them.
 
 **The second of those fixes undid the first** (review **W2**, 2026-11-11). Startup now gives

@@ -50,6 +50,7 @@ from app.server.infra.telegram import telethon_gateway as adapter
 from app.server.infra.telegram.gateway import (
     AccountCredential,
     AccountSnapshot,
+    CallTimedOut,
     PinnedPeer,
     ScrubReport,
     ServiceChatState,
@@ -521,7 +522,11 @@ def test_a_price_pass_stopped_at_its_ceiling_closes_its_run_and_its_account(monk
 
     assert worker.run_once("worker-test") is True
 
-    assert "stopped after" in (_task(task_id).last_error or "")
+    task = _task(task_id)
+    assert "stopped after" in (task.last_error or "")
+    # An hour more, and an hour more again, asked every buyer three times over: the hourly pass
+    # is its next try.
+    assert task.state is TaskState.DEAD, "a pass stopped at its limit was queued again"
     assert closed == ["closed"], "the account was not given back"
     with session_scope() as session:
         (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "price_sync"))
@@ -692,3 +697,12 @@ def test_a_task_that_died_of_silence_is_given_its_one_later_try(tmp_path):
     assert not task_triage.is_transient(
         "You tried to use a method that is not available for frozen accounts"
     )
+
+
+def test_the_operators_own_number_is_not_written_out_in_an_error():
+    """The words go onto a task row, into the log and onto the screen."""
+    session = TelethonSellerSession(_Silent(), "8801711000003")
+    with pytest.raises(CallTimedOut) as silent:
+        _run(lambda: session.history(PinnedPeer(peer_id=7, kind="channel")))
+    assert "8801711000003" not in str(silent.value), str(silent.value)
+    assert "003" in str(silent.value), "and it still says which account"

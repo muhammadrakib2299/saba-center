@@ -60,7 +60,12 @@ import { ROLE_LABEL, permissionsOf, useCan, useInstalledApp, useOnAServer } from
 import { HelpMenu, Shortcuts } from "./features/onboarding/HelpMenu";
 import { useOnboarding } from "./features/onboarding/GettingStarted";
 import { SetupJourney, SetupNotKnown } from "./features/onboarding/SetupPage";
-import { setupState, waitsForSetup } from "./features/onboarding/setupGate";
+import {
+  finishedHere,
+  rememberFinished,
+  setupState,
+  waitsForSetup,
+} from "./features/onboarding/setupGate";
 import { MAIN_TOUR } from "./features/onboarding/tourSteps";
 import { Tooltip } from "./components/tooltip";
 import { StatusStrip } from "./components/StatusStrip";
@@ -331,6 +336,7 @@ function Shell() {
   const sawSetup = useRef(false);
   if (setup && !setup.done) sawSetup.current = true;
   const [readyDismissed, setReadyDismissed] = useState(false);
+  useEffect(() => rememberFinished(onboarding.data), [onboarding.data]);
 
   // The groups this person may see. The server still refuses what the rail hides.
   const nav = useMemo(() => {
@@ -382,6 +388,9 @@ function Shell() {
     // installed app's window is its shell's, and keeps Windows' frame and close (D237): asked
     // here, the server found it by its title and took its title bar off right after sign-in.
     if (!offeredHere("window", onAServer, installedApp)) return;
+    // Nor a tab of an ordinary browser at the same address: asked from there, the server took the
+    // frame off start.bat's window, and the tab drew a × for it. App mode is `standalone`.
+    if (window.matchMedia("(display-mode: browser)").matches) return;
     api
       .systemWindowStripFrame()
       .then((result) =>
@@ -510,7 +519,7 @@ function Shell() {
         label: "Connect the proxy account",
         icon: <Icon.Globe size={14} {...ICON} />,
         group: "Actions",
-        keywords: "kookeey security name pass identity proxy provider exit connects",
+        keywords: "kookeey nodemaven security name pass identity proxy provider exit connects",
         run: () => navigate("/profile?tab=proxy&provider=1"),
       },
       {
@@ -590,7 +599,13 @@ function Shell() {
   // no rail, no topbar, nothing on screen that cannot be used yet.
   if (onboarding.isLoading) return <LoadingScreen label="Starting" />;
   // A failed read is not an answer: on a PC the app waits for one rather than opening (S11).
-  if (waitsForSetup(setup, { onAServer, mustChangePassword: Boolean(user?.must_change_password) })) {
+  if (
+    waitsForSetup(setup, {
+      onAServer,
+      mustChangePassword: Boolean(user?.must_change_password),
+      finishedHere: finishedHere(),
+    })
+  ) {
     return (
       <SetupNotKnown
         error={onboarding.error}
@@ -735,11 +750,11 @@ function Shell() {
                   (D208) and this installation's copy of the key (D210), and it says so (the vault
                   review's A6). */}
               <strong>Everyone</strong> is signed out and the data key is dropped from memory.
-              The next sign-in with a password opens it again.
+              An owner's next sign-in with their password opens it again.
               {onAServer ? null : (
                 <span className="mt-2 block">
-                  Anyone kept signed in on this PC signs in in full next time, and signing in
-                  through the browser works again only after a sign-in with a password.
+                  Anyone kept signed in on this PC signs in in full next time, and{" "}
+                  <em>Sign in with Saba MoBeLa</em> works again only after a sign-in with a password.
                 </span>
               )}
               <span className="mt-2 block text-muted">

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { JOURNEY, journeyIndex, setupStep } from "./journey.ts";
@@ -28,4 +29,17 @@ test("setup asks for Telegram first, then the proxy account, then is ready", () 
   assert.equal(setupStep({ telegram: false, proxy: true }), "telegram");
   assert.equal(setupStep({ telegram: true, proxy: false }), "proxy");
   assert.equal(setupStep({ telegram: true, proxy: true }), "ready");
+});
+
+test("a connection that drops while Ready is on the screen does not take the journey back", () => {
+  assert.equal(setupStep({ telegram: false, proxy: true, done: true }), "ready");
+  assert.equal(setupStep({ telegram: false, proxy: true, done: false }), "telegram");
+  assert.equal(setupStep({ telegram: true, proxy: false, done: false }), "proxy");
+});
+
+test("the tour and the palette name both proxy accounts", () => {
+  const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
+  assert.doesNotMatch(read("./tourSteps.tsx"), /through a kookeey exit/);
+  assert.match(read("./tourSteps.tsx"), /kookeey or NodeMaven/);
+  assert.match(read("../../App.tsx"), /keywords: "kookeey nodemaven /);
 });

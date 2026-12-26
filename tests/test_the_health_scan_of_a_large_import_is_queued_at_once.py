@@ -214,10 +214,16 @@ def test_a_proof_that_is_over_steps_aside_for_the_next_one():
                 assert task.idempotency_key == f"{keys[task.id]}#{task.id}"
 
 
-def test_scan_again_queues_a_new_proof_beside_the_old():
+def test_scan_again_queues_a_new_proof_once_the_first_has_run():
+    """While the first still waits it is the same question, and is not asked twice (**D269**)."""
     import_id = a_fresh_import(60)
     with session_scope() as session:
         first = importing.schedule_scan(session, import_id)
+    with session_scope() as session:
+        waiting = importing.schedule_scan(session, import_id, rerun=True)
+        assert (waiting["verify_queued"], waiting["already_queued"]) == (0, first["verify_queued"])
+        for task in _proofs(session, import_id):
+            task.state = TaskState.DONE
     with session_scope() as session:
         again = importing.schedule_scan(session, import_id, rerun=True)
         proofs = _proofs(session, import_id)

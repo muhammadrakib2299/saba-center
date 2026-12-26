@@ -320,7 +320,7 @@ def test_an_import_goes_to_the_hub_as_this_computers(desk: Desk) -> None:
         "received",
         3,
     )
-    assert batch.note == f"Batch 12 · desktop import {made}"
+    assert batch.note == f"Batch 12 · desktop batch {10_000 + made}"
     assert sent_accounts() == [(phone, place, None) for place, phone in enumerate(phones)]
     assert upload(made).state == "sent"
     assert not (get_settings().data_dir / "hub-upload" / str(made)).exists()

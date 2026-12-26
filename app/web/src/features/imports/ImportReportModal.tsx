@@ -31,12 +31,15 @@ import {
   Modal,
   Pill,
   Segmented,
-  cx,
   downloadFile,
+  plural,
 } from "../../components/ui";
 import { HealthScan } from "./HealthScan";
 import { emptyGroupSaid, reportGroupCounts, rowsLeftOutSaid } from "./manyFolders";
-import { OUTCOME_LABEL, OUTCOME_TONE, Tile, elapsed, verdictOf } from "./vocabulary";
+import { batchSaidAs } from "../../components/batchId";
+import { BatchCard } from "./BatchCard";
+import { whereTheyAre } from "./batchWords";
+import { OUTCOME_LABEL, OUTCOME_TONE, elapsed, verdictOf } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
 import { shortReason } from "../../components/format";
 import { DataTable } from "../../components/table";
@@ -49,9 +52,6 @@ export function ImportReportModal({
   onRescan,
   rescanPending,
   onOpenAccounts,
-  onOpenRefused,
-  onOpenTwofaWaiting,
-  onOpenWall,
 }: {
   report: ImportReport;
   /** The health scan for *this* import. Polled by the caller so one query serves both the
@@ -60,10 +60,8 @@ export function ImportReportModal({
   onClose: () => void;
   onRescan: () => void;
   rescanPending: boolean;
-  onOpenAccounts: () => void;
-  onOpenRefused: () => void;
-  onOpenTwofaWaiting: () => void;
-  onOpenWall: () => void;
+  /** Inventory on this batch's accounts: all of them, or one part of its card. */
+  onOpenAccounts: (part?: string) => void;
 }) {
   const [view, setView] = useState<"all" | "imported" | "duplicate" | "quarantined" | "refused">("all");
   const data = scan.data;
@@ -118,24 +116,21 @@ export function ImportReportModal({
   // Masked numbers repeat, and one number can leave two artefacts with one outcome.
   const keyOf = useMemo(() => uniqueKeys(items, (item) => `${item.phone_masked}:${item.outcome}`), [items]);
 
-  const tone = {
-    good: "border-good-soft bg-good-soft text-good",
-    warn: "border-warn-soft bg-warn-soft text-warn",
-    bad: "border-bad-soft bg-bad-soft text-bad",
-    neutral: "border-line bg-sunken text-muted",
-  }[verdict.tone];
+  /** Every way out of this window goes to Inventory, on this batch. */
+  const open = (part?: string) => {
+    onClose();
+    onOpenAccounts(part);
+  };
 
   return (
     <Modal
       width="lg"
-      title={verdict.title}
+      title={batchSaidAs(report.import_id)}
       subtitle={
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="font-mono text-xs">{report.source_path}</span>
           <span className="text-faint">·</span>
-          <span>#{report.import_id}</span>
-          <span className="text-faint">·</span>
-          <span>{elapsed(report.duration_ms)}</span>
+          <span>copied in {elapsed(report.duration_ms)}</span>
         </span>
       }
       icon={<Icon.Imports size={16} {...ICON} />}
@@ -149,14 +144,9 @@ export function ImportReportModal({
       footer={
         <>
           {(data?.admitted ?? report.imported) > 0 && (
-            <Button
-              onClick={() => {
-                onClose();
-                onOpenAccounts();
-              }}
-            >
+            <Button onClick={() => open()}>
               <Icon.Inventory size={12} {...ICON} />
-              Open these accounts
+              Open in Inventory
             </Button>
           )}
           <Button variant="primary" onClick={onClose}>
@@ -165,65 +155,33 @@ export function ImportReportModal({
         </>
       }
     >
-      {/* --------------------------------------------------------- the verdict */}
-      <div className={cx("flex items-start gap-3 rounded-panel border px-3 py-2.5", tone)}>
-        <span className="mt-px shrink-0">{verdict.icon}</span>
-        <div className="min-w-0 flex-1">
-          <p className="text-base font-semibold">{verdict.title}</p>
-          <p className="mt-0.5 text-sm leading-relaxed opacity-90">{verdict.body}</p>
-        </div>
-      </div>
-
-      {/* ---------------------------------------------------------- the counts
-          Custody on the left, admission on the right (**D41**). "Imported 7" was the wrong
-          headline: it counted files copied, while three of the seven were already sold and
-          four could not be dialled at all. */}
-      <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-        <Tile label="Taken in" value={report.found} sub="pairs copied into the vault" />
-        <Tile
-          label="Admitted"
-          value={data ? data.admitted : report.imported}
-          tone={(data ? data.admitted : report.imported) > 0 ? "good" : "faint"}
-          sub="Telegram accepted them"
-        />
-        <Tile
-          label="Refused by Telegram"
-          value={data?.rejected ?? 0}
-          tone={data?.rejected ? "warn" : "faint"}
-          // Since D69 they are rows, not filenames: set aside as dead, with Telegram's own
-          // sentence on each, in Inventory where the operator can read and re-verify them.
-          sub="set aside as dead, with the verdict"
-        />
-        {/* Keyed on accounts with **no verdict**, not on the depth of the queue.
-            `scan.pending` counts queued and leased verify tasks, so the moment the last task
-            finished the tile flipped to "Already held 0" while four accounts still had nothing
-            to show for themselves — a task that goes DEAD without answering leaves an account
-            waiting for ever and drains the queue on its way out. `outcomes.pending` is the
-            question the label asks: who has not been proved? */}
-        <Tile
-          label={awaiting > 0 ? "Awaiting proof" : "Already held"}
-          value={awaiting > 0 ? awaiting : report.duplicates_skipped}
-          tone={awaiting > 0 ? "accent" : report.duplicates_skipped ? "neutral" : "faint"}
-          sub={
-            awaiting > 0
-              ? data && data.pending > 0
-                ? "still being dialled"
-                : "no verdict — scan again"
-              : "skipped, not an error"
-          }
-        />
-      </div>
+      <BatchCard
+        icon={verdict.icon}
+        tone={verdict.tone}
+        title={verdict.title}
+        body={verdict.body}
+        parts={whereTheyAre(data)}
+        onOpen={open}
+      />
+      {/* A task that gave up leaves an account with no verdict and nothing in the queue: said,
+          because nobody will be told otherwise (§243). */}
+      {awaiting > 0 && data && data.pending === 0 && (
+        <Callout tone="warn" compact className="mt-2">
+          {awaiting} got no answer. Scan again asks for them
+        </Callout>
+      )}
 
       <div className="mt-3 space-y-2">
-        {report.quarantined > 0 && (
+        {(report.duplicates_skipped > 0 || report.quarantined > 0 || report.orphans_resolved > 0) && (
           <p className="text-sm text-muted">
-            {report.quarantined} file{report.quarantined === 1 ? "" : "s"} could not be paired or read — held aside
+            {[
+              report.duplicates_skipped > 0 && `${report.duplicates_skipped.toLocaleString("en-US")} already held, skipped`,
+              report.quarantined > 0 && `${plural(report.quarantined, "file")} could not be paired or read, held aside`,
+              report.orphans_resolved > 0 && `${plural(report.orphans_resolved, "waiting half-pair")} completed`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
-        )}
-        {report.orphans_resolved > 0 && (
-          <Callout tone="good" compact>
-            {report.orphans_resolved} waiting half-pair{report.orphans_resolved === 1 ? "" : "s"} completed
-          </Callout>
         )}
         {report.warnings.map((warning) => (
           <Callout key={warning} tone="warn" compact>
@@ -269,45 +227,16 @@ export function ImportReportModal({
             fallbackTotal={report.imported}
             onRescan={onRescan}
             rescanPending={rescanPending}
-            onOpenAccounts={onOpenAccounts}
-            onOpenTwofaWaiting={() => {
-              onClose();
-              onOpenTwofaWaiting();
-            }}
-            onOpenWall={() => {
-              onClose();
-              onOpenWall();
-            }}
+            onOpenPart={open}
           />
         </div>
       )}
 
       {/* ------------------------------------------------------------ per file */}
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-muted">Every file, as it arrived</p>
-          {/* The list is written while the folder is being read. A session Telegram refuses is
-              quarantined minutes later by the health scan and never changes its line here —
-              which is why this used to show "Quarantined 0" beneath a tile reading 57. */}
-          <p className="mt-0.5 text-xs text-muted">
-            {(data?.rejected ?? 0) > 0 && (
-              <>
-                {data?.rejected} refused afterwards ·{" "}
-                <button
-                  type="button"
-                  className="text-accent hover:underline"
-                  onClick={() => {
-                    onClose();
-                    onOpenRefused();
-                  }}
-                >
-                  Inventory → Dead
-                </button>
-                .
-              </>
-            )}
-          </p>
-        </div>
+        {/* As it was copied. A session Telegram refuses minutes later is in the card above, under
+            *dead*, and under *Refused* here: its own line never changes. */}
+        <p className="text-sm font-medium text-ink">Every file, as it arrived</p>
         <Segmented
           size="sm"
           value={view}
@@ -319,10 +248,8 @@ export function ImportReportModal({
             { value: "imported", label: "Taken in", count: groups.imported },
             { value: "duplicate", label: "Already held", count: groups.duplicate },
             { value: "quarantined", label: "Broken", count: groups.quarantined },
-            ...(groups.refused > 0
-              ? [{ value: "refused" as const, label: "Refused", count: groups.refused }]
-              : []),
-          ]}
+            { value: "refused", label: "Refused", count: groups.refused },
+          ].filter((one) => one.value === "all" || one.count > 0) as { value: typeof view; label: string; count: number }[]}
         />
       </div>
 
@@ -353,6 +280,7 @@ export function ImportReportModal({
             rows={items}
             getKey={keyOf}
             searchable={false}
+            controls={false}
             empty={
               <EmptyState
                 compact
@@ -361,15 +289,28 @@ export function ImportReportModal({
             }
             columns={[
               {
-                key: "number",
-                header: "Number",
-                width: "150px",
-                value: (item) => item.phone_masked,
-                render: (item) => <span className="font-mono text-xs">{item.phone_masked}</span>,
+                key: "account",
+                header: "Account",
+                width: "210px",
+                value: (item) => `${item.phone_masked} ${item.country_iso ? countryName(item.country_iso) : ""}`,
+                render: (item) => (
+                  <span className="flex min-w-0 items-center gap-2">
+                    {item.country_iso ? (
+                      <Tooltip tip={countryName(item.country_iso)}>
+                        <span className="inline-flex">
+                          <Flag iso={item.country_iso} size={16} />
+                        </span>
+                      </Tooltip>
+                    ) : (
+                      <span className="w-4" />
+                    )}
+                    <span className="truncate font-mono text-sm text-ink">{item.phone_masked}</span>
+                  </span>
+                ),
               },
               {
                 key: "outcome",
-                header: "Outcome",
+                header: "Result",
                 width: "124px",
                 value: (item) => (refusedBy.get(item.phone_masked) ? "refused" : item.outcome),
                 render: (item) =>
@@ -393,23 +334,10 @@ export function ImportReportModal({
                   const note = refusedBy.get(item.phone_masked)?.notes ?? item.detail ?? "";
                   return (
                     <Tooltip tip={note} whenClipped>
-                      <span className="block truncate text-xs text-muted">{shortReason(note)}</span>
+                      <span className="block truncate text-sm text-muted">{shortReason(note)}</span>
                     </Tooltip>
                   );
                 },
-              },
-              {
-                key: "country",
-                header: "Country",
-                width: "150px",
-                value: (item) => (item.country_iso ? countryName(item.country_iso) : ""),
-                render: (item) =>
-                  item.country_iso ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-muted">
-                      <Flag iso={item.country_iso} size={14} />
-                      {countryName(item.country_iso)}
-                    </span>
-                  ) : null,
               },
             ]}
           />

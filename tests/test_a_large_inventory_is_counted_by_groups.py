@@ -162,6 +162,8 @@ def stock(session, count: int, *, seed: int = 7, start: int = 0) -> list[str]:
                 verify_result=dice.choice(
                     [None, "alive", "alive", VerifyOutcome.UNREACHABLE.value]
                 ),
+                last_verified_at=now
+                - timedelta(days=dice.choice([0, 0, 0, 0, 0, 1, 6, 8, 30]), hours=1),
                 api_id=dice.choice([6, 6, 6, 6, 6, 6, 6, None, 0]),
                 api_hash_enc=None if dice.random() < 0.06 else b"hash",
                 proxy_id=proxy_id,
@@ -267,6 +269,7 @@ def one_of_each(session, lion: int, get: int) -> None:
             "availability": Availability.SELLABLE,
             "liveness": Liveness.ALIVE,
             "verify_result": "alive",
+            "last_verified_at": now - timedelta(days=1),
             "api_id": 6,
             "api_hash_enc": b"hash",
             "other_sessions": 0,
@@ -298,6 +301,8 @@ def one_of_each(session, lion: int, get: int) -> None:
     number(flood_until=now - timedelta(minutes=9))
     number(flood_until=now - timedelta(minutes=9), verify_result=VerifyOutcome.UNREACHABLE.value)
     number(verify_result=VerifyOutcome.UNREACHABLE.value)
+    number(last_verified_at=now - timedelta(days=8))
+    number(last_verified_at=None)
     for liveness in (Liveness.DEAD, Liveness.BANNED, Liveness.UNKNOWN):
         number(liveness=liveness)
     number(other_sessions=None)

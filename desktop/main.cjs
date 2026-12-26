@@ -283,7 +283,9 @@ function createMainWindow(url) {
     sayBothFoldersHoldData(mainWindow);
   });
   mainWindow.loadURL(url).catch((error) => {
-    dialog.showErrorBox("Saba Center could not open", error.message);
+    const words = { title: "Saba Center could not open", message: error.message, detail: "" };
+    writeDown(logsDirectory(), { kind: "other", error }, words);
+    dialog.showErrorBox(words.title, words.message);
     app.quit();
   });
   // One question at a time: the page is asked first, which can take a moment, and a second

@@ -265,6 +265,45 @@ def test_a_kept_answer_comes_back(schema) -> None:
     assert (again.status_code, again.body) == (202, b'{"id": 7}')
 
 
+def test_an_answer_that_may_not_be_stored_is_not_kept_for_a_repeat(center_gateway) -> None:
+    """A new recovery key is shown once and answered ``no-store``. Named, that request had its
+    answer written into ``idempotency_keys``, the key in plain letters, for a day, and into every
+    backup of that day (the security audit of 2026-12-26). It is done once all the same, and the
+    repeat is told that its answer was not kept."""
+    from app.server.services import auth
+
+    ensure_schema()
+    center_gateway.member("owner@example.test", "the-owner-passw0rd", display_name="Pat Owner")
+    auth.reset_for_tests()
+    window = TestClient(create_app(), base_url="http://127.0.0.1:8765")
+    who = {
+        "identifier": "owner@example.test",
+        "password": "the-owner-passw0rd",
+        "code": center_gateway.code("owner@example.test"),
+    }
+    assert window.post("/api/v1/auth/login", json=who, headers=LOCAL).status_code == 200
+
+    def ask():
+        return window.post(
+            "/api/v1/auth/vault/recovery-key",
+            json={"password": who["password"]},
+            headers=_named(LOCAL, "one-name"),
+        )
+
+    made = ask()
+    assert made.status_code == 200 and made.headers["cache-control"] == "no-store"
+    key = made.json()["recovery_key"].encode()
+    with session_scope() as session:
+        rows = session.scalars(select(IdempotencyKey)).all()
+        assert [row.status_code for row in rows] == [200]
+        assert not any(key in bytes(row.response or b"") for row in rows)
+
+    again = ask()
+    assert again.status_code == 409, again.text
+    assert "not kept" in again.json()["detail"]
+    auth.reset_for_tests()
+
+
 # ------------------------------------------------------------------ and the document says so
 
 

@@ -731,9 +731,7 @@ def stop_for(
     # whole run down with it. Inventory already names this blocker ("exit not working"); the
     # run now says the same thing about the same account and moves on to the next one.
     if account.proxy_id is None:
-        return Stop(
-            "no_exit", "no exit configured — it would dial from your own IP", Verdict.FAILED
-        )
+        return Stop("no_exit", "no exit — nothing dials it until it has one", Verdict.FAILED)
     if account.proxy_id in known.dead_exits:
         return Stop(
             "dead_exit", "exit not working — give it a fresh exit, then re-verify", Verdict.FAILED
@@ -2978,11 +2976,14 @@ def follow_late_verdicts(session: Session, offer_ids) -> list[int]:
     ids = [offer_id for offer_id in offer_ids if offer_id is not None]
     if not ids:
         return []
-    run_ids = set(
-        session.scalars(
-            select(Offer.run_id).where(Offer.id.in_(ids), Offer.run_id.is_not(None))
-        ).all()
-    )
+    # In parts: a first sync brings the answers to everything ever sold at once.
+    run_ids = {
+        run_id
+        for part in in_parts(ids)
+        for run_id in session.scalars(
+            select(Offer.run_id).where(Offer.id.in_(part), Offer.run_id.is_not(None))
+        )
+    }
     if not run_ids:
         return []
     moved: list[int] = []

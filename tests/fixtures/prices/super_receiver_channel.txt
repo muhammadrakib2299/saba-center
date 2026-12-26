@@ -1,0 +1,294 @@
++-----+-------------+----------+------
+🌏 - Country - 🇱🇾 Libya - +218
+💰 - Price - 0.5$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇹🇳 Tunisia - +216
+💰 - Price - 0.5$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇭🇳 Honduras - +504
+💰 - Price - 0.2$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇮🇩 Indonesia - +62
+💰 - Price - 0.12$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇮🇱 Israel - +972
+💰 - Price - 0.17$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇦🇿 Azerbaijan - +994
+💰 - Price - 0.7$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇮🇳 India - +91
+💰 - Price - 0.19$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇰🇾 Cayman - +345
+💰 - Price - 0.5$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇦🇸 Samoa - +1684
+💰 - Price - 0.5$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇹🇩 Chad - +235
+💰 - Price - 0.3$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇨🇼 Curaçao - +599
+💰 - Price - 0.25$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇬🇹 Guatemala - +502
+💰 - Price - 0.2$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇷🇺 Russia - +7
+💰 - Price - 0.55$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇵🇹 Portugal - +351
+💰 - Price - 0.2$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇸🇩 Sudan - +249
+💰 - Price - 0.17$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇸🇦 Saudi Arabia - +966
+💰 - Price - 0.6$
+📦- Quantity - 500
+⏰- Confirmation time [ 1500 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇧🇬 Bulgaria - +359
+💰 - Price - 0.65$
+📦- Quantity - 500
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇨🇱 Chile - +56
+💰 - Price - 0.18$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇲🇩 Moldova - +373
+💰 - Price - 0.7$
+📦- Quantity - 500
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇱🇰 Sri Lanka - +94
+💰 - Price - 0.3$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇻🇺 Vanuatu - +678
+💰 - Price - 0.45$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇦🇹 Austria - +43
+💰 - Price - 0.4$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇨🇴 Colombia - +57
+💰 - Price - 0.17$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇪🇨 Ecuador - +593
+💰 - Price - 0.15$
+📦- Quantity - 1000
+⏰- Confirmation time [ 21600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇪🇹 Ethiopia - +251
+💰 - Price - 0.2$
+📦- Quantity - 500
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇹🇷 Turkey - +90
+💰 - Price - 0.6$
+📦- Quantity - 10001
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot
+
+====
+
++-----+-------------+----------+------
+🌏 - Country - 🇦🇫 Afghanistan - +93
+💰 - Price - 0.25$
+📦- Quantity - 1000
+⏰- Confirmation time [ 3600 ] second
++-----+-------------+----------+------
+🟢 Bot is always Open 🟢
+🤖 @SuperReceiverBot

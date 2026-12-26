@@ -85,7 +85,10 @@ class EventKind(StrEnum):
     login code.
 
     It names no phone, so it is read before every per-account pattern in this file: no other
-    reading of this sentence is a better one."""
+    reading of this sentence is a better one.
+
+    Since 2026-12-26 also a bot that wants its channel joined before it takes a number. It is
+    said to the selling account, and every number that account sends is answered the same way."""
 
     DELETED = "deleted"
     """The Telegram account itself is gone, and the buyer is the one who found out:
@@ -146,6 +149,14 @@ class BuyerBalance:
 #: later", "busy" — would let ordinary chatter end a run. A second wording is a second line
 #: here, added when a buyer is observed using it.
 _UNDER_MAINTENANCE = re.compile(r"under\s+maintenance|maintenance\s+mode", re.I)
+
+#: ⚠️ You must joined this channels below to using this bot , Thank you! (:
+#: - You must subscribe to the official bot channel to use the bot 📢
+#:
+#: SuperReceiver's and ELITE's answer to `/start` on 2026-12-26, from an account that has not
+#: joined their channel: nothing is taken until it has. *Must* and *channel* in one sentence,
+#: so an invitation to join a channel, which every one of these bots sends, is not read as one.
+_CHANNEL_FIRST = re.compile(r"\bmust\s+(?:join|subscribe)[^\n.]*\bchannels?\b", re.I)
 
 
 # --- per-account events -----------------------------------------------------
@@ -410,6 +421,12 @@ def parse_event(text: str, buttons: Sequence[str] | None = ()) -> BuyerEvent | N
         return BuyerEvent(
             EventKind.UNAVAILABLE,
             detail="the buyer says it is under maintenance",
+            raw=raw,
+        )
+    if _CHANNEL_FIRST.search(raw) is not None:
+        return BuyerEvent(
+            EventKind.UNAVAILABLE,
+            detail="the buyer wants this Telegram account to join its channel first",
             raw=raw,
         )
 

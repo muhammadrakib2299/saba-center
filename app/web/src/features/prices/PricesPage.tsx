@@ -55,6 +55,7 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { shortName } from "../buyers/buyerWords";
 import { BuyerPriceList } from "./BuyerPriceList";
 import { LiveDot, PricePulse } from "./PricePulse";
 import { Tooltip } from "../../components/tooltip";
@@ -128,8 +129,8 @@ export function PricesPage() {
   const active = useMemo(() => (buyers.data ?? []).filter((b) => b.active), [buyers.data]);
   /** Key → the name the operator uses. Every buyer, not just the active ones: a country's
    *  best price can still belong to a buyer that has since been switched off. */
-  const buyerName = useMemo(
-    () => new Map((buyers.data ?? []).map((buyer) => [buyer.key, buyer.display_name])),
+  const bestName = useMemo(
+    () => new Map((buyers.data ?? []).map((buyer) => [buyer.key, shortName(buyer)])),
     [buyers.data],
   );
 
@@ -274,14 +275,15 @@ export function PricesPage() {
     },
     ...active.map<Column<MatrixRow>>((buyer) => ({
       key: `b_${buyer.key}`,
-      header: buyer.display_name,
-      width: "118px",
+      header: shortName(buyer),
+      title: buyer.display_name,
+      width: "96px",
       align: "right" as const,
       sortable: true,
       /* No group heading. It read "WHAT EACH BUYER PAYS", which is now the panel's own
          title seventy-five pixels above it — the same sentence twice, and a whole row of
          the table spent saying it. What the heading encoded is already on the screen: the
-         four columns are headed with the four buyers' names, and everything to their right
+         buyers' columns are headed with their names, and everything to their right
          is plainly derived from them. The row it gives back goes to the matrix. */
       value: (row) => row.byBuyer[buyer.key]?.price_cents ?? 0,
       render: (row) => (
@@ -306,7 +308,7 @@ export function PricesPage() {
                 along from a heading that reads *TG GET*, and `newone` beside *NewOne
                 Receiver*. The operator has never called a buyer by either string. */}
             <span className="min-w-0 truncate font-medium text-ink">
-              {buyerName.get(row.bestBuyer) ?? row.bestBuyer}
+              {bestName.get(row.bestBuyer) ?? row.bestBuyer}
             </span>
             <span className="shrink-0 font-mono font-semibold tabular-nums text-good">
               {money(row.best)}

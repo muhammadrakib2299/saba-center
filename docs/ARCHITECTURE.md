@@ -589,8 +589,8 @@ settings on server, safety/lanes/backups).
 
 ### Frontend & Desktop (`app/web/`, `desktop/`, `client-desktop/`, `deploy/`)
 
-*Verified on 2026-12-23: React 19 + TypeScript 7 + Vite 8 + Tailwind 4, **527** node tests across
-67 files (64 beside the code, 3 in `scripts/`), `check-contrast.mjs` (52 text pairs + 4 focus pairs per theme), `style-gate.mjs` (empty
+*Verified on 2026-12-26: React 19 + TypeScript 7 + Vite 8 + Tailwind 4, **568** node tests across
+69 files (66 beside the code, 3 in `scripts/`), `check-contrast.mjs` (52 text pairs + 4 focus pairs per theme), `style-gate.mjs` (empty
 allow-list). Also `desktop/` (`v0.2.3` shipped, `0.2.4` on `dev` with **D251** data-folder move; 11 `node --test` files), `client-desktop/` (`v0.1.0`, clients'
 sealed-delivery Electron app), and `deploy/` (Docker Compose for `saba-center`, `hub`, `hub-staff`,
 `hub-worker`, `hub-postgres`, `hub-migrate`).*

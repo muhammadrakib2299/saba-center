@@ -32,6 +32,7 @@ from ...infra.models import (
 from ...services import audit as audit_service
 from ...services import buyers as buyers_service
 from ...services import price_history, pricing, run_queue, selling
+from ...services.buyers import sells_live
 from ...worker import enqueue
 from ..deps import (
     ApprovalRequired,
@@ -701,25 +702,17 @@ def preview_run(
     # answer to both of them, and a modal that painted them as "this run cannot start" sent
     # the operator away from the one button that was the next step.
     live_blockers: list[str] = []
-    if not buyer.live_runs_enabled:
+    if not sells_live(buyer):
         # Name the switch, not just the ritual.
         #
         # This used to read "dry-run first and read the transcripts", which describes what
         # an operator *should* do and not what actually lifts the block: reading a
         # transcript sets `reviewed_at` on an offer and never touches `live_runs_enabled`.
         # The flag moves in exactly one place — Buyers → the buyer's live-runs toggle — and
-        # saying so is the difference between a blocker and a riddle.
+        # saying so is the difference between a blocker and a riddle. One line, though two
+        # columns are asked: the page has one switch for them (**D266**).
         live_blockers.append(
             f"live runs are off for {buyer.display_name} — turn them on from the Buyers page"
-        )
-    if not buyer.supports_automated_settlement:
-        # The other half of D53's pair, and this line is what the operator actually reads
-        # when a live run will not arm. "settles manually in v1" named a release, not a
-        # thing to do — and for a buyer whose automated path exists it was simply untrue.
-        # The switch is on the Buyers page, beside the live-runs one.
-        live_blockers.append(
-            f"{buyer.display_name} is set to settle by hand — let runs settle it from the "
-            "Buyers page"
         )
     # Safe mode is not a blocker here any more: a confirmed live run opens the door for
     # its own accounts, one at a time, the way a hand-sale does (**D48**). What gates it

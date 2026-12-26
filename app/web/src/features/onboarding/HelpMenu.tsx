@@ -6,7 +6,7 @@
  * program's question — what can I call — has the fifth.
  *
  * Brought up to the project on 2026-10-08 (todo.md §10): the walkthrough starts with the two
- * accounts to connect and says the tick, the two switches and the four buyers as they are; the
+ * accounts to connect and says the tick, the switch (one since D266) and the buyers as they are; the
  * shortcuts list every `g` jump the rail really has (it offered `g s`, which went nowhere, and
  * left out three); and the checklist entry opens the checklist even when it is complete or
  * the Dashboard is already open — both of which it silently failed to do.
@@ -171,7 +171,7 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
             title: "Verify — prove each one still signs in",
             body: (
               <>
-                Alive goes to <strong className="text-ink">Active Stock</strong>, an unknown cloud password to{" "}
+                Alive goes to <strong className="text-ink">Active</strong>, an unknown cloud password to{" "}
                 <strong className="text-ink">2FA Waiting</strong>, dead or banned to its fate.
               </>
             ),
@@ -203,8 +203,8 @@ export function HowItWorks({ onClose }: { onClose: () => void }) {
       <div className="mt-4 space-y-2">
         <p className="text-sm font-medium text-muted">Before the first live run</p>
         <Callout tone="warn" compact>
-          <strong>Two switches per buyer, on Buyers:</strong> live runs and automatic settlement, both off until you
-          turn them on.
+          <strong>One switch per buyer, on Buyers:</strong> with Live runs on, a run sells to that buyer and signs the
+          accounts out by itself. It is off until you turn it on.
         </Callout>
         <Callout tone="info" compact>
           <strong>Safe mode stays on:</strong> only a sale you confirmed can sign an account out.

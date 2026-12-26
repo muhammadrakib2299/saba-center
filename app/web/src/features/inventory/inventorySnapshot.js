@@ -23,8 +23,8 @@ function isSet(value) {
  * The filters a query carries, read off the query itself.
  *
  * A list of names stood here, and the column filters written after it were never added: what
- * is ready, the exit, the dates, the notes. *Ready to sell now* was then taken for *Active
- * Stock* alone, its 84 rows were held against that tab's 116, and the page said *Totals do not
+ * is ready, the exit, the dates, the notes. *Ready to sell now* was then taken for *Active*
+ * alone, its 84 rows were held against that tab's 116, and the page said *Totals do not
  * reconcile* for as long as the filter was on, with Verify, Sell and More off and *Refresh
  * both* unable to end it (2026-12-26). A filter this file was never taught must leave the pair
  * uncompared, never compared with the count of something else.

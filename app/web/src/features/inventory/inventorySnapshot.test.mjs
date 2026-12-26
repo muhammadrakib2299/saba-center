@@ -194,8 +194,8 @@ const asked = (search) =>
   buildAccountQuery(new URLSearchParams(search), { page: 1, pageSize: 50, defaultSort: "-imported_at" });
 
 test("none of the page's own views pauses the bulk actions", () => {
-  // Seen 2026-12-26: *Ready to sell now* listed 84 of 116, was held against the whole Active
-  // Stock tab, and said *Totals do not reconcile* for as long as it was open, with Verify,
+  // Seen 2026-12-26: *Ready to sell now* listed 84 of 116, was held against the whole *Active*
+  // tab, and said *Totals do not reconcile* for as long as it was open, with Verify,
   // Sell and More off. *Refresh both* could not end it: nothing had moved.
   for (const preset of BUILTIN_PRESETS) {
     const query = asked(preset.build(new Date("2026-12-26T10:00:00Z")));
@@ -206,7 +206,7 @@ test("none of the page's own views pauses the bulk actions", () => {
 });
 
 test("a filter the counts know nothing about is not compared with them", () => {
-  // Every filter the page can send, one at a time beside Active Stock, read off the query the
+  // Every filter the page can send, one at a time beside *Active*, read off the query the
   // page builds: a filter added later is asked here without anybody remembering to.
   const sample = { page: 2, page_size: 100, sort: "phone" };
   const lists = ["liveness", "disposition", "country", "twofa", "proxy_health", "proxy_provider",

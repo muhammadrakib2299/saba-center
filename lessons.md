@@ -1271,3 +1271,46 @@ assumed, and what to do differently next time.
 - **What is hidden in one column is looked for in the others.** The sales CSV masked its phone column and
   gave the same number in the buyer's sentence beside it. The test asks the whole file for the number,
   not the column.
+
+## 60. Two editors of one text, and one key that is two events (2026-12-26)
+
+- **One key press can be two events, and the second one reads the past.** Escape closed the box, and closing it
+  fired blur. Both ran before React drew anything, so the save on blur read the words Escape had just thrown
+  away. What the next event must see lives in a ref, not only in the state.
+- **A text with two editors needs one set of rules.** The cell and the panel each had their own, and each was
+  wrong in its own way. A rule that is one hook under two layouts can be tested once, and cannot drift.
+- **When a control is replaced, write down what the old one did.** *Save* and *Cancel* took the place of a save on
+  blur. Nobody asked what now happens on the other ways out, and the comment went on describing the old one.
+- **A box over a text that others write too must not send the whole text back as it was.** Send what it was
+  typed over as well, and let the server, which has the text of this moment, keep what was added since. The page
+  cannot do it: it has not always read the line yet. The first fix was in the page, and a review found the case.
+- **What is held for later belongs to one holder.** Refused words were copied from the cell to the panel, saved
+  there, and written back by the cell when its row went away. They are moved now, not copied.
+- **Click through every way out, before the change and after it.** One script went through them all in a minute.
+  The run before the change is what shows that the script can see the defect at all.
+- **Look at the frames, not only at the end.** The saved note was right, and for 70 ms the old one was back on
+  screen. A script that wrote down what the cell showed, frame by frame, found it; every other check had passed.
+- **An object that two holders share is replaced, never changed.** A refused draft was handed from the cell to the
+  panel. The panel marked it *sent*, and the cell's own box could not be typed in or closed again.
+- **`pytest -q` here is `-qq`.** `pytest.ini` has one already, and the second takes away the line with the count.
+  Leave it out when the count is what you want to read.
+
+## 61. A buyer is what its bot says, not what its name suggests (2026-12-26)
+
+- **Open the bot before writing down how it works.** Three presets had been written from guesses, and all three were
+  wrong. The menu Telegram shows beside the message box settled it in a minute: two bots with the same menu are
+  one program under two names.
+- **A copy of a configuration drifts, and nobody is told.** The same thing was found on 2026-12-09, for one template of
+  three, and only that one was mended. When one copy has drifted, look at the others that day.
+- **A greeting can be a refusal.** The run waited for *an answer* to `/start` and took any answer for a yes.
+- **A warning at every pass is a wrong measure or a real fault, never noise.** *Near the message limit* stood in the log
+  twelve times. The number beside it was over the limit, which cannot be.
+- **What a program adds by itself must not ring its own alarms.** Three buyers nobody has sold to would have made
+  every pass FAILED. Ask of each new row: which warnings read *nothing yet* as *something has broken*?
+- **"It was the load" is a guess until the second run.** Two tests passed alone and were put down to a busy PC. They failed
+  again on a quiet one: another test had left a lock. A small plugin that names the locks held after each test found it
+  in one run.
+- **A default in a request is an answer.** *No commands* from a model's default and *no commands* from a person look the
+  same to the service. Pass on what was said (`exclude_unset`).
+- **Two switches that only work together are one switch.** The second is only ever the reason why the first does
+  nothing. And the question before it must name what both allow.

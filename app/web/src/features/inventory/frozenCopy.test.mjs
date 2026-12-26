@@ -6,7 +6,7 @@ import { FROZEN_BANNER, FROZEN_STATUS } from "./frozenCopy.ts";
 
 /* "Recheck before releasing" read as an instruction: recheck, then release. A passing session
    check does not show Telegram lifted the freeze, and a frozen account released on one goes to
-   Active Stock, is offered, and is refused. */
+   *Active*, is offered, and is refused. */
 
 test("the frozen lines say a recheck does not lift the freeze", () => {
   for (const line of [FROZEN_BANNER, FROZEN_STATUS]) {

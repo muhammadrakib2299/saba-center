@@ -518,6 +518,9 @@ class AccountFacetsOut(BaseModel):
 
 class AccountPatch(BaseModel):
     notes: str | None = None
+    notes_seen: str | None = None
+    """The note as it read when the person began to type over it. Sent with ``notes``, it keeps the
+    lines the app has written since (``domain.notes``)."""
     held_reason: str | None = None
     cost_cents: int | None = Field(default=None, ge=0)
 

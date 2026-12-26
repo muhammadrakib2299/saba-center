@@ -265,6 +265,8 @@ audited, per-account bypass, and it says so below:
 6. **Confirmation token** binding the run to an exact account set (**B15**).
 7. **Pinned peer** — the reply must come from the configured identity (**D9**).
 8. **`supports_automated_settlement`** — enabled for NewOne since **D93** (2026-10-04); manual settlement remains available.
+   Turned on together with 5 by one switch since **D266** (2026-12-26), after a question that says a run
+   signs the account out by itself.
 9. **Sale written before logout**, then a hash-verified archive, then rollback on failure.
 10a. **Other devices are signed out before a hand-over, never after** (**D57**).
     `end_other_sessions()` is destructive for the registrator's and any earlier buyer's

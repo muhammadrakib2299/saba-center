@@ -444,7 +444,7 @@ const SALE_STATUS_LABEL: Record<string, string> = {
 };
 
 const STATE_LABEL: Record<string, string> = {
-  sellable: "Active Stock",
+  sellable: "Active",
   unverified: "Unverified",
   held: "Held",
   offered: "Offered",
@@ -660,7 +660,7 @@ export const BUILTIN_PRESETS: FilterPreset[] = [
   {
     id: "ready-now",
     name: "Ready to sell now",
-    description: "Active stock passing every readiness check",
+    description: "Active accounts passing every readiness check",
     build: () => {
       const p = new URLSearchParams();
       p.append("availability", "sellable");
@@ -682,7 +682,7 @@ export const BUILTIN_PRESETS: FilterPreset[] = [
   {
     id: "proxy-issues",
     name: "Exit proxy issues",
-    description: "Active stock whose exit is down, degraded, unchecked, or missing",
+    description: "Active accounts whose exit is down, degraded, unchecked, or missing",
     build: () => {
       const p = new URLSearchParams();
       p.append("availability", "sellable");
@@ -693,7 +693,7 @@ export const BUILTIN_PRESETS: FilterPreset[] = [
   {
     id: "stale-stock",
     name: "Stale checks",
-    description: "Active stock needing a fresh Telegram verification",
+    description: "Active accounts needing a fresh Telegram verification",
     build: () => {
       const p = new URLSearchParams();
       p.append("availability", "sellable");

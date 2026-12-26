@@ -94,7 +94,7 @@ SWEEP_LIMIT = 20
 
 
 def automatic() -> bool:
-    """Site Settings → Selling → *Clear an account as it joins Active Stock* (§261). Off."""
+    """Site Settings → Selling → *Clear an account as it joins Active* (§261). Off."""
     from . import app_settings
 
     return bool(app_settings.value("clear_new_stock_automatically"))
@@ -126,7 +126,7 @@ def awaiting_clear(session, account: Account) -> str | None:
 def sweep(session, *, limit: int = SWEEP_LIMIT) -> dict:
     """The ten-minute ``clear_sweep``: clear new stock, when the operator has said so once (§261).
 
-    Every account in Active Stock — sellable, alive, dialable, no fate — that this app has never
+    Every account in *Active* — sellable, alive, dialable, no fate — that this app has never
     cleared (``scrubbed_at IS NULL``) gets one pass through :func:`queue`, the button's own door:
     it dedupes against an unfinished clear and refuses what a clear must never touch. A number
     that comes back from *2FA Waiting* was cleared on Telegram's *ok* already (§229), and one
@@ -150,7 +150,7 @@ def sweep(session, *, limit: int = SWEEP_LIMIT) -> dict:
                 Account.api_id.is_not(None),
                 Account.api_id != 0,
                 Account.api_hash_enc.is_not(None),
-                # Active Stock carries no fate; a set-aside row is not new stock.
+                # *Active* carries no fate; a set-aside row is not new stock.
                 Account.disposition.is_(None),
             )
             .order_by(Account.id)
@@ -305,7 +305,7 @@ async def scrub_account(phone: str, *, owner: str = "worker", actor: str = "oper
     #     clear that had. Verification's verdict, as it is for the whole call (**D41**).
     #   * *a method that is not available for frozen accounts* is Telegram's freeze. The reset
     #     and the sign-out have filed it since §224; the clear recorded *incomplete* and left
-    #     the row in Active Stock to be cleared again.
+    #     the row in *Active* to be cleared again.
     revoked = next(
         (s.detail for s in report.steps if not s.ok and possession.session_revoked(s.detail)),
         None,

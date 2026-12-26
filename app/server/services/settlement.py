@@ -398,8 +398,8 @@ def check_sign_out_eligibility(
     if buyer and not buyer.supports_automated_settlement and offer.source != "manual":
         return SignOutEligibility(
             False,
-            f"{buyer_name} is set to settle by hand, so a run may not sign this account out. "
-            "Let runs settle it from the Buyers page.",
+            f"A run may not settle with {buyer_name}, so it does not sign this account out. "
+            "Turning on Live runs on the Buyers page allows it.",
             code="buyer.settlement_not_automated",
         )
 

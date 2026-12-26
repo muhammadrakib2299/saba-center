@@ -18,6 +18,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ...domain.errors import AppError, ConflictError, NotFoundError, ValidationError
+from ...domain.notes import with_what_was_added
 from ...domain.phones import country_name, mask
 from ...domain.states import AccountDisposition, Availability, Liveness
 from ...infra.models import Account, Buyer, ConversationScan, Offer, Proxy, Sale, SellerAccount
@@ -1020,7 +1021,13 @@ def patch_account(
     # is what Pydantic knows about the body that arrived, which is the question being asked.
     sent = payload.model_fields_set
     if "notes" in sent:
-        account.notes = payload.notes
+        # A save that says which note it was typed over keeps what the app has added since.
+        # One that does not say (a program, an older page) replaces the note, as before.
+        account.notes = (
+            with_what_was_added(payload.notes, seen=payload.notes_seen, now=account.notes)
+            if "notes_seen" in sent
+            else payload.notes
+        )
     if "held_reason" in sent:
         account.held_reason = payload.held_reason
     if "cost_cents" in sent:

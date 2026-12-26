@@ -530,11 +530,21 @@ async def test_a_maintenance_line_after_the_number_is_filed_as_the_buyer_answere
     assert "the number was not sent" not in lines
 
 
-async def test_a_maintenance_line_before_the_number_still_sends_nothing(env):
+#: SuperReceiver's answer to `/start`, 2026-12-26, to an account that is not in its channel.
+JOIN_FIRST = (
+    "🖐 Hello Dear\n\n⚠️ You must joined this channels below to using this bot , Thank you! (:"
+)
+
+
+@pytest.mark.parametrize(
+    ("line", "why"), [(MAINTENANCE, "under maintenance"), (JOIN_FIRST, "join its channel")]
+)
+async def test_a_buyer_that_takes_nothing_is_sent_no_number(env, line, why):
     """What **D70** was written for, kept: the buyer says it is down in answer to the opener.
 
     The number never leaves; the offer is aborted, out of **B6**'s count, and back in stock;
-    the run stops on this first one.
+    the run stops on this first one. A bot that wants its channel joined first is the same: its
+    line read as nothing at all until 2026-12-26, and the number was sent after it.
     """
     token = _seed(env, after_the_code=[])
     with env["sf"]() as session:
@@ -545,7 +555,7 @@ async def test_a_maintenance_line_before_the_number_still_sends_nothing(env):
             *DIALOGUE,
         ]
         session.commit()
-    env["gw"].chat(BUYER["peer_id"]).replies = {"/sell": [MAINTENANCE]}
+    env["gw"].chat(BUYER["peer_id"]).replies = {"/sell": [line]}
 
     outcome = await _run(token)
 
@@ -554,6 +564,7 @@ async def test_a_maintenance_line_before_the_number_still_sends_nothing(env):
     with env["sf"]() as session:
         offer, account = _rows(session)
         assert offer.state is OfferState.ABORTED
+        assert why in offer.error_detail, "and the row says which of the two it was"
         assert account.availability is Availability.SELLABLE
 
 

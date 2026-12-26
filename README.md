@@ -50,7 +50,7 @@ It succeeds the selling half of **SABA MoBeLa V0.1** (Windows desktop: Python + 
 >
 > * **The cloud-password path runs end to end.** An account Telegram wants a two-step password
 >   for is picked up by an hourly sweep, parked in **2FA Waiting** with Telegram's own date,
->   asked again on the day, and comes back to **Active Stock** re-verified — with nobody
+>   asked again on the day, and comes back to **Active** re-verified — with nobody
 >   clicking anything (**D59**, §222).
 > * **A bad number no longer stops a batch.** A run's circuit breaker now asks *whose* failure
 >   it was: a dead session is skipped, a broken machine still stops the run (**D82**, §223).
@@ -139,7 +139,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **No dial without an exit** — an account with no exit is never dialled from this machine's own IP: a verify answers *no exit* without dialling, every other dial is refused in words, the hourly sweeps leave it out, and *Fresh exit*, *Change proxy* and a proxy account stay open as the way to give it one (**D99**)
 - [x] **A backup opens without the database it is a copy of** — each backup is three files: the two encrypted ones and a key file that opens them with the vault key, on this PC or a new one, with no `app.db`. Every file is written under a temporary name, opened again, and only then given its name, so a power cut or a full disk leaves nothing that looks like a backup and is not. The folder can be a second disk (`TGSELL_BACKUPS_DIR`). A restore reads the key from the file and neither opens nor makes a database. The bell says when the newest backup is old, when there is none, when the folder is not there, and when its disk is nearly full (**D100**; the restore steps are OPERATIONS §5)
 - [x] **Nothing is offered that Telegram must refuse** — an account filed *frozen*, or one with no API credentials to dial it with, is not offered a password reset, a sign-out, a clear, a verify or a fresh exit: the control is greyed with the reason, and the server refuses it in words
-- [x] **Clearing new stock is a switch** (**D89**) — *Clear an account as it joins Active Stock*, off by default; on, a ten-minute sweep clears each new account and nothing goes out before its clear has run
+- [x] **Clearing new stock is a switch** (**D89**) — *Clear an account as it joins Active*, off by default; on, a ten-minute sweep clears each new account and nothing goes out before its clear has run
 - [x] Sell one account by hand from a row (copy number → get login code → record sale)
 - [x] Record a **fate** for a number that did not sell — *Frozen or banned · Dead or deleted* (a verdict), and *Waiting · Duplicate · Set aside* (not yet, or not its fault) — reversibly, from the drawer or a row action, with a tab per fate. **Waiting** is the one that is expected to end: a 2FA timer or an SMS recovery still running, which used to have nowhere to go but *dead*
 - [x] **A blocked account says what is in the way and whose problem it is** — *Can't sell → someone else is still signed in → wait for it to drop, or sell to a buyer that does not check*, instead of eleven words that were identical for every blocker
@@ -279,7 +279,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). While that server does not answer, `start.bat` may have the PC check the sign-in itself (**D261**). |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 51 `@handler` task kinds, 32 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
-| Tests | **pytest** — **315** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
+| Tests | **pytest** — **320** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
 
 **Frontend**
 
@@ -513,8 +513,8 @@ python scripts/check.py            # full local gate (secret scan, ruff, pytest,
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest` (**315** `test_*.py` files), then
-`npm test` (**536** tests across 67 files), `npm run typecheck`, `npm run gate`, and `npm run build`
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**320** `test_*.py` files), then
+`npm test` (**568** tests across 69 files), `npm run typecheck`, `npm run gate`, and `npm run build`
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
 configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
@@ -611,7 +611,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # full suite (~315 test files)
+.venv/Scripts/python.exe -m pytest                    # full suite (~320 test files)
 .venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
 python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
@@ -649,7 +649,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 315 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 320 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault

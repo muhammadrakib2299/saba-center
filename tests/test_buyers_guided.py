@@ -94,25 +94,27 @@ def test_create_buyer_from_template(db_session):
 
 
 def test_create_user_specified_buyers(db_session):
-    # Test adding @ELITETGBOT with botstar template
-    b_elite = buyers_service.create_buyer(
+    # A bot the app has never seen, built like BOT - STAR. It was @ELITETGBOT here until the bot's
+    # own menu was read (2026-12-26): it has no */coin* and is built like TG GET
+    # (tests/test_the_three_new_bots_are_known_buyers.py).
+    b_like = buyers_service.create_buyer(
         db_session,
         {
-            "key": "elitetg",
-            "display_name": "Elite TG Bot",
-            "bot_handle": "@ELITETGBOT",
+            "key": "likestar",
+            "display_name": "Like Star",
+            "bot_handle": "@like_star_bot",
             "template_key": "botstar",
         },
     )
-    assert b_elite.key == "elitetg"
-    assert b_elite.requires_sign_out is True
-    assert b_elite.live_runs_enabled is False
+    assert b_like.key == "likestar"
+    assert b_like.requires_sign_out is True
+    assert b_like.live_runs_enabled is False
     # The BOT - STAR protocol as the seed has it: the code it asks for is read and sent, and
     # the button its payment waits for is pressed (2026-12-09).
-    assert any(step["step"] == "read_otp" for step in b_elite.dialogue)
-    assert b_elite.expects_otp is True
-    assert b_elite.commands["confirm_button"] == "You will get"
-    assert b_elite.commands["close_code_prompt"] == "/cancel"
+    assert any(step["step"] == "read_otp" for step in b_like.dialogue)
+    assert b_like.expects_otp is True
+    assert b_like.commands["confirm_button"] == "You will get"
+    assert b_like.commands["close_code_prompt"] == "/cancel"
 
     # Test adding @SuperReceiverBot with botstar template
     b_super = buyers_service.create_buyer(

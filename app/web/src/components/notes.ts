@@ -146,6 +146,7 @@ function buyerSaid(buyer: string, words: string): { short: string; tone: NoteTon
   if (/stopped taking this country/i.test(text)) return { short: `${name}: country full`, tone: "warn" };
   if (/session was still live/i.test(text)) return { short: `${name}: blocked · our session live`, tone: "warn" };
   if (/under maintenance/i.test(text)) return { short: `${name}: maintenance`, tone: "neutral" };
+  if (/join its channel/i.test(text)) return { short: `${name}: join its channel`, tone: "warn" };
   if (/spam-limited/i.test(text)) return { short: `${name}: spam-limited`, tone: "bad" };
   if (/frozen/i.test(text)) return { short: `${name}: frozen`, tone: "bad" };
   if (/account is deleted/i.test(text)) return { short: `${name}: deleted`, tone: "bad" };

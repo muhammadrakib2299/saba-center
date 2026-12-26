@@ -10,20 +10,31 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-12-26 (`D:\New folder\saba-center`; before it `C:\Projects\SBPro\saba-center`; `dev`, version 0.2.4)
+## Now — 2026-12-26 (`D:\saba-center`; before it `D:\New folder\saba-center`; `dev`, version 0.2.4)
 
-**2026-12-26, later -- the Inventory page, on `dev` (§53).** Gone through
-on a copy of the app with made-up accounts. Four defects are mended, each with a test that failed first: the
-false *Totals do not reconcile*, which kept the bulk buttons off; days counted in UTC; number 1,
-*Waiting*, which put a number a buyer may have back on sale; and number 20, the two background jobs that
-did the same (**D98** amended, twice). Twenty-one points are open and numbered, most serious first; 21 to
-23 were found while mending 20. The owner asked for 1 to 4 one at a time, with an approval before each next
-one, and put 20 before 2. All 536 web tests, the types, the style gate, the contrast, ruff and the 143 new
-Python tests pass. The project's other Python tests were not in the copy it was written in; they were
-run against it in the main repository before the commit (`SESSION.md`, 2026-12-26). The owner stopped the app
-on 2026-12-26; its next start by `start.bat` rebuilds the page and brings all four in. That start was
-tried on a copy, and no `.bat` file had to change. **Next, the owner's:** start the app with `start.bat`
-and look at it, then approve 2; and decide 5, 17 and 22.
+**2026-12-26, evening -- the Buyers page: three new buyers, one switch, a new card (§54, D266). On `dev`.** *Live runs* and *Auto-settle* are one switch. TG-Cheetah, ELITE and SuperReceiver are in the
+list from the next start, with live runs off. **Next, the owner's:** press *Check Join* in `@SuperReceiverBot`; ask
+`@TgCheetahAPI_bot` again, since it did not answer `/start`; sync the accounts under *Connects*; and sell one number
+by hand to each before live runs are turned on.
+
+**2026-12-26, afternoon -- the Inventory page: the note, and a tab's new name (§53). On `dev`.** Number 2 is mended. Only Escape and *Cancel* throw away what was typed over a note; every
+other way out saves it, once. A line the app wrote in the note meanwhile stays, and a save that is refused
+keeps the words. And the tab *Active Stock* is called **Active**, as the owner asked, wherever it is named.
+**Next, the owner's:** close the app and start it with `start.bat`, which rebuilds the page, and look at it;
+say whether to commit; approve 3 (*Ready* for a number every run will skip: the owner's fourteen reach it about
+2 January); and decide 5, 17 and 22.
+
+**2026-12-26 -- `main` has all of `dev` up to `21af0d2b`, and nothing was deployed.** Pull request #174 was
+merged at 03:42 UTC. Its pipeline stopped at four tests that failed on both Pythons (run `51891969951`), so the
+deploy was skipped; there is no server for it either. The four are in `bugs.md` (2026-12-26, later), OPEN: the
+next merge stops at them too.
+
+**2026-12-26, earlier -- the Inventory page gone through (§53).** On a copy of the app with made-up accounts.
+Four defects were mended first, each with a test that failed first: the false *Totals do not reconcile*, which
+kept the bulk buttons off; days counted in UTC; number 1, *Waiting*, which put a number a buyer may have back on
+sale; and number 20, the two background jobs that did the same (**D98** amended, twice). The points are
+numbered, most serious first; 21 to 25 were found while mending. The owner asked for 1 to 4 one at a time, with
+an approval before each next one, and put 20 before 2.
 
 **2026-12-26 -- found, not fixed (§52).** On this PC (`D:\New folder\saba-center`, a copy of the
 source) the owner connected three Telegram accounts and two proxy accounts, and imported the first
@@ -33,12 +44,12 @@ in §52 with their place in the code. No code was changed for them. The one that
 the owner: *Sign other devices out before a hand-over* was switched off at 05:01, so the hourly pass
 signs nobody out. **Next:** one by one, after the Inventory page (§53).
 
-**2026-12-25, D265 -- on `dev` (§51).** The books come out as one workbook for
+**2026-12-25, D265 -- on `main` since 2026-12-26 (#174) (§51).** The books come out as one workbook for
 an accountant (`scripts/export_books.py`), and the sales CSV adds up to the Sales page. Both were run
 on the tests' own databases only. **Next, the
 owner's:** run it, and hold *Credited* against the payouts that really arrived.
 
-**2026-12-23, D264 -- on `dev`, pushed, not merged (§50).** The owner imported more than 40,000 account
+**2026-12-23, D264 -- on `main` since that evening (#170) (§50).** The owner imported more than 40,000 account
 files; the app then stopped answering and Inventory did not open. Reproduced on a scratch database of
 40,000 made-up accounts and exits (the owner's data was not on this PC): past 32,766 accounts the
 stock's count raised an error on every page, and the pages counted by building every account and
@@ -53,14 +64,14 @@ seen at 40,000 in a running app**. **Next, the owner's:** close and start the ap
 (the database takes four indexes then), and say whether it answers with the real stock. What is still
 slow at that size, and what the review left open, is listed in §50.
 
-**2026-12-23 -- on `dev`, pushed, not merged.** A number a buyer has is not dialled by any door or
+**2026-12-23 -- on `main` since that evening (#170).** A number a buyer has is not dialled by any door or
 pass, also when only the buyer's chat says so, **unless it is for sale** (**D140**, §43, §44). A
 connected account that Telegram signs out is shown as signed out, with a warning (§44). The paths
 stored under the old data folder are followed whichever separator they are written with (§43). The
 app on the owner's PC runs with it since 02:25 that day. **Before anything else, the owner's:** Contabo
 is asked in writing to keep the old server's disk (`docs/OPERATIONS.md` §13).
 
-**2026-12-23, later -- on `dev`, pushed, not merged (§49).** The numbers for sale that a buyer already
+**2026-12-23, later -- on `main` since that evening (#170) (§49).** The numbers for sale that a buyer already
 has are put to a person on Inventory (**D263**); the proxy check asks Telegram itself; local mode queues
 nothing for the closed server; an index, a price pass that gives its account back, and two tests.
 **Next, the owner's:** close and start the app when no import is running (the database is updated then,
@@ -2423,12 +2434,12 @@ are the ones the owner was given.
   - It has no `.githooks/` either, so nothing checks a commit by itself here. Before each one, run
     `scripts/scan_secrets.py --staged` and ruff by hand.
 
-## 53. The Inventory page, gone through (2026-12-26; four mended, twenty-one open)
+## 53. The Inventory page, gone through (2026-12-26; six mended, twenty-one open)
 
 The page was tried on a copy of the app with its own data: 128 made-up accounts, made-up prices, the
 pretend Telegram and no network. Two reviewers read its code beside that. *Seen* is on the running
 page or through its own requests, *run* is through the app's own functions on those accounts, and
-*read* is in the code only. The numbers are the ones the owner was given; 20 to 23 came later.
+*read* is in the code only. The numbers are the ones the owner was given; 20 to 25 came later.
 
 **Mended (on `dev`):**
 
@@ -2471,11 +2482,20 @@ page or through its own requests, *run* is through the app's own functions on th
     broken one at a time on a copy, and a test noticed each. A second read of the change found the window's
     other two buttons, the clean-up after a lost window, and the hand-sale with no code. Clicked through on
     the copy of the app.
-- [ ] **2. A note is saved when it should not be, and lost when it should be kept.** In the table,
-      Escape saves the half-typed text over the old note (`InventoryPage.tsx`, `NoteCell`: `blur()`
-      runs `commit` with the draft in hand). In the side panel, a note typed and not saved is gone
-      without a word when another tab is opened (`AccountDrawer.tsx`, `NoteSection`: its comment says
-      *saved on blur*, and nothing listens for that). Seen, both.
+- [x] **2. A note was saved when it should not be, and lost when it should be kept.** Mended 2026-12-26. In
+      the table, Escape saved the half-typed text over the old note. In the side panel, a note typed and not
+      saved was gone without a word: another tab, the ✕, a click outside it and Escape outside the box.
+  - Cause: two editors of one text, each with rules of its own. In the table, Escape also closed the box, and
+    the save that closing it starts still read the typed words. The panel saved on blur until *Save* and
+    *Cancel* were added to it; the blur was taken out, and its comment went on saying so.
+  - Now both ask one set of rules (`useNoteDraft.ts`): Escape and *Cancel* throw away what was typed, and
+    nothing else does. Every other way out saves it, once.
+  - Mended with it, since the same rules decide it: a save deleted the line the app had written in the note
+    after the box was opened (a buyer's answer, an hour after the hand-over); a refused save threw the typed
+    words away; the pencil opened the box without the cursor in it, and in the table the cursor stood before
+    the first word; and after a save the old words showed again for a moment.
+  - Held by `useNoteDraft.test.mjs`: 23 tests, run with the real React. Of the first thirteen, nine failed on the
+    rules as they were. Every way out was clicked through on the copy of the app, before the change and after.
 - [ ] **3. *Ready* for a number every run will skip.** Last verified more than seven days ago, it is
       green and counted in *Ready to sell now*, and a run answers *last verified over 7 days ago*
       (`selling.py:683`). `readiness.py:250` never asks the age, and nothing verifies by itself
@@ -2495,6 +2515,10 @@ page or through its own requests, *run* is through the app's own functions on th
         a plain *ready*: nothing on the row says so, and the filter for it is gone. Eleven of the
         owner's fourteen have one. *Sell by hand* does warn. Seen. Proposed: a mark on the row, and
         the filter back.
+  - For the decision, read in the owner's own chat with TG GET (2026-12-26, with the owner's leave; nothing was
+    sent): five numbers were handed over at 03:01 UTC and answered about an hour later. Three were paid. One
+    was refused, its verification had expired. One is still waiting: *you have an active session you haven't
+    logged out from. Please wait 24 hours*.
 - [ ] **6. *Waiting*, once Telegram has answered.** Refused as dead, the row still says that it becomes
       sellable on a date (`refuse_account` leaves `waiting_until`). A second date from Telegram for a
       password reset is thrown away (`inventory.py:1187` returns before it is written), so the row
@@ -2553,10 +2577,18 @@ page or through its own requests, *run* is through the app's own functions on th
       number that is *Waiting* already is lost in the same way (read). Nothing is sold by it. Cause:
       `inventory.set_availability` returns at once when the state and the fate are the same, before it looks
       at the date.
+- [ ] **24. Choosing text with the mouse can close the side panel.** Found while mending 2, and older than
+      it. Pressed inside the panel and let go outside it, the mouse counts as a click outside (`ui.tsx`,
+      `Drawer`; the dialogs are built the same way, read). A note typed there is saved now, not lost. Seen.
+      Proposed: a click is outside only when it began outside.
+- [x] **25. A line written in the moment a note is saved could still be lost.** Found while mending 2, and mended
+      with it on 2026-12-26: a review showed that it was not rare. A check that comes back dead writes its line
+      and takes the row away in one step. The save says now what it was typed over (`notes_seen`), and the server
+      keeps what was added since (`domain/notes.py`).
 
 **Open: accounts hidden, or counted wrong**
 
-- [ ] **7. Links open on *Active Stock* and hide what they were for.** *Open these accounts*, after an
+- [ ] **7. Links open on *Active* and hide what they were for.** *Open these accounts*, after an
       import, showed 27 of 38; *saved at the password wall* showed none of 2. `opensOnActiveStock`
       (`inventoryTabs.ts`) asks only whether the link names a tab. Seen. Ctrl+K on a dead or a sold
       number finds nothing for the same reason; a test asks for that, so it may be meant (read).
@@ -2607,4 +2639,33 @@ page or through its own requests, *run* is through the app's own functions on th
 **Meant, and left alone:** ticks are dropped when the page or a filter changes (`docs/UI-UX.md` §6).
 The Sales and the Dashboard charts count days in UTC, and their code says so.
 
-The four that are mended are in `bugs.md` too (2026-12-26). The open ones are kept here.
+The six that are mended are in `bugs.md` too (2026-12-26). The open ones are kept here.
+
+- [x] **Asked by the owner on the way, 2026-12-26: the tab *Active Stock* is called *Active*.** Renamed with it:
+      the state filter in the column's heading, the chip over the table, the words under *Views*, the help,
+      the tour, and the switch in Site Settings that is named after it (*Clear an account as it joins
+      Active*). The stamp on a row still says *sellable*. Held by
+      `tests/test_the_tab_over_sellable_stock_is_called_active.py`.
+
+## 54. The Buyers page: three new buyers, one switch, a new card (2026-12-26)
+
+Asked by the owner. What each bot says is in `docs/BUYERS.md` §4c, the defects are in `bugs.md` (2026-12-26, evening).
+
+- [x] **TG-Cheetah, ELITE and SuperReceiver are known buyers.** Pinned, with their script, markers and price channels.
+      Live runs are off. Held by `tests/test_the_three_new_bots_are_known_buyers.py`.
+- [x] **Their prices are read**, and a bot that wants its channel joined first is sent no number.
+- [x] ***Live runs* and *Auto-settle* are one switch** (**D266**). Held by `tests/test_live_runs_is_one_switch.py`.
+- [x] **The card is drawn again**, and no buyer is hidden (`docs/UI-UX.md` §4.6). Held by `buyerWords.test.mjs`.
+- [x] **The data of the three connected accounts was looked at**, in the log. TG-LioN's price list was taken for cut
+      off at every pass; mended.
+- [x] **A review with fresh eyes**, eight points, all mended the same day: a quantity given to the wrong country, new
+      buyers that would have turned every price pass red, a known bot saved without its sign-out, and words.
+- [ ] **Low: the charts have six colours and there are seven buyers**, so SuperReceiver's line has TG-LioN's red. Every
+      line carries its name. A seventh colour is a design token, and has to pass the contrast check in both themes.
+- [ ] **Low: a buyer added before 2026-12-26 with the old *Add buyer* buttons keeps the wrong script**, and nothing says
+      so. The owner has none (four buyers in the list that day).
+- [ ] **The owner: join, ask, sync.** *Check Join* in `@SuperReceiverBot`; `/start` once more to
+      `@TgCheetahAPI_bot`; then *Sync* under *Connects*, which is when the app learns who reaches them.
+- [ ] **The first sale to each, by hand and watched.** Script and wording are taken from the bots they are built like.
+      What they really say goes into `docs/BUYERS.md` §4c and the markers. Only then live runs.
+- [ ] **The conversations inside the app were not looked at.** The page asks for the owner's sign-in.

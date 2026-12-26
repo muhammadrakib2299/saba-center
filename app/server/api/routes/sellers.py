@@ -362,6 +362,22 @@ def attach(
     if existing is not None:
         return {"status": "already_a_buyer", "buyer": existing.key}
 
+    known = buyers_service.seed_for_peer(payload.peer_id)
+    if known is not None:
+        # A bot the app knows, deleted here before and met again in a chat list. It was added with
+        # no script and no markers, as a bot nobody had ever seen (2026-12-26).
+        buyer = buyers_service.create_buyer(
+            session,
+            {
+                "key": known.key,
+                "display_name": known.display_name,
+                "short_name": known.short_name,
+                "bot_handle": known.bot_handle,
+                "active": False,
+            },
+        )
+        return {"status": "buyer_added", "buyer": buyer.key, "peer_id": buyer.peer_id}
+
     key = (payload.username or payload.title or f"buyer{payload.peer_id}").lower()
     key = (
         "".join(ch if ch.isalnum() else "_" for ch in key).strip("_")[:40]

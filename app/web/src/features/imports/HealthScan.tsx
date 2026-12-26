@@ -151,7 +151,7 @@ export function HealthScan({
 
         {/* A cloud password nobody here holds. Until §236 these read *alive · sellable* on
             this very panel — the scan bucketed by the dial's own verdict, and the dial says
-            alive — so the number sat in Active Stock with a pill, no reset ever started, and
+            alive — so the number sat in *Active* with a pill, no reset ever started, and
             a buyer found it mid-sale. The row is parked in 2FA Waiting with the reset queued
             now (D84), and the one fact worth saying here is that nothing needs clicking. */}
         {(outcomes.needs_2fa ?? 0) > 0 && (

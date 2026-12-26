@@ -67,7 +67,7 @@ export function tabCountFor(
   return mix[value] ?? 0;
 }
 
-/** Does a page arriving on these params open on *Active Stock*? Only when the link names no tab
+/** Does a page arriving on these params open on *Active*? Only when the link names no tab
  *  — a bell link or bookmark (`?disposition=frozen`, `?twofa_waiting=true`) already is one —
  *  and only when there is sellable stock to land on; otherwise *All* is the better first view. */
 export function opensOnActiveStock(params: URLSearchParams, sellable: number): boolean {

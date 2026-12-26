@@ -4,6 +4,7 @@ import { BrowserRouter } from "react-router-dom";
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { App } from "./App";
+import { queryDefaults } from "./api/queryDefaults";
 import { reportMutationError } from "./components/mutationErrors";
 import "./styles.css";
 
@@ -16,9 +17,7 @@ import "./styles.css";
 // next run sent numbers to it. The cache-level handler is the floor under all of them; a
 // mutation that wants its own words still says them in place.
 const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 5_000, retry: 1, refetchOnWindowFocus: true },
-  },
+  defaultOptions: queryDefaults,
   mutationCache: new MutationCache({
     onError: (error, _variables, _context, mutation) => {
       // A mutation that handles its own failure is left to it: two messages about one

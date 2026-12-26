@@ -16,6 +16,10 @@ in ``tests/fixtures/prices/`` and read by ``tests/test_every_buyers_price_list_i
     Saudi Arabia [ 🇸🇦 - +966 ] Open now.
     [ $0.7 | Quantity: +300000 ]  BOT - STAR's channel since 2026-09-04: one country per post,
                                   the country on one line and the price two lines down (§172)
+    - $0.60 |  +971 ( AE )        ELITE's channel, one country per post (2026-12-26)
+    🌏 - Country - 🇱🇾 Libya - +218
+    💰 - Price - 0.5$             SuperReceiver's channel, the same split over two lines, and
+    📦- Quantity - 1000           the quantity on a third (2026-12-26)
 
 The two channel shapes are the same idea with the columns swapped, so the pipe format is
 read by *finding* the dial code and the amount among the fields rather than by counting
@@ -38,6 +42,7 @@ account:
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import phonenumbers
@@ -141,10 +146,32 @@ _BOTSTAR_BRACKET_PRICE = re.compile(
     r"^\[\s*\$\s*(?P<amount>[\d.,]+)\s*(?:\|\s*(?P<tail>[^\]]*))?\]"
 )
 
+#: ``- $0.60 |  +971 ( AE )`` — the price line of ELITE's channel post, whole on one line. The
+#: country's name and flag stand two lines above it and are not needed: the letters say which
+#: of the countries behind a shared ``+1`` it is.
+_ELITE_CHANNEL = re.compile(
+    r"^[\s–\-—]*\$\s*(?P<amount>[\d.,]+)\s*\|\s*\+(?P<dial>\d{1,4})\s*"
+    r"\(\s*(?P<iso>[A-Z]{2})\s*\)\s*$"
+)
+
+#: ``🌏 - Country - 🇱🇾 Libya - +218``, and under it ``💰 - Price - 0.5$`` — SuperReceiver's
+#: channel, one country per post. Matched on the raw line, for its flag, as BOT - STAR's is.
+_SUPER_HEADER = re.compile(
+    r"^\W*?Country\s*[–\-—]\s*(?P<flag>[\U0001f1e6-\U0001f1ff]{2})[^+]*\+(?P<dial>\d{1,4})\s*$"
+)
+_SUPER_PRICE = re.compile(r"^\W*Price\s*[–\-—]\s*(?P<amount>[\d.,]+)\s*\$\s*$")
+#: The same line with its amount in anything but dollars, ``Price - 0.5 USDT``: a price that is
+#: reported and not read. Searched for, because the report carries the country's line before it.
+_SUPER_PRICE_UNREAD = re.compile(r"\bPrice\s*[–\-—]\s*\d[\d.,]*\s*[^\s\d%]{0,5}\s*$")
+
+#: Stands between two posts that are read as one list (:func:`as_one_list`).
+_NEXT_POST = "\u241e"
+
 #: ``-Quantity: +500  - Code: DO - time 3600`` — the line under a BOT - STAR channel price in
 #: the older post shape. It names the quantity the price line did not, and the ISO letters
 #: it belongs to, which is how it is kept from being attached to the wrong country.
-_QUANTITY_LINE = re.compile(r"^[\s–\-—]*quantity\s*[:=]?\s*\+?(?P<qty>\d{1,7})\b", re.I)
+#: ``📦- Quantity - 1000`` is SuperReceiver's and ``- Stock: 1000 • Time: 3600s .`` is ELITE's.
+_QUANTITY_LINE = re.compile(r"^\W*(?:quantity|stock)\s*[:=–\-—]?\s*\+?(?P<qty>\d{1,7})\b", re.I)
 _QUANTITY_CODE = re.compile(r"\bcode\s*[:=]?\s*(?P<iso>[A-Za-z]{2})\b", re.I)
 
 _FULL = re.compile(r"(?:→|->)\s*full\b", re.I)
@@ -408,6 +435,15 @@ def _read_line(line: str) -> PriceQuote | None:
             return None
         return PriceQuote(iso, code, cents, capacity, _quantity(raw), raw)
 
+    if (m := _ELITE_CHANNEL.match(raw)) is not None:
+        iso = m.group("iso").lower()
+        if (code := _agreed_dial(m.group("dial"), iso)) is None:
+            return None
+        cents = to_cents(f"${m.group('amount')}")
+        if cents is None:
+            return None
+        return PriceQuote(iso, code, cents, capacity, None, raw)
+
     if "|" in raw:
         # Keep the trailing flag the pipe format needs, and drop a leading bullet or glyph off
         # the first column (`• +370 | …`) — but not a leading digit, which may be the bare dial
@@ -469,8 +505,9 @@ def _parse_pipe_line(raw: str, capacity: Capacity) -> PriceQuote | None:
 #: not read. All three open on center.sabamobela.com on 2026-11-29 were TG-LioN's posts -- a
 #: reward (``$5``), a leaders' contest (``$4100``) and a bulk-sale advert (``Price $0.18``) --
 #: and not one named a country. A figure after the currency mark now counts beside a calling
-#: code only, as the comment always said; the one shape whose country is on another line by
-#: design, BOT - STAR's ``[ $0.7 | Quantity: +300000 ]``, is still reported arriving without it.
+#: code only, as the comment always said; the two shapes whose country is on another line by
+#: design, BOT - STAR's ``[ $0.7 | Quantity: +300000 ]`` and SuperReceiver's ``Price - 0.5$``,
+#: are still reported arriving without it.
 _DIAL_THEN_AMOUNT = re.compile(r"\+\d{1,4}.*[\d.,]+\s*\$")
 _MARK_THEN_AMOUNT = re.compile(r"\$\s*[\d.,]+")
 
@@ -486,7 +523,7 @@ def looks_like_price(line: str) -> bool:
         return True
     if _MARK_THEN_AMOUNT.search(text) and _ANY_DIAL.search(text):
         return True
-    return _BOTSTAR_BRACKET_PRICE.match(text.strip()) is not None
+    return _price_alone(text) is not None or _SUPER_PRICE_UNREAD.search(text) is not None
 
 
 #: ``+0`` is not a calling code. TG GET's ``/cap`` prices thirteen flag-only territories
@@ -496,38 +533,61 @@ def looks_like_price(line: str) -> bool:
 _NO_DIAL = re.compile(r"\+0(?!\d)")
 
 
-def _botstar_header(line: str) -> tuple[str, str, str] | None:
-    """``Saudi Arabia [ 🇸🇦 - +966 ] Open now.`` → ``(iso, dial, raw)``, or nothing."""
+def _header(line: str) -> tuple[str, str | None, str] | None:
+    """``Saudi Arabia [ 🇸🇦 - +966 ] Open now.`` → ``(iso, dial, raw)``, or nothing.
+
+    The dial is ``None`` where it disagrees with the flag: SuperReceiver prints Cayman as
+    ``+345``, its area code. The price under it is then reported with this line in front of it,
+    so the alert says which country it was.
+    """
     raw = line.strip()
-    m = _BOTSTAR_HEADER.match(raw)
+    m = _BOTSTAR_HEADER.match(raw) or _SUPER_HEADER.match(raw)
     if m is None:
         return None
     iso = iso_from_flag(m.group("flag"))
     if iso is None:
         return None
-    code = _agreed_dial(m.group("dial"), iso)
-    if code is None:
-        return None
-    return iso, code, raw
+    return iso, _agreed_dial(m.group("dial"), iso), raw
+
+
+def _price_alone(text: str) -> re.Match[str] | None:
+    """A price line that leaves its country to the line above it."""
+    return _BOTSTAR_BRACKET_PRICE.match(text.strip()) or _SUPER_PRICE.match(text.strip())
+
+
+def as_one_list(posts: Iterable[str]) -> str:
+    """Several posts as one text for :func:`parse_price_list`, which forgets the country between two.
+
+    A channel prints one country per post. Joined with a line break alone, a header without a
+    price took the next post's, and a quantity went to the country of the post before.
+    """
+    return f"\n{_NEXT_POST}\n".join(posts)
 
 
 def parse_price_list(text: str) -> PriceListResult:
     """Every price in a message, and every line that looked like one and was not read.
 
-    Line by line, with two lines of memory (§172). BOT - STAR's channel prints one country per
-    post and splits it across lines — the country on one, ``[ $0.7 | Quantity: +300000 ]`` two
+    Line by line, with two lines of memory (§172). BOT - STAR's channel, and SuperReceiver's,
+    print one country per post and split it across lines — the country on one, ``[ $0.7 | Quantity: +300000 ]`` two
     below — so a header with no price is held until its price line arrives; and the older
     post shape puts the quantity on the line *after* the price, so a ``-Quantity:`` line is
     attached to the quote above it when its ``Code:`` agrees. Everything else is as before:
     a line that parses is a quote, a line that looked like a price and did not is reported.
     A line that reads as a price of nothing is neither (:func:`parse_line`).
+
+    **Whatever is not read ends the memory.** A new header, a price that could not be read and
+    the end of a post (:func:`as_one_list`) all forget the last country, so that a quantity under
+    them, *0* among them, is never given to it.
     """
     quotes: dict[str, PriceQuote] = {}
     unparsed: list[str] = []
-    pending: tuple[str, str, str] | None = None
+    pending: tuple[str, str | None, str] | None = None
     last_iso: str | None = None
 
     for line in text.splitlines():
+        if line == _NEXT_POST:
+            last_iso, pending = None, None
+            continue
         quote = _read_line(line)
         if quote is not None:
             if quote.price_cents > 0:
@@ -538,20 +598,28 @@ def parse_price_list(text: str) -> PriceListResult:
                 quotes.pop(quote.country_iso, None)
             last_iso, pending = quote.country_iso, None
             continue
-        if (header := _botstar_header(line)) is not None:
-            pending = header
+        if (header := _header(line)) is not None:
+            last_iso, pending = None, header
             continue
         stripped = _strip_flags(line)
-        if pending is not None and (m := _BOTSTAR_BRACKET_PRICE.match(stripped.strip())):
+        price = _price_alone(stripped)
+        unread = price is None and _SUPER_PRICE_UNREAD.search(stripped) is not None
+        if unread or (price is not None and (pending is None or pending[1] is None)):
+            # No country, one whose flag and calling code disagree, or an amount in another
+            # currency. The quantity under it is not the last country's either.
+            unparsed.append(f"{pending[2] if pending else ''} {line.strip()}".strip()[:200])
+            last_iso, pending = None, None
+            continue
+        if pending is not None and price is not None:
             iso, code, head = pending
-            cents = to_cents(f"${m.group('amount')}")
+            cents = to_cents(f"${price.group('amount')}")
             if cents == 0:
                 # The post prices its country at nothing: read, and not a price (`parse_line`).
                 quotes.pop(iso, None)
                 last_iso, pending = iso, None
                 continue
             if cents is not None:
-                qty = _quantity(m.group("tail") or "")
+                qty = _quantity(price.groupdict().get("tail") or "")
                 quotes[iso] = PriceQuote(
                     iso,
                     code,
@@ -581,5 +649,6 @@ def parse_price_list(text: str) -> PriceListResult:
             continue
         if looks_like_price(line):
             unparsed.append(line.strip()[:200])
+            last_iso = None
 
     return PriceListResult(quotes=list(quotes.values()), unparsed=unparsed)

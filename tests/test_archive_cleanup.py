@@ -182,7 +182,7 @@ def test_ineligible_accounts_are_never_deleted(test_env):
         )
         session.add_all([a4, s4])
 
-        # 5. Non-sold account (e.g. sellable Active Stock)
+        # 5. Non-sold account (e.g. sellable, in *Active*)
         p5 = "1000000005"
         _seed_account_folder(vault, p5)
         a5 = Account(

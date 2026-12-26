@@ -1011,9 +1011,9 @@ export const AVAILABILITY_TONE: Record<string, Tone> = {
 /** The word on screen for each stored state. Only one of them differs from the state's own
  *  name — `quarantined` is a database word for what an operator did by hand.
  *
- *  **The row keeps `sellable`, and the tab above it says *Active Stock*** (2026-09-10, at the
- *  operator's request). They are the same set said at two scales, and the two scales want two
- *  words: a tab is a heading over a list and reads as a place — *Active Stock*, beside *Sold*
+ *  **The row keeps `sellable`, and the tab above it says *Active*** (2026-09-10, and that one
+ *  word since 2026-12-26, at the operator's request). They are the same set said at two scales, and the two scales want two
+ *  words: a tab is a heading over a list and reads as a place — *Active*, beside *Sold*
  *  and *Dead* — while a stamp on one row is an answer about that number, and *sellable* is the
  *  answer. The stored state, the URL (`?availability=sellable`) and the API are the row's word
  *  too, so what the stamp says is what a link carries.
@@ -1996,7 +1996,7 @@ export function Segmented<T extends string>({
   /* The pill marks the open segment, and only an open one. When the value is none of these — a
      filter this bar has no tab for (the Dashboard's 2FA slice, `?ready=true`, a tab whose count
      fell to 0) — nothing is drawn: measured off `current`, which falls back to the first option
-     for the keyboard's sake, the pill sat on *Active Stock* over rows that were not its (§271). */
+     for the keyboard's sake, the pill sat on *Active* over rows that were not its (§271). */
   const chosen = options.some((option) => option.value === value) ? value : undefined;
   const open = useRef(chosen);
   open.current = chosen;

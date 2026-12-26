@@ -19,6 +19,8 @@ and whether an account is destroyed.
 
 ## 1. The four connected platforms
 
+*Three more are known since 2026-12-26 and none of them has been sold to: §4c.*
+
 | | TG-LioN \| API | TG GET | NewOne Receiver | BOT - STAR |
 | --- | --- | --- | --- | --- |
 | Handle | `@TGLionAPI_bot` | `@tg_get2_bot` | `@Virtual_Nuumberr_bot` | `@STTAR1_BOT` |
@@ -511,6 +513,31 @@ a payout asks *"Send your wallet address USDT- BEP20"*.
 
 ---
 
+## 4c. Three more, added on 2026-12-26 — not sold to yet
+
+At the owner's ask. Read that day in the owner's own Telegram, and nothing was sent: each chat held one
+`/start` and what answered it. **No sale with any of them has been seen.** Script and markers are those of the
+bot each is built like, so a sentence that differs reads as *unknown*, which sells nothing and signs nothing
+out. Live runs are off. The first sale is made by hand.
+
+| | TG-Cheetah \| API | bot elite tg | TGIN BOT (Super Receiver) |
+| --- | --- | --- | --- |
+| Handle | `@TgCheetahAPI_bot` | `@ELITETGBOT` | `@SuperReceiverBot` |
+| **Peer id** | **8381784431** | **8670601969** | **7962661231** |
+| Its menu | `/start /buy /sell /list /payment /withdraw /myclay /settings /language` | `/start /cancel /account /withdraw /caps /languages` | `/start /cancel /account /withdraw /lang /cap` |
+| Built like | **TG-LioN**: the same menu, word for word | **TG GET** | **TG GET** |
+| Price command | `/list` → *Sell* | `/caps` | `/cap` |
+| Price channel | `@TGCheetahAPI`: no posts | *bot elite tg* `3788365452`, private | *TGIN BOT CHANNEL* `2642743109`, `@TGINHQ` |
+| Time to pay | 18 h, as TG-LioN | 1 to 24 h by country; 24 h is used | 25 min to 6 h by country; 6 h is used |
+| Answer to `/start` | **none** that day | *You must subscribe to the official bot channel to use the bot* → *Verify subscription* | *You must joined this channels below to using this bot* → *Check Join* |
+
+**Two of them take nothing from an account that is not in their channel.** That line is read as an event since
+2026-12-26 (`EventKind.UNAVAILABLE`, as *under maintenance* is): the run stops before the number goes out. It
+used to read as nothing, and the number was sent after it. After joining, ELITE says *"Send your default account
+to start"*. *Add buyer* had set these two up like BOT - STAR, which asks for `/coin`; neither has it.
+
+---
+
 ## 5. Dialogue — one sale, described rather than coded
 
 The two chat buyers need genuinely different scripts, which is the point of expressing them as
@@ -665,8 +692,9 @@ observed_at)`.
 
 ### Parsing
 
-Six formats, each a pure function with a captured fixture, all read by
-`tests/test_every_buyers_price_list_is_read.py`:
+Each format is a pure function with a captured fixture, read by
+`tests/test_every_buyers_price_list_is_read.py` and, for the last two,
+`tests/test_the_prices_of_elite_and_super_receiver_are_read.py`:
 
 ```
 [🇺🇿]+998–UZ: 0.40$        → uz  +998  40   open      (TG-Lion /list → Sell)
@@ -678,7 +706,20 @@ Six formats, each a pure function with a captured fixture, all read by
 +7 | 🇷🇺 | Russia | 1.4$   → ru  +7    140  unknown   (TG-Lion channel — amount last)
 +964 | Iraq | 2.00$ | 🇮🇶   → iq  +964  200  unknown   (NewOne channel — flag last)
 -Croatia: 🇭🇷 - $0.80 - +385 → hr  +385  80   unknown   (BOT - STAR channel — named)
+- $0.60 |  +971 ( AE )      → ae  +971  60   unknown   (ELITE channel — *Stock: 1000* under it)
+🌏 - Country - 🇱🇾 Libya - +218
+💰 - Price - 0.5$            → ly  +218  50   unknown   (SuperReceiver channel — two lines)
 ```
+
+SuperReceiver prints Cayman as `+345`, its area code without the `+1`. The flag and the code disagree, so it is
+reported as a line that could not be read, with the country and the price together, and not guessed.
+
+A channel's posts are read together, a week of them, and nothing is carried from one post to the next
+(`as_one_list`): a quantity under a price that was not read is nobody's.
+
+**A new buyer that gives no price is not an error** (2026-12-26). Until it has given one, or live runs are on, its
+silence is a skip in the pass's notes, and the bell does not call its prices stale. A reply that is not understood
+is still an error, because that is a wrong command, and so is a wait that Telegram asks for.
 
 **BOT - STAR's `/cap` turned its arrow round** by 2026-11-05: `🇫🇰+500 FK → $8` is TG GET's
 shape with the dial code first, and not one of its 212 lines matched any pattern. The
@@ -748,14 +789,18 @@ gap reconciliation closes (**D24**).
 
 ## 8. Adding a buyer
 
+A bot in `buyers.SEEDS` is set up whole by its handle or its id: script, commands, markers, pinned peer and
+price channel. It is in the list from the first start after it was added to the code, unless it was deleted here
+or is there under another key. *Add buyer* offers a deleted one again. For any other bot:
+
 1. Create it: name, handle, transport, entry mechanism.
 2. **Pin the peer** — resolve once, store the id (**B13**).
 3. Attach a price source and verify a few countries by hand.
 4. Import or write markers; the tester replays them against the captured corpus.
 5. Write the dialogue, or copy one and adjust.
-6. **Enable live runs** — `buyer.live_runs_enabled`, on the Buyers page. That switch and
-   `supports_automated_settlement` are the *only* two things the server checks; a rehearsal
-   lifts neither, which is why it is no longer a prescribed step (**D53**).
+6. **Turn on live runs**, on the Buyers page. One switch since 2026-12-26 (**D266**): it lets a run
+   sell to the buyer and settle the sale. A rehearsal does not lift it, which is why it is no
+   longer a prescribed step (**D53**).
 7. **Sell one account, watched**, and read its transcript in the run console. Any later marker
    or dialogue change turns the switch off again, and this step repeats.
 

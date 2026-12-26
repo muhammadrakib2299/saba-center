@@ -108,9 +108,9 @@ const COPY: Record<OnboardingStep["key"], StepCopy> = {
   },
   live: {
     title: "Let a buyer sell live",
-    what: "On Buyers: the buyer's live switch and its auto-settle switch, both on. Safe mode stays on; each live run opens the door for its own accounts only.",
+    what: "On Buyers: turn on the buyer's Live runs switch. Safe mode stays on; each live run opens the door for its own accounts only.",
     action: "Buyers",
-    // Done means a buyer *can* sell live (both switches on), so the count of runs is what is
+    // Done means a buyer *can* sell live (live runs on), so the count of runs is what is
     // left to say — "allowed" behind `done` could never be reached, and said nothing new.
     detail: (step) =>
       step.done

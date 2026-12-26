@@ -372,7 +372,7 @@ def for_account(
     else:
         report.checks.append(Check("twofa", "2FA", True, "none set"))
 
-    # 4b. Cleared — only while *Clear an account as it joins Active Stock* is on (§261). The
+    # 4b. Cleared — only while *Clear an account as it joins Active* is on (§261). The
     #     switch is a promise about what a buyer receives, so a number still waiting for its
     #     clear is not ready, and the words are the ones the run's pre-flight stops with.
     from . import scrubbing

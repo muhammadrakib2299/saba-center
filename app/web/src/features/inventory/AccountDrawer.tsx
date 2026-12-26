@@ -33,7 +33,7 @@
  */
 
 import { ExplainAccount } from "../ai/ExplainAccount";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -70,6 +70,7 @@ import {
 import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { accountEventWords } from "./accountEvents";
 import { useLoginCode } from "./useLoginCode";
+import { cursorAtTheEnd, notSaved, showNote, useNoteDraft } from "./useNoteDraft";
 import { FROZEN_STATUS } from "./frozenCopy";
 import { sessionWords } from "./accountWords";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
@@ -557,7 +558,8 @@ export function AccountDrawer({
 
           {activeTab === "notes" && (
             <div className="space-y-5">
-              <NoteSection phone={phone} note={data.notes ?? null} />
+              {/* One editor to a number: what is typed on one is never saved on another. */}
+              <NoteSection key={phone} phone={phone} note={data.notes ?? null} />
             </div>
           )}
         </div>
@@ -1087,47 +1089,38 @@ function StatusLine({
  *  you concluded. The column on the table could, and on this machine that column was switched
  *  off in `localStorage`, so there was no way in at all (§198).
  *
- *  High up, under the identity, because a note is about the whole account rather than about
- *  any one of the sections below it. Saved on blur or Enter; Escape puts it back.
+ *  Read-only until the pencil or a double click. *Save* or Ctrl+Enter saves it, and so does
+ *  leaving it: another tab, the panel closed. Escape or *Cancel* puts the note back.
  */
 function NoteSection({ phone, note }: { phone: string; note: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [draft, setDraft] = useState(note ?? "");
-  const [editing, setEditing] = useState(false);
-
-  useEffect(() => {
-    if (!editing) setDraft(note ?? "");
-  }, [note, editing]);
-
-  const save = useMutation({
-    mutationFn: (text: string) => api.patchAccount(phone, { notes: text || null }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      queryClient.invalidateQueries({ queryKey: ["account", phone] });
+  // The table's *Note* cell is the other editor of this text; what saves it and what throws it
+  // away is one set of rules for the two.
+  const editor = useNoteDraft(phone, note, {
+    write: (text, seen) => api.patchAccount(phone, { notes: text, notes_seen: seen }),
+    saved: (account) => {
       toast.success("Note saved");
-      setEditing(false);
+      showNote(queryClient, phone, account.notes);
     },
-    onError: (error) => {
-      setDraft(note ?? "");
-      toast.error("Couldn't save the note", problemOf(error)?.detail);
-    },
+    refused: (error) => toast.error("Couldn't save the note", notSaved(problemOf(error)?.detail)),
   });
+  const editing = editor.text !== null;
+  const text = editor.text ?? note ?? "";
 
-  const commit = () => {
-    if (draft.trim() === (note ?? "")) {
-      setEditing(false);
-      return;
-    }
-    save.mutate(draft.trim());
-  };
+  // Not `autoFocus`: that acts once, when the box is first drawn, and it is read-only then. The
+  // pencil opened it with the cursor nowhere, and what was typed next went nowhere too.
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (editing) cursorAtTheEnd(box.current);
+  }, [editing]);
 
-  const cancel = () => {
-    setDraft(note ?? "");
-    setEditing(false);
-  };
-
-  const text = note ?? "";
+  // Words that could not be saved are in the box when the tab opens. Behind the pencil, the tab
+  // showed the old note, and nothing said that the words were still there.
+  useEffect(() => {
+    if (editor.kept) editor.open();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the tab opens
+  }, []);
 
   return (
     <Section
@@ -1136,17 +1129,17 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
       actions={
         editing ? (
           <div className="flex items-center gap-1.5">
-            <Button size="sm" variant="ghost" onClick={cancel} disabled={save.isPending}>
+            <Button size="sm" variant="ghost" onClick={editor.discard} disabled={editor.saving}>
               Cancel
             </Button>
-            <Button size="sm" variant="primary" onClick={commit} loading={save.isPending}>
+            <Button size="sm" variant="primary" onClick={editor.leave} loading={editor.saving}>
               Save
             </Button>
           </div>
         ) : (
           <div className="flex items-center gap-0.5">
             {text.trim() && <CopyButton value={text} label="Copy the note" size="sm" />}
-            <IconButton size="sm" label={text.trim() ? "Edit the note" : "Add a note"} onClick={() => setEditing(true)}>
+            <IconButton size="sm" label={text.trim() ? "Edit the note" : "Add a note"} onClick={editor.open}>
               <Icon.Pencil {...ICON} />
             </IconButton>
           </div>
@@ -1154,26 +1147,26 @@ function NoteSection({ phone, note }: { phone: string; note: string | null }) {
       }
     >
       <textarea
-        value={editing ? draft : text}
-        readOnly={!editing}
-        rows={Math.max(4, (editing ? draft : text).split("\n").length + 1)}
+        ref={box}
+        value={text}
+        readOnly={!editing || editor.saving}
+        rows={Math.max(4, text.split("\n").length + 1)}
         placeholder={editing ? "What to remember about this number" : "No note yet"}
         aria-label={`Note for ${phone}`}
-        autoFocus={editing}
-        onChange={(event) => setDraft(event.target.value)}
-        onDoubleClick={() => !editing && setEditing(true)}
+        onChange={(event) => editor.type(event.target.value)}
+        onDoubleClick={editor.open}
         onKeyDown={(event) => {
           if (!editing) return;
           if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
             event.preventDefault();
-            commit();
+            editor.leave();
           }
           if (event.key === "Escape") {
             event.stopPropagation();
-            cancel();
+            editor.discard();
           }
         }}
-        className={cx(textareaClass, "font-mono text-sm", !editing && "bg-sunken", save.isPending && "opacity-60")}
+        className={cx(textareaClass, "font-mono text-sm", !editing && "bg-sunken", editor.saving && "opacity-60")}
       />
     </Section>
   );

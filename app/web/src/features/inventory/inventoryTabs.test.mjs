@@ -47,7 +47,7 @@ test("count sums the two fates", () => {
   assert.equal(tabCountFor("frozen_banned", { by_disposition: {}, by_availability: {} }), 0);
 });
 
-test("the page opens on Active Stock only when the link names no tab at all", async () => {
+test("the page opens on Active only when the link names no tab at all", async () => {
   const { opensOnActiveStock } = await import("./inventoryTabs.ts");
   assert.equal(opensOnActiveStock(new URLSearchParams(""), 25), true);
   assert.equal(opensOnActiveStock(new URLSearchParams("q=380"), 25), true);

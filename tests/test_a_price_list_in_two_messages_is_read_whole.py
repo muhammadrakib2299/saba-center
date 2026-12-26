@@ -22,7 +22,7 @@ The fix, both halves:
   message is almost certainly cut there, and a missing tail is not evidence of anything.
 
 The gateway's quiet-period collection is live-network behaviour; what is tested here is the
-cap arithmetic (in UTF-16 units, the unit Telegram counts) and that ``_ask`` ingests a near-cap
+cap arithmetic (in characters) and that ``_ask`` ingests a near-cap
 answer with ``full_list=False`` and a short one with ``full_list=True``.
 """
 
@@ -37,13 +37,19 @@ from app.server.services import price_sync
 # -------------------------------------------------------------- the cap arithmetic (pure)
 
 
-def test_a_flag_counts_as_two_units_like_telegram_counts_it() -> None:
-    # A regional-indicator flag is one str character but two UTF-16 code units; Telegram's cap
-    # is in those units, so a list of flagged country lines reaches it before its character
-    # count would say.
-    assert price_sync._utf16_units("DE") == 2
-    assert price_sync._utf16_units("🇩🇪") == 4
-    assert price_sync._utf16_units("🇩🇪+49 → $1.85") == len("+49 → $1.85") + 4
+def test_a_list_longer_than_the_cap_in_utf16_units_is_whole() -> None:
+    """The cap was counted in UTF-16 units, where a flag is four and not two characters.
+
+    TG-LioN's list came in **one** message of 4,172 to 4,228 units, eleven times in the owner's
+    log of 2026-12-24 to 26. No message is longer than the cap, so the cap is not in those units.
+    Counted so, every one of its lists was taken for cut, and a country it had stopped buying was
+    never taken off the Prices page.
+    """
+    line = "[🇩🇪]+49–DE: 1.85$"
+    text = "\n".join([line] * 211)
+    assert len(text.encode("utf-16-le")) // 2 > price_sync.TELEGRAM_MESSAGE_CAP
+    whole = Message(id=2, peer_id=1, text=text, at="")
+    assert price_sync._looks_truncated([whole]) is False
 
 
 def test_a_reply_that_ends_at_the_cap_looks_truncated() -> None:

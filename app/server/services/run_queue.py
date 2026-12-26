@@ -15,10 +15,11 @@ from ..domain.errors import ConflictError
 from ..domain.phones import mask
 from ..domain.states import TaskState
 from ..infra.models import Buyer, Task
+from .buyers import sells_live
 
 
 def live_runs_must_be_on(buyer: Buyer, *, dry_run: bool) -> None:
-    if not dry_run and not buyer.live_runs_enabled:
+    if not dry_run and not sells_live(buyer):
         raise ConflictError(
             f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page.",
             code="run.buyer_not_live_enabled",

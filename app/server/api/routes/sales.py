@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from ...domain.errors import NotFoundError
 from ...domain.money import format_cents
-from ...domain.phones import country_name, dial_code_for, mask
+from ...domain.phones import country_name, dial_code_for, mask, mask_in
 from ...infra.db import utcnow
 from ...infra.models import Buyer, Offer, Sale, SaleAdjustment, SellerAccount, Transcript
 from ...services import audit, ledger, reconciliation, refusals, sellers
@@ -95,6 +95,15 @@ def _status_clause(status: str):
     # An unrecognised value selects everything rather than nothing: a typo in a URL should
     # not silently empty the ledger.
     return sa_true()
+
+
+def _status_of(sale: Sale) -> str:
+    """The status :func:`_status_clause` finds this sale under, for a row of the CSV."""
+    if sale.rejected_at is not None:
+        return "rejected"
+    if sale.verified_at is not None:
+        return "verified"
+    return "pending" if sale.blocked_at is None else "blocked"
 
 
 #: How far back "no `from_` given" reaches. Far enough to mean *all of it*: this table is
@@ -581,7 +590,13 @@ def export_sales_csv(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ):
-    """Phones are masked unless the operator explicitly asks otherwise.
+    """Phones are masked unless the operator explicitly asks otherwise, in the buyer's own
+    words (``raw_line``) as in the column.
+
+    ``paid_cents`` is the page's *Paid*, so that the column adds up to the page's total: the
+    figure booked and its corrections (**B19**), and nothing for a refused sale. It was the
+    booked figure alone, for every sale, and came to more than the page; that figure is
+    ``booked_cents`` now. ``status`` says which of it is still owed, in the words ``/sales`` takes.
 
     Leading =, +, - and @ are escaped: the export carries counterparty-authored text and a
     spreadsheet would otherwise treat it as a formula. ``seller`` takes the list's shapes, so
@@ -595,7 +610,14 @@ def export_sales_csv(
 
     start, end = _range(from_, to)
     stmt = (
-        select(Sale, Buyer.key, SellerAccount.label, SellerAccount.username, SellerAccount.phone)
+        select(
+            Sale,
+            Buyer.key,
+            SellerAccount.label,
+            SellerAccount.username,
+            SellerAccount.phone,
+            ledger.net_sql(),
+        )
         .join(Buyer, Buyer.id == Sale.buyer_id)
         .outerjoin(Offer, Offer.id == Sale.offer_id)
         .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
@@ -633,9 +655,25 @@ def export_sales_csv(
             "blocked_at",
             "source",
             "raw_line",
+            # New columns go at the end: a script that reads the file by position still can.
+            "status",
+            "booked_cents",
+            "corrections_cents",
+            "rejected_at",
         ]
     )
-    for sale, buyer_key, seller_label, seller_username, seller_phone in rows:
+    for sale, buyer_key, seller_label, seller_username, seller_phone, net_cents in rows:
+        corrections_cents = net_cents - sale.price_cents
+        # Empty where nobody named a figure, the same way an absent quote is empty. A `0` there
+        # would be a figure, and there is none — `price_source` says which. A correction is one.
+        booked = "" if sale.price_source == UNSTATED else sale.price_cents
+        if sale.rejected_at is not None:
+            paid = 0
+        elif booked == "" and not corrections_cents:
+            paid = ""
+        else:
+            paid = net_cents
+        said = sale.raw_price_line
         writer.writerow(
             [
                 sale.sold_at.isoformat(),
@@ -644,15 +682,17 @@ def export_sales_csv(
                 buyer_key,
                 safe(sellers.display_name(seller_label, seller_username, seller_phone) or ""),
                 sale.quoted_price_cents if sale.quoted_price_cents is not None else "",
-                # Empty, the same way an absent quote is empty on the line above. A `0` here
-                # is a figure, and this column has none — `price_source` says which.
-                "" if sale.price_source == UNSTATED else sale.price_cents,
+                paid,
                 sale.price_source,
                 sale.verification_deadline_at.isoformat() if sale.verification_deadline_at else "",
                 sale.verified_at.isoformat() if sale.verified_at else "",
                 sale.blocked_at.isoformat() if sale.blocked_at else "",
                 sale.source,
-                safe(sale.raw_price_line),
+                safe(said if reveal or not said else mask_in(said, sale.account_phone)),
+                _status_of(sale),
+                booked,
+                corrections_cents,
+                sale.rejected_at.isoformat() if sale.rejected_at else "",
             ]
         )
 

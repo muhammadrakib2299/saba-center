@@ -120,12 +120,20 @@ import {
   buildAccountQuery,
   buildServerFilterChips,
   clearFilters,
+  daysAgo,
   readFilterState,
   resolveSort,
 } from "./inventoryFilters";
 import { ProviderBadge } from "../../components/provider";
 import { FROZEN_BANNER } from "./frozenCopy";
-import { askedBeforeRelease, bulkHint, pruneSelection, releaseQuestion, type BulkSkip } from "./bulkAnswer";
+import {
+  askedBeforeRelease,
+  bulkHint,
+  pruneSelection,
+  releaseQuestion,
+  type BackOnSale,
+  type BulkSkip,
+} from "./bulkAnswer";
 import { worthByCountry, type Offer } from "./worth";
 import { owedSignOut } from "./owedSignOut";
 import { pillMark, runsPollMs } from "./runLife";
@@ -270,8 +278,9 @@ export function InventoryPage() {
    *  confirmation for all of them, and a typed phrase on it — twelve one-way doors on one
    *  click is exactly the click a plain yes/no does not deserve. */
   const [signingOutMany, setSigningOutMany] = useState<AccountSummary[] | null>(null);
-  /** Numbers a release left for a person to answer: a buyer may be signed in to them (F2). */
-  const [releaseAsk, setReleaseAsk] = useState<BulkSkip[] | null>(null);
+  /** Numbers a release, or *Waiting*, left for a person to answer: a buyer may be signed in to
+   *  them (F2). The answer is sent back with the move that was clicked. */
+  const [releaseAsk, setReleaseAsk] = useState<{ move: BackOnSale; skips: BulkSkip[] } | null>(null);
   /** Runs the operator put away without closing. They keep running either way — what this
    *  buys is the page underneath, and a way back that is not a menu. */
   const [minimized, setMinimized] = useState<number[]>([]);
@@ -571,7 +580,9 @@ export function InventoryPage() {
       /* A release the server left for a person — a buyer may be signed in to the number — is a
          question, not a skip (F2): the dialog asks it by name, and only the answer releases. */
       const asked = askedBeforeRelease(result.skipped);
-      if (asked.length) setReleaseAsk(asked);
+      if (asked.length) {
+        setReleaseAsk({ move: result.action === "waiting" ? "waiting" : "release", skips: asked });
+      }
       if (asked.length && result.changed === 0 && asked.length === result.skipped.length) return;
       // A skip is the one thing the operator cannot see for themselves, so it is said first.
       const hint = bulkHint(result.skipped, HINT[result.action] ?? null) ?? undefined;
@@ -584,14 +595,20 @@ export function InventoryPage() {
   /* The person's answer to the release question: the buyer does not have these numbers. The
      server keeps that word on the trail (`account.released_from_a_buyer`). */
   const releaseFromABuyer = useMutation({
-    mutationFn: (phones: string[]) =>
-      runIfInventoryActionable(inventorySnapshot, () => api.releaseFromABuyer(phones)),
-    onSuccess: (result) => {
+    mutationFn: ({ move, skips }: { move: BackOnSale; skips: BulkSkip[] }) =>
+      runIfInventoryActionable(inventorySnapshot, () =>
+        api.releaseFromABuyer(skips.map((skip) => skip.phone), move),
+      ),
+    onSuccess: (result, { move }) => {
       setReleaseAsk(null);
       refreshInventory();
+      const [verb, hint] =
+        move === "waiting"
+          ? ["moved to waiting", "Back on sale when the wait ends; the trail has your answer about the buyer"]
+          : ["released", "Back on sale; the trail says you released it from the buyer"];
       toast.success(
-        `${result.changed} account${result.changed === 1 ? "" : "s"} released`,
-        bulkHint(result.skipped, "Back on sale; the trail says you released it from the buyer") ?? undefined,
+        `${result.changed} account${result.changed === 1 ? "" : "s"} ${verb}`,
+        bulkHint(result.skipped, hint) ?? undefined,
       );
     },
     onError: (error) => toast.error("That did not work", problemOf(error)?.detail),
@@ -847,8 +864,7 @@ export function InventoryPage() {
       next.delete(fromKey);
       next.delete(toKey);
     } else {
-      const target = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
-      next.set(fromKey, target);
+      next.set(fromKey, daysAgo(days));
       next.delete(toKey);
     }
     setParams(next, { replace: true });
@@ -1489,7 +1505,7 @@ export function InventoryPage() {
                 : row.waiting_kind === "sessions"
                   ? "Telegram will let the other devices be signed out."
                   : "This row comes back on its own."
-            } It becomes sellable on ${new Date(waitingTarget).toLocaleString()}, and the hourly sweep does it — there is nothing to click.`}
+            } It becomes sellable on ${new Date(waitingTarget).toLocaleString()}, and the hourly sweep does it — there is nothing to click. A number a buyer may still have goes to Held instead.`}
             kind="plain"
             size="sm"
             tone="info"
@@ -3247,8 +3263,8 @@ export function InventoryPage() {
         </div>
       )}
 
-      {releaseAsk && releaseAsk.length > 0 && (() => {
-        const question = releaseQuestion(releaseAsk);
+      {releaseAsk && releaseAsk.skips.length > 0 && (() => {
+        const question = releaseQuestion(releaseAsk.skips, releaseAsk.move);
         return (
           <ConfirmDialog
             title={question.title}
@@ -3264,10 +3280,10 @@ export function InventoryPage() {
               </div>
             }
             confirmLabel={question.confirm}
-            cancelLabel="Keep it held"
+            cancelLabel={question.keep}
             loading={releaseFromABuyer.isPending}
             disabled={!inventorySnapshot.canBulkAct}
-            onConfirm={() => releaseFromABuyer.mutate(releaseAsk.map((skip) => skip.phone))}
+            onConfirm={() => releaseFromABuyer.mutate(releaseAsk)}
             onCancel={() => setReleaseAsk(null)}
           />
         );

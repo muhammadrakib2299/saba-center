@@ -10,6 +10,7 @@ import {
   BUILTIN_PRESETS,
   clearFilters,
   compactList,
+  daysAgo,
   readFilterState,
   resolveSort,
   setMultiParam,
@@ -116,6 +117,69 @@ test("compactList formats 1, 2, and 3+ labels cleanly", () => {
   assert.equal(compactList(["Germany"]), "Germany");
   assert.equal(compactList(["Germany", "Spain"]), "Germany, Spain");
   assert.equal(compactList(["Germany", "Spain", "France", "Italy"]), "Germany, Spain +2");
+});
+
+/** Runs `check` as on a PC in that time zone, and puts this one's back. */
+function onAPcIn(zone, check) {
+  const was = process.env.TZ;
+  process.env.TZ = zone;
+  try {
+    check();
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
+}
+const asked = (search) =>
+  buildAccountQuery(new URLSearchParams(search), { page: 1, pageSize: 50, defaultSort: "-imported_at" });
+
+test("a day in a date filter is the day this PC's calendar shows, not the day in UTC", () => {
+  // Seen 2026-12-26 in Dhaka: a delivery taken in at 05:16 read *Dec 26* in its own column, and
+  // *Imported from 2026-12-26* found none of it. In UTC it was still the 25th.
+  onAPcIn("Asia/Dhaka", () => {
+    for (const [from, to] of [
+      ["imported_from", "imported_to"],
+      ["registered_from", "registered_to"],
+      ["sold_from", "sold_until"],
+    ]) {
+      const query = asked(`${from}=2026-12-26&${to}=2026-12-26`);
+      assert.equal(query[from], "2026-12-25T18:00:00.000Z", from);
+      assert.equal(query[to], "2026-12-26T17:59:59.999Z", to);
+    }
+  });
+  onAPcIn("America/New_York", () => {
+    const query = asked("imported_from=2026-12-26&imported_to=2026-12-26");
+    assert.equal(query.imported_from, "2026-12-26T05:00:00.000Z");
+    assert.equal(query.imported_to, "2026-12-27T04:59:59.999Z");
+    // The day the clocks go forward is 23 hours long, and is still one whole day.
+    const short = asked("imported_from=2026-03-08&imported_to=2026-03-08");
+    assert.equal(short.imported_from, "2026-03-08T05:00:00.000Z");
+    assert.equal(short.imported_to, "2026-03-09T03:59:59.999Z");
+  });
+});
+
+test("a date that is not a plain day goes to the server as it was written", () => {
+  // A moment is already exact, and a day no calendar has is the server's to refuse in words.
+  for (const written of ["2026-12-26T10:00:00Z", "2026-02-31", "2026-13-45", "yesterday"]) {
+    assert.equal(asked(`imported_from=${written}`).imported_from, written);
+  }
+  assert.equal(asked("").imported_from, undefined);
+});
+
+test("*today* and *3d* are counted from this PC's own midnight", () => {
+  const today = BUILTIN_PRESETS.find((preset) => preset.id === "arrived-today");
+  onAPcIn("Asia/Dhaka", () => {
+    const morning = new Date("2026-12-25T23:19:59Z"); // 05:19 on the 26th here
+    assert.equal(today.build(morning).get("imported_from"), "2026-12-26");
+    assert.equal(daysAgo(0, morning), "2026-12-26");
+    assert.equal(daysAgo(3, morning), "2026-12-23");
+  });
+  onAPcIn("America/New_York", () => {
+    const evening = new Date("2026-12-26T02:00:00Z"); // 21:00 on the 25th here
+    assert.equal(today.build(evening).get("imported_from"), "2026-12-25");
+    // Three days back over the night the clocks change is still three days back.
+    assert.equal(daysAgo(3, new Date("2026-03-10T04:30:00Z")), "2026-03-07");
+  });
 });
 
 test("built-in presets generate valid URLSearchParams", () => {

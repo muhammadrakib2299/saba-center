@@ -155,7 +155,7 @@ two days. A standing item leaves when it is fixed, on its page.*
 
 | Component | Behaviour |
 |-----------|-----------|
-| `DataTable` | Server-paged, virtualised past ~200 rows, sticky header, column visibility, multi-select with a sticky action bar, row click opens a drawer. Selection survives paging; "select all matching filter" is explicit and counted. |
+| `DataTable` | Server-paged, virtualised past ~200 rows, sticky header, column visibility, multi-select with a sticky action bar, row click opens a drawer. Selection is dropped when the page or a filter changes, and "select all matching this view" is not built (§6). |
 | `StatusPill` | Colour **and** text, never colour alone. Drawn as a **stamp** — the mono, upper case, squared corners, a flat tint — so a state reads as a mark put on the row rather than a button (§10). |
 | `PhoneCell` | Masked by default (`90537…445`), monospace, click to reveal for 10s, copy button. Screens get shared. |
 | `MoneyCell` | Integer cents, right-aligned, tabular numerals, `$0.00` never blank. |
@@ -699,10 +699,21 @@ number is also one a buyer signed in to — a sign-out still owed, an answer nob
 sale. The server leaves such a number where it is (`account.with_a_buyer`), and the page asks:
 *Release a number TG-LioN | API may have?*, the number and its open offer, what releasing
 means, and a button that says what the person is answering — *The buyer does not have it —
-release* — against *Keep it held*. The answer goes back with the release and stays on the
-trail. A number the operator merely held back is released with one click, as before. A move
-the server refuses for a number a run is selling right now is said in the toast, with the
-buyer's name. The held reason is cut to the column and whole under the pointer.
+release* — against *Leave it as it is* (*Keep it held* until 2026-12-26, which was untrue of a
+number set aside). It also says what to do when the buyer has it: record that sale with *Sell by
+hand*, after *Hold back* for a number that is set aside. The answer goes back with the release
+and stays on the trail. A number the operator merely held back is released with one click, as
+before. A move the server refuses for a number a run is selling right now is said in the toast,
+with the buyer's name. The held reason is cut to the column and whole under the pointer.
+
+***Waiting* asks the same** (2026-12-26, **D98**), because it ends on sale by itself: *Move to
+Waiting? TG-LioN | API may have it*, what the end of the wait means, and *The buyer does not have
+it — set to Waiting* against *Leave it as it is*. The move comes first in the title, because the
+dialog cuts a long one at its end. A wait that ends with nobody having answered puts the number in
+*Held*, with the buyer and the offer in its reason, and the tip on every waiting row says so: *A
+number a buyer may still have goes to Held instead*. The sale window files a fate with the same
+request and asks nothing itself: when the server leaves the number where it is, the window says why
+and stays open. Until then it said *Moved to …* whatever came back.
 
 **A tick goes with its row.** The selection is per view, and also per answer: when a poll
 takes a row off the tab — a run took it, a verification set it aside — its tick goes too, and
@@ -899,7 +910,8 @@ Three deliberate choices in that list:
   reads *set · no password stored* with **Reset the cloud password** beside it: Telegram's own
   seven-day reset from the account's signed-in session. The row then reads *reset requested ·
   completes <date>* with **Cancel the reset**, the account sits under Waiting with that date,
-  and it comes back sellable on its own when Telegram says so. The *Devices* section above it
+  and it comes back sellable on its own when Telegram says so, or *held* when a buyer may have
+  it (**D98**). The *Devices* section above it
   (D57) lists the other devices and offers **Sign the other devices out**.
 * **A secret is shown when it is asked for, and not before.** `api_hash` and the 2FA
   password each render as *stored · show*; pressing it is a POST the server audits. The
@@ -932,7 +944,9 @@ drawer POSTs `manual-sale/start`: the account becomes **offered** — which is w
 always meant — the subtitle reads *held for this sale* instead of a state pill, and closing gives
 it back to whatever it was (a *held* account returns *held*, not promoted, and keeps the reason
 it carried). **After a login code was read, closing holds the number instead** and a toast says
-why — *is held, not released* — because the buyer may be signed in (**D98**). Starting is
+why — *is held, not released* — because the buyer may be signed in (**D98**). Closed after
+*Waiting*, *Duplicate* or *Set aside* was recorded, the number stays there, and the toast reads *is
+set aside, not released* with the buyer's name (2026-12-26). Starting is
 idempotent, so a reload or a second tab resumes the same sale; and the reservation *becomes* the
 sale on record, so one hand-sale is one row rather than two. A drawer abandoned with the tab
 rather than the button is released by `release_abandoned_sales` within the hour — and until then
@@ -2720,6 +2734,16 @@ so the 2,225 set-aside accounts on this installation are twelve rounds at 200 ro
 `BulkAction.phones` caps at 500 in any case. **A *"select all N matching this view"* is the one
 change here that would remove clicking rather than move it** — it would page the phones the way
 the CSV export already does. Not built.
+
+**A day in a filter is a day on the operator's PC**, as it is in the columns. The address keeps the
+plain day (`imported_from=2026-12-26`), and the page sends the server the first or the last moment of
+that day (`edgeOfDay`). Sent as it was written, the server took it for a day in UTC: at UTC+6 what came
+in before six in the morning was shown under one day and found under the day before.
+
+**The bulk actions wait only when two answers to one question differ.** Inventory holds the list's
+total against the counts, and it can do that only for a list the counts know: a tab, or one of a few
+filters by itself. With any other filter on there is nothing to compare, and nothing is paused
+(`expectedInventoryResultTotal`).
 
 **A search that reaches the server waits for a pause; one the browser answers does not**
 (§214). Nothing debounced the box before: on Inventory every keystroke rewrote the URL and

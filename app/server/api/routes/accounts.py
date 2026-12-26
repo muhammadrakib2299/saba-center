@@ -1824,9 +1824,11 @@ def bulk(
     # a run mid-conversation, or a hand-sale whose drawer ends it with a fate? And, for a
     # release: may a buyer be signed in to it? A release puts the number back on sale, so for
     # a number with an open offer it waits for a person's word (`buyer_does_not_have_it`),
-    # which the trail keeps. Both are asked before anything is written, like every other
+    # which the trail keeps. *Waiting* is a release with a date, so it is asked the same
+    # (2026-12-26, **D98**). Both are asked before anything is written, like every other
     # refusal here, so one refused row never poisons the transaction the rest share.
     ends_a_hand_sale = fate is not None or payload.action == "quarantine"
+    waits = fate is AccountDisposition.WAITING
     changed, skipped = 0, []
     for phone in payload.phones:
         try:
@@ -1836,11 +1838,11 @@ def bulk(
                 raise ConflictError(why, code=possession.IN_A_SALE)
             standing = (
                 possession.a_buyer_may_have(session, account)
-                if payload.action == "release"
+                if waits or payload.action == "release"
                 else None
             )
             if standing is not None and not payload.buyer_does_not_have_it:
-                raise possession.refuse_a_release(session, account, standing)
+                raise possession.refuse_a_release(session, account, standing, waits=waits)
             inventory.set_availability(
                 session,
                 account,

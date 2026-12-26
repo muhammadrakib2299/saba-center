@@ -10,7 +10,33 @@ operator asked for one todo file, so it lives here now, and the old checkpoints 
 
 Status marks: `[x]` done · `[~]` doing now · `[ ]` not started · `[!]` needs the operator
 
-## Now — 2026-12-23 (`C:\Projects\SBPro\saba-center`; `dev`, version 0.2.4)
+## Now — 2026-12-26 (`D:\New folder\saba-center`; before it `C:\Projects\SBPro\saba-center`; `dev`, version 0.2.4)
+
+**2026-12-26, later -- the Inventory page, on `dev` (§53).** Gone through
+on a copy of the app with made-up accounts. Four defects are mended, each with a test that failed first: the
+false *Totals do not reconcile*, which kept the bulk buttons off; days counted in UTC; number 1,
+*Waiting*, which put a number a buyer may have back on sale; and number 20, the two background jobs that
+did the same (**D98** amended, twice). Twenty-one points are open and numbered, most serious first; 21 to
+23 were found while mending 20. The owner asked for 1 to 4 one at a time, with an approval before each next
+one, and put 20 before 2. All 536 web tests, the types, the style gate, the contrast, ruff and the 143 new
+Python tests pass. The project's other Python tests were not in the copy it was written in; they were
+run against it in the main repository before the commit (`SESSION.md`, 2026-12-26). The owner stopped the app
+on 2026-12-26; its next start by `start.bat` rebuilds the page and brings all four in. That start was
+tried on a copy, and no `.bat` file had to change. **Next, the owner's:** start the app with `start.bat`
+and look at it, then approve 2; and decide 5, 17 and 22.
+
+**2026-12-26 -- found, not fixed (§52).** On this PC (`D:\New folder\saba-center`, a copy of the
+source) the owner connected three Telegram accounts and two proxy accounts, and imported the first
+fourteen accounts: all fourteen signed in and are for sale. The import was followed in the log while
+it ran, and its code was then tried on made-up accounts in a folder of its own. Ten points are listed
+in §52 with their place in the code. No code was changed for them. The one that could not wait is stopped by
+the owner: *Sign other devices out before a hand-over* was switched off at 05:01, so the hourly pass
+signs nobody out. **Next:** one by one, after the Inventory page (§53).
+
+**2026-12-25, D265 -- on `dev` (§51).** The books come out as one workbook for
+an accountant (`scripts/export_books.py`), and the sales CSV adds up to the Sales page. Both were run
+on the tests' own databases only. **Next, the
+owner's:** run it, and hold *Credited* against the payouts that really arrived.
 
 **2026-12-23, D264 -- on `dev`, pushed, not merged (§50).** The owner imported more than 40,000 account
 files; the app then stopped answering and Inventory did not open. Reproduced on a scratch database of
@@ -2294,3 +2320,291 @@ The defects, each with its test, are in `bugs.md` (2026-12-23, D264); the reason
 - [ ] History's *Hub* column says *going to the hub* for every import while the hub is closed. True,
       and it does not say that the hub is closed
 - [ ] The Review's tiles write `1300` where the lines under them write `1,300`
+
+## 51. The books, for an accountant (D265, 2026-12-25)
+
+- [x] One workbook: by buyer, by month, every sale, every correction, the buyers' newest balances
+      (`scripts/export_books.py`, `tests/test_the_books_can_be_handed_to_an_accountant.py`)
+- [!] Run it on the real books, and hold *Credited* against the owner's own payout records: the app
+      records no withdrawal
+- [!] The sales with *No price stated* need a figure from the owner
+- [x] `GET /sales/export.csv` adds up to the page, and hides the number in the buyer's words too
+      (`tests/test_the_sales_csv_adds_up_to_the_sales_page.py`)
+- [ ] `scripts/check_vault_key.py` can leave two files in the data folder, and a test of the desktop
+      build fails since the Electron update (`bugs.md`, 2026-12-25)
+
+## 52. What the first import on this PC showed (2026-12-26; nothing is fixed yet)
+
+Fourteen pairs from the owner's folder: copied in 2.8 seconds, all fourteen signed in, all fourteen
+exits answered, fourteen chat scans done, none in quarantine, the folder left as it was. Each point
+marked *reproduced* was run on made-up accounts in a scratch data folder, with the fake Telegram.
+Only 1 touches the fourteen. The owner, that day: they are fixed one by one, later. The numbers 1 to 9
+are the ones the owner was given.
+
+- [ ] **1. The hourly pass signs other devices out; the screens say it happens at the hand-over.**
+      `possession.sweep` runs every hour, and after every unlock of the vault. It queues the sign-out
+      for each account for sale or held that has another device and whose own session is a day old.
+      Site Settings (`app_settings.py:319`) and the account's own line (`readiness.py:307`) both say
+      *right before*. **D83** spared the run because nobody is watching it and it cannot be undone;
+      both are true of the pass. Reproduced: with *Hand over an account that is still shared* on, it
+      queues all the same; with *Sign other devices out before a hand-over* off, it queues nothing.
+  - [ ] The import's report does not say that accounts are shared: eleven of the fourteen were.
+  - [ ] *Clear all data* signs the other devices out whatever the setting says
+        (`telethon_gateway.py:1235`; read, not run), and the setting says that off means *never
+        cleared*.
+  - [!] The owner's to decide, it changes **D57** and **D83**. Proposed: the pass signs nobody out,
+        only the hand-over does.
+- [ ] **2. One account can be taken in twice, under two numbers.** The number is the file's name with
+      everything but its digits dropped (`importing.py:191`), and it is never held against `phone` in
+      the `.json`. Windows' own copy, `<number> (1).session`, becomes a second account with one digit
+      more, and `2026-12-26_07` becomes the number 2026122607. Reproduced: *ready to import*, then
+      *imported*. Read, not run: the first check sets the copy aside (`wrong_number`), but both can
+      be dialled at once, and Telegram revokes a key it sees in use from two places.
+      Proposed: say it in the pre-scan and hold the pair aside when the two numbers differ, or when
+      the session is one already held.
+- [ ] **3. An account with no proxy is taken in and never gets one.** `proxy: null`, or a `.session`
+      alone whose `.json` is rebuilt: its check answers `no_exit`, and nothing follows. The import's
+      retry and the hourly ladder are both for `unreachable` only (`worker.py`, `_verify_account`;
+      `unreachable._in_a_streak`). Reproduced through the import's own task. *Fresh exit*, account by
+      account, is the way out today.
+  - [ ] The words are wrong: *would dial over your own IP* (`importing.py:642`, `readiness.py:207`,
+        `selling.py:734`), when the dial is refused; *exit not working* on the report, for an account
+        that has none; and `rebuilt_sidecar` says an exit is assigned (`importing.py:834`).
+  - [ ] Proposed: give it an exit from a connected proxy account, in the number's country.
+- [ ] **4. Files more than four folders down are skipped, and nothing says so** (`MAX_SCAN_DEPTH`,
+      `importing.py:148`). A folder that cannot be read is skipped in the same silence (read, not
+      run). Reproduced: of two pairs, the one five folders down was not found, with no warning.
+- [ ] **5. A `.zip` that is pre-scanned and not imported stays unpacked** in
+      `deliveries/extracted_zips/`, its sessions readable. Only an import's own task clears it
+      (`incoming_deliveries.tidy_staged_source`); nothing in `prescans.py` does. Reproduced.
+- [ ] **6. Some proxies are read wrongly** (`domain/sidecar.py:322`). A `host:port:user:password` is cut
+      at a `:` in the password, and `%3A` in a `socks5://` address is kept as written. *No proxy* as
+      `{"addr": null, "port": null}`, six nulls or `["socks5", "", "", ...]` sends the pair to quarantine,
+      where `null`, `""`, `[]` and `{}` are taken in; `[2, "", 0, ...]` is kept as an exit with no
+      address. Reproduced.
+- [ ] **7. Quarantine does not clear.** A session that could not be read stays open after a good pair for
+      its number is taken in: `BAD_SESSION` is not among the reasons that pair closes
+      (`importing.py:2921`). And the same half pair imported three times is three rows and three
+      copies. Reproduced.
+- [ ] **8. The pre-scan and the import count differently** (`importing.py:1071` and `:2707`). One number
+      in two folders is *2 new*, then one imported and one already held. A dead session sent again
+      is a *re-import*, then *already held*. Reproduced. Read, not run: a `.json` that comes late for
+      an account built without one is a *duplicate*, then *completed*.
+- [ ] **9. *Scan again* has no limit** (`import_rescan`, `api/routes/imports.py:1286`): pressed three
+      times, it queues three checks for every account. Reproduced.
+- [ ] **10. Smaller ones.**
+  - [ ] A pair whose name holds no number (`account_1`) goes to quarantine although its `.json` has
+        the number, and only its `.session` is kept there. Reproduced.
+  - [ ] Each unrelated file is a warning of its own: 3,000 files, 3,000 warnings (reproduced), and the
+        pre-scan draws them all (`PreviewReview.tsx:196`).
+  - [ ] A line that drops while it opens leaves *Future exception was never retrieved* in the log
+        (`telethon_gateway.py:2342`). Seen once, on a check that then passed.
+  - [ ] *database is locked*, three times in 66 seconds on 2026-12-25, while the first histories were
+        read (`reconcile_all` once, `sync_price_channels` twice). Not seen since.
+
+**The owner's:**
+
+- [!] **Where the fourteen come from.** Eleven hold chats with 13 to 238 people, and eleven have another
+      device signed in: somebody may be using them. Found out before any is sold or cleared.
+- [!] **The fourteen wait to go to the hub** (**D257**). Nothing is sent in local mode. They go by
+      themselves once the server answers and somebody signs in through it (the words of the
+      *Hub* column: §50).
+- [!] **This PC's clock** was 1 h 28 min slow until 04:35 on 2026-12-26. Kookeey refused every read of its
+      balance until then, and the correction ended the sign-in. Likely the motherboard's battery.
+- [!] **NodeMaven's gateway** took the login, but was not seen to reach Telegram: *Check gateway* on
+      Connects → Proxy says it.
+- [x] **This copy**: the work is in the main repository since 2026-12-26, with its tests and records, and
+      what follows is how it was before that. It has no `tests/`, `bugs.md`, `SESSION.md`, `lessons.md`, `README.md` or `.github/`. A
+      fix starts with a failing test, and these defects belong in `bugs.md`: bring them from the main
+      repository first. The tests written here since are the only ones in `tests/`.
+  - Its git began as one commit on `master` (`f0933ca`) and has no remote. The work of 2026-12-26 is the
+    commit after it, on `dev`. It shares no history with the main repository, so it goes there as a patch
+    (`git format-patch master..dev`), not as a merge.
+  - It has no `.githooks/` either, so nothing checks a commit by itself here. Before each one, run
+    `scripts/scan_secrets.py --staged` and ruff by hand.
+
+## 53. The Inventory page, gone through (2026-12-26; four mended, twenty-one open)
+
+The page was tried on a copy of the app with its own data: 128 made-up accounts, made-up prices, the
+pretend Telegram and no network. Two reviewers read its code beside that. *Seen* is on the running
+page or through its own requests, *run* is through the app's own functions on those accounts, and
+*read* is in the code only. The numbers are the ones the owner was given; 20 to 23 came later.
+
+**Mended (on `dev`):**
+
+- [x] **The page said *Totals do not reconcile; bulk actions paused* for as long as one of its newer
+      filters was on**, its own view *Ready to sell now* among them, and *Verify*, *Sell* and *More*
+      were off. *Refresh both* could not end it. Cause: `filtersFor()` (`inventorySnapshot.js`) knew
+      only the older filters by name, so it held a filtered list against the count of the whole tab.
+      Now whatever is not the page, its length or its order is a filter. Held by three tests in
+      `inventorySnapshot.test.mjs`. The same words while the stock moves have another cause, still
+      open (§50).
+- [x] **The date filters and *Imported today* counted days in UTC**, and the table shows the PC's own
+      day: at UTC+6, what was taken in before six in the morning was shown under one day and found
+      under the day before. The owner's fourteen were. The page now sends the first and the last
+      moment of the PC's own day (`edgeOfDay` and `daysAgo`, `inventoryFilters.ts`); the address
+      still carries the plain day. Held by three tests in `inventoryFilters.test.mjs`, one of them
+      over a day of 23 hours.
+
+**Open: something can be lost, or the page says what is not so**
+
+- [x] **1. *Waiting* put a number a buyer may have back on sale.** Mended 2026-12-26 (**D98** amended).
+      The number was held, its code had gone to a buyer, and no answer was read. *Put back to sellable* asked
+      first; *Waiting* did not, and seven days later the hourly pass put the number on sale. After any fate,
+      *Sign other devices out* and *Clear all data* stopped asking too.
+  - Cause: *Waiting* is a release with a date, and neither the click nor the pass that ends it asked about
+    the open offer. A set-aside number was asked only about sales and receipts. And the sale window closed
+    the offer when *Waiting*, *Duplicate* or *Set aside* was recorded after a login code was read, so
+    nothing remembered the buyer.
+  - Now the click asks what *Put back to sellable* asks, and the answer is kept on the trail. A wait that
+    ends with nobody having answered puts the number in *Held*, with the buyer and the offer in its reason,
+    and nothing dials it. Both buttons stay refused for such a number. The sale window leaves the offer open
+    after those three, and says so as it closes. *Frozen* and *Dead* there are still the answer.
+  - Checked for good stock getting stuck: a number a person released is not asked about again, so one that a
+    run parks later still comes back by itself, and an open hand-sale with no code read holds nothing. No
+    number is deleted and the database is not changed. One cost: a number taken in again over a dead session,
+    whose old offer nobody answered for, is held once when it is next parked.
+  - Mended with it, because the refusal can now reach it: the sale window said *Moved to waiting* also when
+    the server had left the number where it was.
+  - Held by `tests/test_a_wait_that_ends_does_not_sell_a_number_a_buyer_may_have.py` (37 tests; 15 fail
+    against the code before) and by three tests in `bulkAnswer.test.mjs`. Seventeen lines of the change were
+    broken one at a time on a copy, and a test noticed each. A second read of the change found the window's
+    other two buttons, the clean-up after a lost window, and the hand-sale with no code. Clicked through on
+    the copy of the app.
+- [ ] **2. A note is saved when it should not be, and lost when it should be kept.** In the table,
+      Escape saves the half-typed text over the old note (`InventoryPage.tsx`, `NoteCell`: `blur()`
+      runs `commit` with the draft in hand). In the side panel, a note typed and not saved is gone
+      without a word when another tab is opened (`AccountDrawer.tsx`, `NoteSection`: its comment says
+      *saved on blur*, and nothing listens for that). Seen, both.
+- [ ] **3. *Ready* for a number every run will skip.** Last verified more than seven days ago, it is
+      green and counted in *Ready to sell now*, and a run answers *last verified over 7 days ago*
+      (`selling.py:683`). `readiness.py:250` never asks the age, and nothing verifies by itself
+      (**D175**). Run. The owner's fourteen reach it about 2 January. Proposed: say that the check is
+      too old, in place of *ready* (**B5**). `_signature` needs the new check too, or the counts and
+      the rows part.
+- [ ] **4. The side panel's *Ready to sell?* is wrong in two ways.** After *Verify now* passes it
+      still says *never verified — run a check*, until the panel is opened again (`api/live.ts`: a
+      changed account does not refresh `account-readiness`). For a held number it says *ready*, with
+      a best price (`readiness.py`, `for_account` never asks whether the number is for sale; the
+      list's `evaluate` does). Seen, both.
+- [!] **5. Other devices signed in.** The owner's to decide, together with §52.1.
+  - [ ] With *Sign other devices out before a hand-over* off, the page still says that the hourly pass
+        signs them out (`InventoryPage.tsx:1524`, `AccountActions.tsx:159` and `:381`). The list does
+        not carry the setting, so the page cannot know. Seen.
+  - [ ] With *Hand over an account that is still shared* on, a number with another device signed in is
+        a plain *ready*: nothing on the row says so, and the filter for it is gone. Eleven of the
+        owner's fourteen have one. *Sell by hand* does warn. Seen. Proposed: a mark on the row, and
+        the filter back.
+- [ ] **6. *Waiting*, once Telegram has answered.** Refused as dead, the row still says that it becomes
+      sellable on a date (`refuse_account` leaves `waiting_until`). A second date from Telegram for a
+      password reset is thrown away (`inventory.py:1187` returns before it is written), so the row
+      keeps the past one; read: Telegram is then asked every hour. Run, both.
+- [x] **20. Two background jobs put a number a buyer may have back on sale, with nobody asked.** Mended
+      2026-12-26 (**D98** amended). Found while mending 1: the same danger, by other doors, and older than
+      that change.
+  - *The daily check of numbers filed dead or banned.* Such a number that still signs in is asked about again.
+    Telegram said *alive*, and the number went on sale. That answer is only about our own session: a buyer
+    that has had the login code can be signed in beside it.
+  - *The cloud-password jobs.* Telegram can put a removal off for a day, and the job never looked again at what
+    had become of the number. Sold by hand and set aside meanwhile, it was taken out of *set aside*, checked
+    and put on sale. The same happened to a number set aside for any other reason, with no buyer in doubt. A
+    clear could be queued with it, and a clear ends the buyer's own sign-in.
+  - Cause: every automatic way back into stock ends in one check of the account, and that check asked
+    Telegram and nobody else.
+  - Now that check asks about the open offer too, and puts the number in *Held*, with the buyer and the offer
+    in its reason. A person has to answer before it is on sale, and only the same buyer can be sold it by hand.
+    The password jobs ask again when their turn comes: such a number is not opened, and its password is kept.
+    One that was set aside meanwhile stays set aside. The hourly password pass puts such a number in *Held* as
+    well, so that it is not refused every hour with nobody told. After a release its password goes as it does
+    for any other number.
+  - *Dead*, *Banned*, *Frozen* or *Deleted* recorded in the sale window after a code still ends that sale.
+    When its number then comes back by itself, the sale is opened again as a question, and the number is
+    held: Telegram says that it is alive, a fresh pair is imported over it, or *Waiting* on it ends. A
+    person who takes that word back is still not asked (**D42**; see 22).
+  - *The password reset, too.* Telegram's usual answer is a date seven days on, and it made *Waiting* of a
+    number that a person had filed, held back or opened a hand-sale on while Telegram was being asked. Such a
+    number stays where the person put it now, with the date in its notes. A batch of resets counted one that
+    was left alone as completed; it says *skipped*, with the reason.
+  - A separate reviewer read the change before it was called done, and found the import, the *Waiting* that
+    ends, the window that closes late, the reset's date and the batch's count. Each was run first, and has its
+    test.
+  - The same check covers *Verify now*, the hourly pass over numbers that gave no answer, and a number taken
+    in again (held once at its first check; under 1 this read *when it is next parked*).
+  - Checked for good stock getting stuck: a number that was never offered, was refused by its buyer, was
+    stopped before the buyer, or was released by a person comes back on sale as before, after *Dead* and after
+    a password. A number for sale stays for sale, and one in a run stays with the run. No number is deleted and
+    the database is not changed.
+  - Held by `tests/test_a_background_job_does_not_sell_a_number_a_buyer_may_have.py` (106 tests; 52 of them
+    fail on the first commit, `f0933ca`, and the other 54 hold what was right already). Forty lines of the
+    change were broken one at a time on a copy, and a test noticed each. Both jobs were also run in a copy of
+    the app, with made-up numbers.
+- [ ] **21. A number the hub had taken goes back on sale with nobody asked.** Found while mending 20. Read,
+      not run, and the hub is closed. When a lease ends, the number is held; when it is granted again, the
+      number goes back to what it was, and one that was being offered goes on sale (`hub_mode.py`,
+      `_restored`). If its login code had gone to that buyer, nobody asks. Proposed: ask
+      `possession.unanswered_offer` there as well, before the hub is used again.
+- [!] **22. *Put back to sellable* on a number that ended a hand-sale.** The owner's to decide. A login code
+      went to a buyer, *Dead* or *Frozen* was recorded in the sale window, and a person puts the number back
+      on sale. Nothing is asked, on purpose: *a misclick costs one click* (**D42**). The buyer may be signed in
+      all the same. Asking once, as for a held number, would cost one click more each time.
+- [ ] **23. A wait keeps its old date when Telegram gives a new one.** Found while mending 20, and older than
+      it. A password reset that is asked for again on its day, and put off again, still shows the first date.
+      That date is past, so the reset is asked for every hour until Telegram says yes. A new date given to a
+      number that is *Waiting* already is lost in the same way (read). Nothing is sold by it. Cause:
+      `inventory.set_availability` returns at once when the state and the fate are the same, before it looks
+      at the date.
+
+**Open: accounts hidden, or counted wrong**
+
+- [ ] **7. Links open on *Active Stock* and hide what they were for.** *Open these accounts*, after an
+      import, showed 27 of 38; *saved at the password wall* showed none of 2. `opensOnActiveStock`
+      (`inventoryTabs.ts`) asks only whether the link names a tab. Seen. Ctrl+K on a dead or a sold
+      number finds nothing for the same reason; a test asks for that, so it may be meant (read).
+- [ ] **8. The tabs.** One keeps the filters of the one before: *Sold 3* over an empty list (`AXES`,
+      `inventoryTabs.ts`, lacks `blocker` and the sale filters). Two states picked light one tab:
+      *Dead* over rows that are for sale. A tab clicked within a quarter of a second of typing in the
+      search box is undone. Seen, all three.
+- [ ] **9. Only the page in hand is counted.** *Worth* filters and sorts the rows on the page, and says
+      *No row matches* while nine match on page 3. The *ready* count in the yellow line and the
+      *Worth* at the bottom change with the page (50, then 31; 85 is right). Seen. *Account*, *Buyer*,
+      *Verified*, *Window* and *Buyer said* on the Sold tab sort one page too (read). It does not
+      show while everything fits on one page.
+- [ ] **10. The search** (`inventory.py:511-526`). It finds nothing for a first and a last name
+      together, or for a number typed with a 0 or 00 before it. It takes `%` and `_` for *anything*,
+      and the digits out of any text: *anna22* lists every number with 22 in it. For a number under
+      another tab it says *No accounts match* and does not name the tab. Seen or run.
+- [ ] **11. The Sold tab.** A sale marked paid by hand after the buyer said *wait* is listed under
+      *Blocked by buyer* (`inventory.py:278` and `:961` ask *blocked* before *verified*, the row asks
+      the other way round). Sorted by *Paid* it leaves corrections out: $0.90, $0.70, $0.80
+      (`inventory.py:64`). Run, both.
+- [ ] **12. The counts in the filter menus** leave the readiness filter out: France said 6, and the
+      list had none. Seen. On the Sold tab they leave each other out (`inventory.py:919`, read).
+- [ ] **13. More than 500 ticked rows are refused whole** (`schemas.py:592`), and nothing is done. The
+      move to a proxy account is already sent in parts. Seen.
+
+**Open: words, buttons and looks**
+
+- [ ] **14. Buttons for what will be refused.** *Try a fresh exit* and *Change proxy* are offered for
+      accounts that work, every one is refused (**D175**), and the answer is a green tick: *0 accounts
+      queued* (`canDial` and `bulk`, `InventoryPage.tsx`). Seen for the first, read for the second.
+- [ ] **15. Words that are not so.** *No buyer wants it*, when the prices are only old. *Never proved*,
+      and a bare `no_exit` in the panel, for an account that has no proxy; *it would dial from this
+      machine*, when that dial is refused (§52.3). *Try clearing a filter*, where nothing was ever
+      sold. *Tier unpriced* on the *Worth* tag, and *Price tier* twice in its menu. The buyer's
+      internal name in the panel (*at newone*). Seen.
+- [ ] **16. One moment is written in three ways**, and the panel has one in UTC beside one in the PC's
+      time. Seen.
+- [!] **17. The CSV** hides the middle of every number, has nothing that tells Excel it is UTF-8 (the
+      broken letters that follow were not tried in Excel), leaves the *Worth* filter out, and has no
+      note, though `docs/UI-UX.md` says it has. From the Sold tab it has no buyer, price or date.
+      Seen or read. Hidden numbers are the design (`reveal`): whole ones are the owner's to ask for.
+- [ ] **18. Headings and keys.** A click on the heading a tab is already sorted by does nothing. After
+      *j*, Enter on a button opens a row in place of pressing the button. Seen.
+- [ ] **19. Room.** A row is 69 px high because of a hidden copy button (57 without it): eight rows on
+      a laptop. *Imported* and *Note* lie under the *Actions* column. Under the mouse the fixed cells
+      stay white. Seen.
+
+**Meant, and left alone:** ticks are dropped when the page or a filter changes (`docs/UI-UX.md` §6).
+The Sales and the Dashboard charts count days in UTC, and their code says so.
+
+The four that are mended are in `bugs.md` too (2026-12-26). The open ones are kept here.

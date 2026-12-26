@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import not_, select
 from sqlalchemy.orm import Session
 
-from ..domain.errors import ConflictError, NoExitError
+from ..domain.errors import BuyersNumberError, ConflictError, NoExitError
 from ..domain.states import AccountDisposition, Availability, Liveness, TaskState
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
@@ -201,8 +201,50 @@ def _decrypt_held_password(account: Account) -> str | None:
     return text or None
 
 
+def _waits_for_its_reset(account: Account) -> bool:
+    """Set aside by this module's own reset (:func:`park`), and by nothing since."""
+    return (
+        account.disposition is AccountDisposition.WAITING and account.waiting_kind == WAITING_KIND
+    )
+
+
+def _set_aside_since(session: Session, account: Account) -> dict | None:
+    """What the door asked, asked again when the job runs. The answer for a number that was set
+    aside meanwhile, or ``None`` when the job may go on.
+
+    A job can run a day after it was queued: Telegram puts a removal off, and a locked vault or
+    an account in use holds any task back. By then the number can be **with a buyer**, or a
+    buyer may have it (**D98**, **D140**). The password can be the buyer's own, and the end of
+    the job would put the number back in stock. So it is refused as any dial of a buyer's
+    number is, which the worker files as an answer and does not try again.
+
+    Or a person, or a buyer's reply, **set it aside**. A password that is gone does not undo
+    that, and the end of the job used to: *set aside* became *not checked yet*, and the check
+    after it put the number on sale (2026-12-26). Once it is released, the hourly pass asks for
+    the removal or the reset again by itself.
+    """
+    from . import possession
+
+    who = possession.with_a_buyer(session, account)
+    if who is not None:
+        raise BuyersNumberError(f"{who}. Its cloud password is not ours to touch.")
+    if account.availability is not Availability.QUARANTINED or _waits_for_its_reset(account):
+        return None
+    said = f"{account.phone} was set aside after this was asked for, and it is left there."
+    log.info("twofa.set_aside_since", phone=account.phone)
+    return {
+        "phone": account.phone,
+        "state": "set_aside",
+        "until": None,
+        "skipped": True,
+        "reason": said,
+    }
+
+
 def removal_eligibility(session: Session, account: Account) -> dict:
     """Shared conservative check for removing a standing cloud password with the held one."""
+    from . import possession
+
     now = utcnow()
 
     def blocked(reason: str) -> dict:
@@ -224,6 +266,9 @@ def removal_eligibility(session: Session, account: Account) -> dict:
         return blocked("Sold accounts are not eligible for password removal.")
     if account.availability is Availability.OFFERED:
         return blocked("An account currently offered to a buyer cannot have its password removed.")
+    who = possession.with_a_buyer(session, account)
+    if who is not None:
+        return blocked(f"{who}. Its cloud password is not ours to remove.")
     if account.twofa_wall:
         return blocked(
             "This session was saved at the cloud-password wall and never signed in; it cannot "
@@ -326,6 +371,9 @@ async def remove_task(phone: str, *, owner: str, reason: str) -> dict:
         account = inventory.get_account(session, phone)
         if account.availability is Availability.SOLD:
             raise ConflictError("A sold account is not ours to touch.")
+        aside = _set_aside_since(session, account)
+        if aside is not None:
+            return aside
         if not account.twofa_present:
             return {"phone": phone, "state": "none", "until": None}
         password = _decrypt_held_password(account)
@@ -406,7 +454,7 @@ async def remove_task(phone: str, *, owner: str, reason: str) -> dict:
             account.twofa_present = False
             account.twofa_password_enc = None
             account.updated_at = utcnow()
-            if account.availability in (Availability.QUARANTINED, Availability.LOCKED_2FA):
+            if account.availability is Availability.LOCKED_2FA or _waits_for_its_reset(account):
                 inventory.set_availability(
                     session,
                     account,
@@ -599,6 +647,8 @@ def _due_reask_decision(session: Session, account: Account, now: datetime) -> di
 
 def reset_eligibility(session: Session, account: Account) -> dict:
     """Return the shared, conservative decision used by previews and both queue paths."""
+    from . import possession
+
     now = utcnow()
 
     def blocked(reason: str) -> dict:
@@ -620,9 +670,10 @@ def reset_eligibility(session: Session, account: Account) -> dict:
         return blocked("Sold accounts are not eligible for a reset.")
     if account.availability is Availability.OFFERED:
         return blocked("An account currently offered to a buyer cannot be reset.")
-    who = inventory.who_has_it(account)
+    who = possession.with_a_buyer(session, account)
     if who is not None:
-        # The password can be the buyer's own, set after it took the number (**D140**).
+        # The password can be the buyer's own, set after it took the number (**D140**). A buyer
+        # that may have it is asked about too, not only one the books name (**D98**).
         return blocked(f"{who}. Its cloud password is not ours to reset.")
     if account.waiting_kind == WAITING_KIND:
         # ``park`` set this: the account is Waiting · twofa_reset until the date Telegram named
@@ -812,6 +863,11 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
     """
     from . import possession
 
+    with session_scope() as session:
+        aside = _set_aside_since(session, inventory.get_account(session, phone))
+        if aside is not None:
+            return aside
+
     try:
         client = await _open(phone, owner)
     except Exception as exc:
@@ -872,7 +928,7 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
             # left unreachable with a reason if it is not. Before this it was set SELLABLE here
             # and verified after, so a crash or a claim in between could leave it sellable on
             # the strength of the timer alone.
-            if account.availability in (Availability.QUARANTINED, Availability.LOCKED_2FA):
+            if account.availability is Availability.LOCKED_2FA or _waits_for_its_reset(account):
                 inventory.set_availability(
                     session,
                     account,
@@ -905,7 +961,7 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
             log.info("twofa.reset_done", phone=phone, clear_queued=cleared)
         elif outcome.state == "wait":
             until = outcome.until or utcnow() + DEFAULT_WAIT
-            park(session, account, until, actor=owner)
+            _park_what_is_still_ours(session, account, until, actor=owner)
             log.info("twofa.reset_waiting", phone=phone, until=until)
         else:
             audit.record(
@@ -919,7 +975,7 @@ async def reset_task(phone: str, *, owner: str, reason: str) -> dict:
             # A refusal with a date is a wait like any other, and parking it is what stops the
             # hourly sweep asking again inside the hour against the date Telegram just named.
             until = outcome.until or utcnow() + RETRY_WAIT
-            park(session, account, until, actor=owner)
+            _park_what_is_still_ours(session, account, until, actor=owner)
             log.info("twofa.reset_refused", phone=phone, retry_at=until)
     return {"phone": phone, "state": outcome.state, "until": iso_utc(outcome.until)}
 
@@ -929,6 +985,27 @@ def automatic() -> bool:
     from . import app_settings
 
     return bool(app_settings.value("clear_cloud_passwords_automatically"))
+
+
+def _held_for_an_answer(session: Session, account: Account) -> bool:
+    """Put a number behind a password that a buyer may have in *held*, where a person is asked
+    about it (**D98**). Says whether it did.
+
+    Neither a removal nor a reset may start for it. Left here, it would be refused again every
+    hour, nobody would be told why it does not move, and 25 of them would fill every pass. After
+    a release the pass finds it for sale with its password, and does what it does for any other.
+    """
+    from . import possession
+
+    if account.availability is not Availability.LOCKED_2FA:
+        return False  # it is for sale: it was asked about on its way there
+    offer = possession.unanswered_offer(session, account)
+    if offer is None:
+        return False
+    possession.hold_for_an_answer(
+        session, account, offer, because="a cloud password is in the way", actor="scheduler"
+    )
+    return True
 
 
 def sweep(session: Session, *, limit: int = 25) -> dict:
@@ -970,8 +1047,11 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
     ).all()
 
     queued: list[str] = []
+    left_alone: list[str] = []
     for account in candidates:
-        if queue_reset(session, account, reason="the hourly sweep found a password in the way"):
+        if _held_for_an_answer(session, account):
+            left_alone.append(account.phone)
+        elif queue_reset(session, account, reason="the hourly sweep found a password in the way"):
             queued.append(account.phone)
 
     held_candidates = session.scalars(
@@ -992,17 +1072,45 @@ def sweep(session: Session, *, limit: int = 25) -> dict:
 
     queued_removals: list[str] = []
     for account in held_candidates:
-        if queue_removal(session, account, reason="the hourly sweep found a held cloud password"):
+        if _held_for_an_answer(session, account):
+            left_alone.append(account.phone)
+        elif queue_removal(session, account, reason="the hourly sweep found a held cloud password"):
             queued_removals.append(account.phone)
 
-    if queued or queued_removals:
-        log.info("twofa.sweep", queued=len(queued), queued_removals=len(queued_removals))
+    if queued or queued_removals or left_alone:
+        log.info(
+            "twofa.sweep",
+            queued=len(queued),
+            queued_removals=len(queued_removals),
+            left_alone=len(left_alone),
+        )
     return {
         "queued": queued,
         "queued_removals": queued_removals,
+        "left_alone": left_alone,
         "parked": parked,
         "skipped": "",
     }
+
+
+def _park_what_is_still_ours(
+    session: Session, account: Account, until: datetime, *, actor: str
+) -> None:
+    """Telegram said *not before that date*: :func:`park`, for a number that is where this job
+    found it, or in this reset's own wait.
+
+    One that a person has filed, held back or opened a hand-sale on meanwhile stays there. The
+    wait took its place, and when it ended the number was on sale (2026-12-26). The date goes in
+    the row's notes, and the hourly pass asks again once the number is back behind its password.
+    """
+    if account.availability is Availability.LOCKED_2FA or _waits_for_its_reset(account):
+        park(session, account, until, actor=actor)
+    else:
+        _note(account, _reset_asked(until))
+
+
+def _reset_asked(until: datetime) -> str:
+    return f"reset asked; Telegram completes {until:%d %b %H:%M}Z"
 
 
 def park(session: Session, account: Account, until: datetime, *, actor: str) -> None:
@@ -1012,7 +1120,7 @@ def park(session: Session, account: Account, until: datetime, *, actor: str) -> 
     seven-day timer and a refusal carrying its own retry date are the same answer to the
     operator reading the row: *it is waiting, and here is when it stops*.
     """
-    _note(account, f"reset asked; Telegram completes {until:%d %b %H:%M}Z")
+    _note(account, _reset_asked(until))
     inventory.set_availability(
         session,
         account,
@@ -1028,6 +1136,8 @@ def park(session: Session, account: Account, until: datetime, *, actor: str) -> 
 
 
 async def cancel_task(phone: str, *, owner: str) -> dict:
+    from . import possession
+
     client = await _open(phone, owner)
     try:
         await client.cancel_cloud_password_reset()
@@ -1036,7 +1146,17 @@ async def cancel_task(phone: str, *, owner: str) -> dict:
         _release(phone)
     with session_scope() as session:
         account = inventory.get_account(session, phone)
-        if account.waiting_kind == WAITING_KIND:
+        offer = possession.unanswered_offer(session, account)
+        if account.waiting_kind == WAITING_KIND and offer is not None:
+            # Taking the reset back is no answer about a buyer either (**D98**).
+            possession.hold_for_an_answer(
+                session,
+                account,
+                offer,
+                because="the cloud-password reset was cancelled",
+                actor=owner,
+            )
+        elif account.waiting_kind == WAITING_KIND:
             # Back to where a password-bearing account belongs: locked, not sellable.
             inventory.set_availability(
                 session,

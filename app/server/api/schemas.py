@@ -593,7 +593,8 @@ class BulkAction(BaseModel):
     reason: str | None = None
     until: Utc | None = None
     """For ``waiting`` only: when the wait ends. The hourly sweep releases the account then
-    and re-checks it, so the date is acted on rather than remembered (**D57**)."""
+    and re-checks it, so the date is acted on rather than remembered (**D57**) — or holds it,
+    when a buyer may have it and nobody has said otherwise (**D98**)."""
     line: str | None = Field(default=None, min_length=3, max_length=255)
     """For ``set_exit`` only: ``host:port`` or ``host:port:username:password``, the line a
     provider published. Required there — unless ``proxy_id`` names a saved proxy instead — and
@@ -608,16 +609,17 @@ class BulkAction(BaseModel):
     """For ``provider_exit`` only, and required there: the connected proxy account each exit is
     composed from. Never guessed — with two connected, which one is the operator's choice."""
     buyer_does_not_have_it: bool = False
-    """For ``release`` only: a person's word that the buyer of a number's open offer does not
-    have it. Without it, a release of a number a buyer may be signed in to — a sign-out that
-    is owed, an answer nobody could read (**D98**) — comes back under ``skipped`` with the
-    code ``account.with_a_buyer`` and the buyer's name, and nothing moves. With it, the number
-    is released and the trail says who said so (``account.released_from_a_buyer``)."""
+    """For ``release``, and for ``waiting``, which is a release with a date: a person's word
+    that the buyer of a number's open offer does not have it. Without it, either one on a number
+    a buyer may be signed in to — a sign-out that is owed, an answer nobody could read
+    (**D98**) — comes back under ``skipped`` with the code ``account.with_a_buyer`` and the
+    buyer's name, and nothing moves. With it, the number is released, or waits, and the trail
+    says who said so (``account.released_from_a_buyer``)."""
 
     @model_validator(mode="after")
     def _the_word_belongs_to_release(self) -> BulkAction:
-        if self.buyer_does_not_have_it and self.action != "release":
-            raise ValueError("buyer_does_not_have_it is only read by release.")
+        if self.buyer_does_not_have_it and self.action not in {"release", "waiting"}:
+            raise ValueError("buyer_does_not_have_it is only read by release and waiting.")
         return self
 
     @model_validator(mode="after")
@@ -1995,8 +1997,9 @@ class ManualSaleCancelOut(BaseModel):
     started. Not an error: closing a drawer twice is not a failure."""
     availability: str
     detail: str | None = None
-    """Set when the number was **held** rather than given back: a login code had been read
-    for the sale, so the buyer may be signed in (**D98**). The sentence to show."""
+    """Set when a login code had been read for the sale, so the buyer may be signed in
+    (**D98**): the number is **held**, or stays where a person put it, rather than given back.
+    The sentence to show."""
 
 
 class ManualSalePreviewOut(BaseModel):

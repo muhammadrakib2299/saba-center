@@ -7,6 +7,7 @@ import {
   inventorySnapshotState,
   runIfInventoryActionable,
 } from "./inventorySnapshot.js";
+import { buildAccountQuery, BUILTIN_PRESETS } from "./inventoryFilters.ts";
 
 const emptyQuery = {};
 const threeAccounts = {
@@ -186,6 +187,49 @@ test("a filter whose list counts a different set from its stats bucket is not co
     assert.equal(view.state, "ready", `query ${JSON.stringify(query)}`);
     assert.equal(view.expectedFilteredTotal, undefined, `query ${JSON.stringify(query)}`);
   }
+});
+
+/** What the page sends for an address, exactly as the page builds it. */
+const asked = (search) =>
+  buildAccountQuery(new URLSearchParams(search), { page: 1, pageSize: 50, defaultSort: "-imported_at" });
+
+test("none of the page's own views pauses the bulk actions", () => {
+  // Seen 2026-12-26: *Ready to sell now* listed 84 of 116, was held against the whole Active
+  // Stock tab, and said *Totals do not reconcile* for as long as it was open, with Verify,
+  // Sell and More off. *Refresh both* could not end it: nothing had moved.
+  for (const preset of BUILTIN_PRESETS) {
+    const query = asked(preset.build(new Date("2026-12-26T10:00:00Z")));
+    const view = inventorySnapshotState({ stats: threeAccounts, accounts: { total: 0 }, query });
+    assert.equal(view.state, "ready", `${preset.name}: ${JSON.stringify(query)}`);
+    assert.equal(view.canBulkAct, true, preset.name);
+  }
+});
+
+test("a filter the counts know nothing about is not compared with them", () => {
+  // Every filter the page can send, one at a time beside Active Stock, read off the query the
+  // page builds: a filter added later is asked here without anybody remembering to.
+  const sample = { page: 2, page_size: 100, sort: "phone" };
+  const lists = ["liveness", "disposition", "country", "twofa", "proxy_health", "proxy_provider",
+    "reg_outcome", "import_ids", "blocker", "sold_to", "sold_by", "sale_status"];
+  const names = Object.keys(asked("")).filter((name) => !(name in sample) && name !== "availability");
+  assert.ok(names.length >= 24, `the page sends ${names.length} filters`);
+
+  for (const name of names) {
+    // *False* is a filter of its own: `stale=false` is *Fresh*, `has_notes=false` is *No note*.
+    for (const value of lists.includes(name) ? [["x"]] : [true, false, "2026-12-26"]) {
+      const query = { ...sample, availability: ["sellable"], [name]: value };
+      const view = inventorySnapshotState({ stats: threeAccounts, accounts: { total: 0 }, query });
+      assert.equal(view.state, "ready", JSON.stringify(query));
+    }
+  }
+});
+
+test("the page, its length and its order are not filters", () => {
+  const query = { availability: ["sellable"], page: 2, page_size: 100, sort: "phone" };
+  const view = inventorySnapshotState({ stats: threeAccounts, accounts: { total: 0 }, query });
+
+  assert.equal(view.expectedFilteredTotal, 1);
+  assert.equal(view.state, "reconciling");
 });
 
 test("a real zero-stock response remains a genuine empty inventory", () => {

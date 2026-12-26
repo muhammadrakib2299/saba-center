@@ -1259,3 +1259,15 @@ assumed, and what to do differently next time.
 - **A review after the work reads what the tests took for granted.** Every test passed, and a
   reader that had not written the change found the writer held across a disk, the backup that lost
   its turn and the table that sorted a part. It reports; the mending is still test first.
+
+## 59. Reading can leave files behind, and a credit is not a withdrawal (2026-12-25)
+
+- **`mode=ro` on a database in WAL mode makes files.** With the app closed, a read-only connection made
+  `app.db-shm` and `app.db-wal` and left both in the data folder. With no `-wal` file there is nothing
+  to merge, and `immutable=1` reads the database and makes nothing. With one there, `immutable` misses
+  the newest rows: `mode=ro` alone is right then. Compare the folder before and after in the test.
+- **Ask what a word means before it is the name of a column.** *Verified* reads as money received. In
+  the code it is a buyer's word that a balance went up, and nothing records the money leaving it.
+- **What is hidden in one column is looked for in the others.** The sales CSV masked its phone column and
+  gave the same number in the buyer's sentence beside it. The test asks the whole file for the number,
+  not the column.

@@ -5956,3 +5956,55 @@ edited nothing). Each was reproduced by a test that failed first, then mended; w
   cut to nothing when the error was raised, and it was not in git yet. It was put back from this
   session's own record of the edits (15 tests, as before, and the whole web suite at 518 again). A
   file is written beside the old one and moved over it since.
+
+## 2026-12-25 — the sales CSV could not be added up, and a read-only look at the database can leave two files
+
+Found while the export of the books was written (**D265**). The two in the sales CSV were mended the
+same day, at the owner's word; the other two are open.
+
+- **RESOLVED, medium — `GET /sales/export.csv` overstated the money.** *Reproduced* in a test, with one
+  sale of every kind: the file's `paid_cents` came to 300 and the page's net to 275. *Cause:*
+  `export_sales_csv` (`api/routes/sales.py`) wrote the booked figure of every sale. A correction
+  (**B19**) was not in it, and a refused sale was, with no column that said so. *Fix:* `paid_cents` is
+  `ledger.net_sql()`, the page's own sum, and 0 for a refused sale; `status`, `booked_cents`,
+  `corrections_cents` and `rejected_at` are new, after the columns that were there.
+  `tests/test_the_sales_csv_adds_up_to_the_sales_page.py`.
+- **RESOLVED, medium — the same file hid a number in one column and printed it in another.** The phone
+  column was masked; `raw_line`, the buyer's own sentence, carried the number in full. *Fix:*
+  `phones.mask_in` hides the sale's number in the sentence too, however it is spaced, and
+  `reveal=true` still gives both whole. The same test file.
+- **OPEN, low — `scripts/check_vault_key.py` can leave `app.db-shm` and an empty `app.db-wal` in the
+  data folder,** when it is run with the app closed. It opens the database with `mode=ro`, which did
+  that in the first version of `export_books.py`, where the test saw it. Here it is inferred, not
+  run. Nothing is lost by it.
+- **OPEN, medium — a test fails on `dev` since the Electron update was merged (#167).**
+  `tests/test_the_installer_is_built_the_same_way_twice.py::test_an_install_script_is_allowed_at_the_version_the_lock_installs`:
+  the lock installs `electron` 45.8.1 and the list of allowed install scripts names 45.5.0. It fails
+  the same way on a clean copy of `240d3312`, so a merge to `main` would stop at it.
+
+## 2026-12-26 — the Inventory page: a number a buyer may have went back on sale, and two wrong counts
+
+Found by going through the page on a copy of the app with made-up accounts. Each has a test that failed
+first. The whole list, with what is still open, is `todo.md` §53; the reasons are **D98**, amended twice.
+
+- **RESOLVED, high — *Waiting* put a number a buyer may have back on sale.** Its login code had gone to a
+  buyer and no answer was read. *Cause:* *Waiting* is a release with a date, and neither the click nor the
+  pass that ends the wait asked about the open offer; the sale window closed the offer for *Waiting*,
+  *Duplicate* and *Set aside*. *Fix:* the click asks what *Put back to sellable* asks, and a wait that ends
+  unanswered puts the number in *Held* (`api/routes/accounts.py`, `services/possession.py`,
+  `services/manual_sales.py`).
+  `tests/test_a_wait_that_ends_does_not_sell_a_number_a_buyer_may_have.py`.
+- **RESOLVED, high — two background jobs did the same with nobody asked:** the daily check of numbers filed
+  dead or banned, and the cloud-password removal and reset. *Cause:* every automatic way back into stock
+  ends in one check of the account, and that check asked Telegram only. *Fix:* it asks about the open offer
+  too, and the password jobs ask again when their turn comes (`services/verification.py`,
+  `services/cloud_password.py`).
+  `tests/test_a_background_job_does_not_sell_a_number_a_buyer_may_have.py`.
+- **RESOLVED, medium — *Totals do not reconcile; bulk actions paused* for as long as a newer filter was
+  on.** *Cause:* `filtersFor()` (`inventorySnapshot.js`) knew the older filters by name only, and held a
+  filtered list against the count of the whole tab. *Fix:* whatever is not the page, its length or its order
+  is a filter. `inventorySnapshot.test.mjs`. The same words while the stock moves are another cause, OPEN
+  (`todo.md` §50).
+- **RESOLVED, low — the date filters and *Imported today* counted days in UTC,** and the table shows the
+  PC's own day. *Fix:* the page sends the first and the last moment of the PC's day (`edgeOfDay`, `daysAgo`,
+  `inventoryFilters.ts`). `inventoryFilters.test.mjs`.

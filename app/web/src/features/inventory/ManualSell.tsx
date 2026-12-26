@@ -83,6 +83,7 @@ import {
 } from "../../components/ui";
 import { useLoginCode, type LoginCodeReader } from "./useLoginCode";
 import { SIGN_OUT_ENDS, SIGN_OUT_TIP, salePriceCents } from "./accountWords";
+import { notMoved, notReleased } from "./bulkAnswer";
 import { Tooltip } from "../../components/tooltip";
 import { shortReason } from "../../components/format";
 
@@ -154,14 +155,16 @@ export function ManualSellDrawer({
 
   // Closing without recording gives the account back. `cancel` is a no-op once the sale is
   // written (the reservation has a verdict and is no longer open), so this is safe either way.
-  // After a login code was read the server holds the number instead — the buyer may be signed
-  // in — and says so; the drawer is gone by then, so the sentence is a toast.
+  // After a login code was read the server holds the number instead, or leaves it where the
+  // person put it — the buyer may be signed in — and says so; the drawer is gone by then, so
+  // the sentence is a toast.
   const close = useCallback(() => {
     if (reserved.current && !settled.current) {
       void api
         .cancelManualSale(account.phone)
         .then((answer) => {
-          if (answer.detail) toast.info(`+${account.phone} is held, not released`, answer.detail);
+          const kept = notReleased(account.phone, answer);
+          if (kept) toast.info(kept.title, kept.body);
         })
         .finally(() => {
           queryClient.invalidateQueries({ queryKey: ["accounts"] });
@@ -1415,10 +1418,16 @@ function FateSection({
   const toast = useToast();
   const setFate = useMutation({
     mutationFn: (fate: FateChoice) => api.bulk(fate, [account.phone], note.trim() || undefined),
-    onSuccess: (_result, fate) => {
+    onSuccess: (result, fate) => {
       ["accounts", "account-stats", "readiness-summary", "dashboard", "onboarding"].forEach((key) =>
         queryClient.invalidateQueries({ queryKey: [key] }),
       );
+      // The server can leave the number where it is. Said as it is, and the window stays open.
+      const refused = notMoved(result);
+      if (refused !== null) {
+        toast.error("Couldn't move account", refused);
+        return;
+      }
       toast.success(
         fate === "quarantine" ? "Set aside" : `Moved to ${fate}`,
         "Release from the row menu to undo.",

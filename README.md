@@ -279,7 +279,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Secrets | **argon2** (KDF) + Fernet / Ed25519 / X25519 vault | Every secret sealed by the operator's vault key. The screen PIN is argon2 too, and seals nothing — it gates the screen, never the vault (**D80**). |
 | Sign-in | **The Saba Center gateway** (`center.sabamobela.com`), over **httpx** | Email, password, authenticator code, Keep me signed in, and browser PKCE + DPoP (**D115**, **D207**, **D208**, **D210**). While that server does not answer, `start.bat` may have the PC check the sign-in itself (**D261**). |
 | Background work | In-process **durable task queue**, run in **lanes** + timestamp scheduler | Survives restart; 51 `@handler` task kinds, 32 scheduled jobs (with `ONLY_WHERE` & `SWITCHES`). |
-| Tests | **pytest** — **311** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
+| Tests | **pytest** — **315** `test_*.py` files | In-memory Telegram + fake gateway + PostgreSQL hub fixtures; run locally via `scripts/check.py` and in `ci.yml`'s release gate. |
 
 **Frontend**
 
@@ -502,6 +502,10 @@ Lost the vault key? `python scripts/check_vault_key.py` tries a candidate agains
 key in a process of its own — it spends none of the five attempts the sign-in screen allows and
 writes nothing down.
 
+The books, for an accountant: `python scripts/export_books.py` writes one Excel workbook to your
+user folder — what each buyer credited and still owes, by month, with every sale and every
+correction — and changes nothing in the app (**D265**). No phone number is in it.
+
 ### Checking it
 
 ```bash
@@ -509,8 +513,8 @@ python scripts/check.py            # full local gate (secret scan, ruff, pytest,
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest` (**311** `test_*.py` files), then
-`npm test` (**527** tests across 67 files), `npm run typecheck`, `npm run gate`, and `npm run build`
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**315** `test_*.py` files), then
+`npm test` (**536** tests across 67 files), `npm run typecheck`, `npm run gate`, and `npm run build`
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
 configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
@@ -607,7 +611,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # full suite (~311 test files)
+.venv/Scripts/python.exe -m pytest                    # full suite (~315 test files)
 .venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
 python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
@@ -645,7 +649,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 311 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 315 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault

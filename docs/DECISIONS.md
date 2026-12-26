@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D264 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D265 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 94 migrations, schema head
@@ -3211,6 +3211,104 @@ the receipt and the line). Nothing is signed out on it — the door still refuse
 verdicts — and a refusal that names this number is still the buyer's word and filed as said
 (**D62**). The listener that brought such lines in was narrowed the same day: an edit of a
 bubble from before the wait began is no longer heard as the wait's answer.
+
+**Amended 2026-12-26 — a wait is a release with a date** (`todo.md` §53.1, seen on the Inventory
+page). *How a held number leaves* had a fourth way that nobody had written down. *Waiting* ends on
+sale by itself (**D57**, **D81**). Filed on a held number it asked nothing, the row forgot who
+might have the number, and seven days later the hourly pass put it on sale. *Waiting* recorded in
+the sale window, after a login code had been read, ended the same way. Now:
+
+- *The click asks.* `waiting` on a number with an open offer comes back skipped with
+  `account.with_a_buyer`, as `release` does. It takes the same word (`buyer_does_not_have_it`),
+  kept on the same line of the trail.
+- *The date does not answer.* When a wait ends and an open offer has had no answer
+  (`possession.unanswered_offer`), the number goes to `held`, its reason names the buyer and the
+  offer, and nothing dials it. This is for what was waiting already, and for the sale window,
+  whose own buttons ask nothing.
+- *The sale window.* Its *not yet, or not its fault* (*Waiting*, *Duplicate*, *Set aside*) says
+  nothing about the buyer. Recorded after a code was read, each of the three closed the offer, so
+  the next move put the number on sale with nobody asked. Now the offer is left for a person
+  (`manual_sale.closed_after_code`), the number stays where the person put it, and the window
+  says so as it closes. Its *it will not be sold* (*Frozen or banned*, *Dead or deleted*) is the
+  buyer's answer or Telegram's (**D42**), and closes the offer as before.
+- *A fate does not hide the buyer.* **D57**'s question is asked of a set-aside number too, so
+  *Sign other devices out* and *Clear all data* are refused for it until somebody answers.
+- *A hand-sale counts from its code.* The buyer of one that is still open, with no code read, has
+  nothing to sign in with. It does not hold the number, and does not hide an older offer.
+
+**Why the trail is read.** A person's word leaves its offer open, on purpose. *Any open offer*
+would have kept a number that was released, and later parked by a run, from ever coming back by
+itself. The word names the newest offer open at that moment, and answers for it and for every
+older one. A later hand-over is a new question. A release from before the word was kept
+(2026-11-18) is not on the trail: such a number is held once, and one release settles it.
+
+**Cost:**
+- *Waiting* recorded in the sale window for a password timer, after a code was read, no longer
+  ends on sale by itself. It ends in *held*, and takes one click more. Each such sale leaves an
+  offer in the bell's *Offers flagged during a run*, as a window closed after a code does.
+- A number taken in again over a dead session keeps its old open offer, because an import is no
+  answer about the buyer (**D140** says the same of a sale). It is held once: at its first check
+  since the change below, and before that when it was next parked.
+- The true sale of a number that is set aside is recorded by hand only after *Hold back*. The
+  question says so.
+
+**Amended 2026-12-26, later — a background job does not answer for the buyer** (`todo.md` §53.20,
+found while the one above was made, and run on a copy). Three jobs put a number back into stock with
+nobody asked:
+
+- *The daily check.* A number filed *Dead* or *Banned* that still signs in is asked about again, and
+  Telegram's *alive* ended the fate and put the number on sale (**D69**). That answer is about our own
+  session. A buyer that has had the login code can have one beside it.
+- *The end of a cloud-password removal or reset.* Telegram can put a removal off for a day. Whatever
+  had become of the number by then, the end of the job made it *not checked yet*, and the check after
+  it put it on sale. A number sold by hand meanwhile, and closed as *Duplicate*, came back that way. So
+  did one set aside with no buyer in doubt.
+- *A reset taken back* put the number where it had been, as if nobody could have it.
+
+Now:
+
+- *One question, where every way back ends* (`verification.verify_account`). When Telegram's answer
+  would put a number back into stock, for sale or behind a password, and nobody has answered for an
+  offer that says a buyer may have it (`possession.unanswered_offer`), the number goes to `held`. Its
+  reason names the buyer and the offer, and no reset, removal or clear is started for it. The daily
+  check, *Verify now*, the hourly pass over silent accounts, the end of a password job and a new import
+  of the number all end there.
+- *A verdict in the sale window* still closes the offer (**D42**): nobody has a number that is gone. But
+  it is a word about the account, and it holds while the row carries it. When something else takes its
+  place, that hand-sale counts again (`possession.standing_offer`): Telegram says that the number is
+  alive, a fresh pair is imported over it, *Waiting* on it ends. The number is held, and the offer is
+  opened again for a person (`manual_sales.ask_again`). It is read from the offers and the trail, and
+  not marked on the way out of the verdict: the first try did that in the daily check alone, and a
+  review found three more ways out.
+- *A person who takes that verdict back* is still not asked: it was their own, and a misclick costs one
+  click (**D42**).
+- *A password job asks again when its turn comes* (`cloud_password._set_aside_since`). A number that a
+  buyer may have is not opened, and the password kept here stays. A number set aside meanwhile is left
+  there: a password that is gone ends no fate but the job's own wait. Nor does *not before that date*,
+  Telegram's usual answer to a reset, move a number that a person has filed, held back or opened a
+  hand-sale on while it was being asked. The date goes in the row's notes.
+- *The same at the door.* `possession.with_a_buyer` now asks about a number that is not checked yet or
+  is behind a password too, and `removal_eligibility` and `reset_eligibility` ask it. *Sign other
+  devices out* and *Clear all data* are refused there as well, and so is a sale by hand to another
+  buyer.
+- *The hourly password pass* puts such a number in `held` with the same reason. Left behind its
+  password it would be refused again every hour, nobody would be told, and twenty-five of them would
+  fill every pass.
+
+A number that is for sale is not asked about: it was asked about on its way there. A number in a run
+stays with the run.
+
+**Rejected.** *Leaving the offer open when the window closes on Dead.* Each such sale would stand in
+the bell's *Offers flagged during a run* for ever, for a number that nobody can have. *Not asking
+Telegram about a number a buyer may have.* The row would say *dead* and *alive* at once for ever, and
+the routine pass checks a held number anyway.
+
+**Cost:** a number whose code went to a buyer, and that comes back by itself after a verdict in the
+sale window, takes one release before it is sold again. A cloud password on a number a buyer may have
+stays until somebody answers; the hourly pass removes it after that.
+
+**Left open:** where a number that the hub had taken goes back to (`todo.md` §53.21), and whether a
+person who takes such a verdict back should be asked as well (§53.22).
 
 ### D99 — An account with no exit is never dialled
 
@@ -8620,3 +8718,30 @@ request looked at each later folder with the database's writer held; a backup wa
 lost its turn to a run begun meanwhile; nothing counted the pre-scans asked for at once; the exits
 table still sorted and filtered five hundred rows in the browser; the report's *Refused* was the
 size of a page of 200. The bullets above say what is true since.
+
+### D265 — The books are given out as a workbook a script writes, with no phone number in it (2026-12-25)
+
+An export of the records for an accountant was offered, and the owner said to go ahead. The app's own
+`GET /sales/export.csv` is a row for each sale, for a program, and it could not be added up: a refused
+sale read as income, and a correction (**B19**) was not in it (`bugs.md`, 2026-12-25; mended that day).
+
+**Decided.**
+- **A script, not a page.** `scripts/export_books.py` writes one Excel workbook: a summary by buyer,
+  the same by month, every sale, every correction, and the newest balance each buyer showed. It reads
+  four tables through a read-only connection, needs no vault, and leaves the data folder as it was.
+- **The money is counted as the Sales page counts it.** A test asks `/sales/summary` and compares.
+- **The column is *Credited*, not *Received*.** A verified sale is a buyer saying that it added the
+  money to a balance it keeps. The app records no withdrawal, so nothing in it says what reached a
+  bank or a wallet, and the workbook says that under its first table.
+- **No phone number.** A sale is named by its number in the books, and a number inside a buyer's
+  words, in the reason of a correction, is taken out.
+- **Outside the repository** unless told otherwise, so that it is never committed; and a file that is
+  already there is not written over.
+- **`paid_cents` in the sales CSV is what the page calls *Paid*,** corrections included and nothing for a
+  refused sale. Its meaning changed rather than a right column being put beside a wrong one: whoever
+  adds up the column named *paid* must get the page's total. The first figure is `booked_cents`.
+
+**Costs.** The script names the columns itself, so a migration that renames one has to change it; its
+test runs on a database at head and fails then. A program that wanted the booked figure from the CSV
+reads `booked_cents` now.
+**Reconsider if** the app comes to record withdrawals, or the export is wanted on a page.

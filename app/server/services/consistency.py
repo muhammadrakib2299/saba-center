@@ -214,7 +214,8 @@ def check(session: Session) -> list[Finding]:
                 "fate_contradicts_liveness",
                 "Set aside as dead, but the session still signs in",
                 len(contradicted),
-                "Re-verified automatically — Telegram's answer decides (D41, D69).",
+                "Re-verified automatically — Telegram's answer decides (D41, D69). One that a "
+                "buyer may have goes to Held, not on sale (D98).",
                 list(contradicted[:25]),
             )
         )
@@ -342,6 +343,9 @@ def sweep(session: Session, *, limit: int = 50) -> dict:
     authoritative, and its answer files the fate either way — the account signs in and stops
     being dead, or Telegram refuses and **D69** writes the same fate back with its own sentence
     on it. Either outcome is better than a row that disagrees with itself for ever.
+
+    Signing in is not being for sale: a number a buyer may have is held by that check, until a
+    person says what became of it (**D98**).
     """
     from ..worker import enqueue
 

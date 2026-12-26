@@ -189,6 +189,33 @@ export function readFilterState(params: URLSearchParams): InventoryFilterState {
   };
 }
 
+const PLAIN_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A day as a date field writes it, `2026-12-26`, on this PC's calendar. */
+function dayOf(at: Date): string {
+  const two = (part: number) => String(part).padStart(2, "0");
+  return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+}
+
+/**
+ * The first or the last moment of a day on this PC's calendar, as the server compares it.
+ *
+ * The server reads a plain `2026-12-26` as a day in UTC, and every date the table draws is a
+ * day here. In Dhaka the two are six hours apart, so a delivery taken in at 05:16 on the 26th
+ * read *Dec 26* in its column and was missing from *Imported from 2026-12-26* (2026-12-26).
+ * The address keeps the plain day, which is what the date fields and the chips show; only the
+ * request carries the moment. What is not a plain day goes as it was written: a moment is
+ * already exact, and a day no calendar has is the server's to refuse in words.
+ */
+function edgeOfDay(written: string, edge: "start" | "end"): string | undefined {
+  const parts = PLAIN_DAY.exec(written);
+  if (!parts) return written || undefined;
+  const [year, month, day] = [Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])];
+  const start = new Date(year, month, day);
+  if (dayOf(start) !== written) return written;
+  return (edge === "start" ? start : new Date(year, month, day, 23, 59, 59, 999)).toISOString();
+}
+
 /** Build the server `AccountQuery` from URL search params. */
 export function buildAccountQuery(
   params: URLSearchParams,
@@ -228,12 +255,12 @@ export function buildAccountQuery(
     sold_to: state.soldTo.length ? state.soldTo : undefined,
     sold_by: state.soldBy.length ? state.soldBy : undefined,
     sale_status: state.saleStatus.length ? state.saleStatus : undefined,
-    imported_from: state.importedFrom || undefined,
-    imported_to: state.importedTo || undefined,
-    registered_from: state.registeredFrom || undefined,
-    registered_to: state.registeredTo || undefined,
-    sold_from: state.soldFrom || undefined,
-    sold_until: state.soldUntil || undefined,
+    imported_from: edgeOfDay(state.importedFrom, "start"),
+    imported_to: edgeOfDay(state.importedTo, "end"),
+    registered_from: edgeOfDay(state.registeredFrom, "start"),
+    registered_to: edgeOfDay(state.registeredTo, "end"),
+    sold_from: edgeOfDay(state.soldFrom, "start"),
+    sold_until: edgeOfDay(state.soldUntil, "end"),
     q: state.q.trim() || undefined,
     page: opts.page,
     page_size: opts.pageSize,
@@ -622,9 +649,11 @@ export type FilterPreset = {
   build: (now?: Date) => URLSearchParams;
 };
 
-function isoDateDaysAgo(days: number, now = new Date()): string {
-  const d = new Date(now.getTime() - days * 86_400_000);
-  return d.toISOString().slice(0, 10);
+/** The day that many days back on this PC's calendar: *Today*, *3d*, *7d*, *30d* and the
+ *  *Imported today* view. Counted in days and not in hours, so a night the clocks change is
+ *  still one night. */
+export function daysAgo(days: number, now = new Date()): string {
+  return dayOf(new Date(now.getFullYear(), now.getMonth(), now.getDate() - days));
 }
 
 export const BUILTIN_PRESETS: FilterPreset[] = [
@@ -675,10 +704,10 @@ export const BUILTIN_PRESETS: FilterPreset[] = [
   {
     id: "arrived-today",
     name: "Imported today",
-    description: "Accounts taken in during the last 24 hours",
+    description: "Accounts taken in since midnight",
     build: (now) => {
       const p = new URLSearchParams();
-      p.set("imported_from", isoDateDaysAgo(0, now));
+      p.set("imported_from", daysAgo(0, now));
       return p;
     },
   },

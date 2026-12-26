@@ -134,7 +134,7 @@ class Settings(BaseSettings):
     #: person once after a week (§260). On: it only ever asks Telegram — a late *alive* puts
     #: the number back (D69) — and marks nothing dead by itself.
     retry_unreachable_accounts: bool = True
-    #: Clear an account (*Clear all data*) as it joins Active Stock, and send nothing out
+    #: Clear an account (*Clear all data*) as it joins *Active*, and send nothing out
     #: uncleared (§261). **Off**, and never a default: a clear deletes photos, contacts and
     #: chats at Telegram, and that is a decision a person makes once, not a side effect.
     clear_new_stock_automatically: bool = False

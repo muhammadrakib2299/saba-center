@@ -147,6 +147,7 @@ import {
   waitingPill,
 } from "./accountWords";
 import { stuckWords } from "./stuckWords";
+import { cursorAtTheEnd, notSaved, showNote, useNoteDraft } from "./useNoteDraft";
 import { useOnAServer } from "../account/session";
 import { offeredHere } from "../account/onAServer";
 
@@ -899,7 +900,7 @@ export function InventoryPage() {
     const twofaWaitingCount = (mix.locked_2fa ?? 0) + (dispo.waiting ?? 0);
 
     const items: MultiStateItem[] = [
-      { value: "sellable", label: "Active Stock", group: "Pool", dot: "bg-good", count: mix.sellable ?? 0 },
+      { value: "sellable", label: "Active", group: "Pool", dot: "bg-good", count: mix.sellable ?? 0 },
       { value: "unverified", label: "Unverified", group: "Pool", dot: "bg-faint", count: mix.unverified ?? 0 },
       { value: "held", label: "Held back", group: "Pool", dot: "bg-warn", count: mix.held ?? 0 },
       { value: "offered", label: "Offered", group: "Pool", dot: "bg-info", count: mix.offered ?? 0 },
@@ -2175,10 +2176,10 @@ export function InventoryPage() {
                lands on first, and pushed the stock an operator actually opens this page for
                into second place behind a total. */
             options: [
-              // **Active Stock** on the tab, **sellable** on the row.
+              // **Active** on the tab, **sellable** on the row.
               //
               // The same set said at two scales, and the two scales want two words. A tab is a
-              // heading over a list and reads as a place — *Active Stock*, beside *Sold* and
+              // heading over a list and reads as a place — *Active*, beside *Sold* and
               // *Dead*, which is a ledger: what we have, what went, what died. A stamp in the
               // Status column is an answer about one number, and there the answer is
               // *sellable* — the word the stored state, the URL and the API all use, so the
@@ -2199,7 +2200,7 @@ export function InventoryPage() {
               // lives where it is actionable instead: the **Ready** column names each
               // row's blocker, and the header counts "N ready to sell". `?ready=true`
               // still works as a link and still shows a removable chip.
-              { value: "sellable", label: "Active Stock", count: countForTab("sellable"), tone: stampTone("sellable") },
+              { value: "sellable", label: "Active", count: countForTab("sellable"), tone: stampTone("sellable") },
               ...((mix.unverified ?? 0) > 0
                 ? [{ value: "unverified", label: "Unverified", count: countForTab("unverified"), tone: stampTone("unverified") }]
                 : []),
@@ -3646,34 +3647,16 @@ function HealthCell({ row }: { row: AccountSummary }) {
 function NoteCell({ phone, note }: { phone: string; note: string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const [draft, setDraft] = useState(note ?? "");
-  const [editing, setEditing] = useState(false);
   const read = useMemo(() => readNote(note), [note]);
-
-  // A note changed elsewhere — the drawer, another tab — wins while this cell is idle.
-  useEffect(() => {
-    if (!editing) setDraft(note ?? "");
-  }, [note, editing]);
-
-  const save = useMutation({
-    mutationFn: (text: string) => api.patchAccount(phone, { notes: text || null }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["accounts"] });
-      queryClient.invalidateQueries({ queryKey: ["account", phone] });
-    },
-    onError: (error) => {
-      setDraft(note ?? "");
-      toast.error("Couldn't save note", problemOf(error)?.detail);
-    },
+  // The panel's *Note* tab is the other editor of this text; what saves it and what throws it
+  // away is one set of rules for the two.
+  const editor = useNoteDraft(phone, note, {
+    write: (text, seen) => api.patchAccount(phone, { notes: text, notes_seen: seen }),
+    saved: (account) => showNote(queryClient, phone, account.notes),
+    refused: (error) => toast.error("Couldn't save the note", notSaved(problemOf(error)?.detail)),
   });
 
-  const commit = () => {
-    setEditing(false);
-    if ((draft.trim() || "") === (note ?? "")) return;
-    save.mutate(draft.trim());
-  };
-
-  if (!editing) {
+  if (editor.text === null) {
     const shown = read.slice(0, 2);
     const rest = read.length - shown.length;
     const cell = (
@@ -3683,15 +3666,14 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
         aria-label={`Note for ${phone}`}
         onClick={(event) => {
           event.stopPropagation();
-          setEditing(true);
+          editor.open();
         }}
-        onFocus={() => setEditing(true)}
+        onFocus={editor.open}
         style={{ maxWidth: NOTE_WIDTH }}
         className={cx(
           "flex flex-col gap-[3px] rounded border border-transparent px-1 py-0.5",
           "text-sm leading-[1.3] hover:border-line focus:outline-none",
           note ? "text-muted" : "text-faint",
-          save.isPending && "opacity-60",
         )}
       >
         {read.length === 0
@@ -3719,34 +3701,31 @@ function NoteCell({ phone, note }: { phone: string; note: string | null }) {
 
   return (
     <textarea
-      autoFocus
-      value={draft}
+      ref={cursorAtTheEnd}
+      value={editor.text}
+      readOnly={editor.saving}
       placeholder="—"
       aria-label={`Note for ${phone}`}
       /* Grows with what is in it, to a point. Past eight lines the row would push the rest of
          the table off the screen, and the drawer is the place for a note that long. */
-      rows={Math.min(8, Math.max(2, draft.split("\n").length))}
+      rows={Math.min(8, Math.max(2, editor.text.split("\n").length))}
       style={{ maxWidth: NOTE_WIDTH }}
       onClick={(event) => event.stopPropagation()}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
+      onChange={(event) => editor.type(event.target.value)}
+      onBlur={editor.leave}
       onKeyDown={(event) => {
         // Enter saves; Shift+Enter is how you get the second line.
         if (event.key === "Enter" && !event.shiftKey) {
           event.preventDefault();
           event.currentTarget.blur();
         }
-        if (event.key === "Escape") {
-          setDraft(note ?? "");
-          setEditing(false);
-          event.currentTarget.blur();
-        }
+        if (event.key === "Escape") editor.discard();
       }}
       className={cx(
         "w-full resize-none rounded border border-transparent bg-transparent px-1 py-0.5",
         "text-sm leading-[1.35] text-ink",
         "placeholder:text-faint hover:border-line focus:border-accent-line focus:bg-surface focus:outline-none",
-        save.isPending && "opacity-60",
+        editor.saving && "opacity-60",
       )}
     />
   );

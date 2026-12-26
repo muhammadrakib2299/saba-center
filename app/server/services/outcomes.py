@@ -25,7 +25,7 @@ reversing the same day's *wait for the last buyer*). *"Number already exists"* m
 buyer has seen the number, and for five days the rule kept such a number in the pool while
 another buyer pricing its country had not been offered it. What that looked like on the
 operator's stock: the buyers "left to try" were the two hand-sale-only bots, so the number sat
-in Active Stock reading *2 buyers left to try*, was never tried, and was picked for the same
+in *Active* reading *2 buyers left to try*, was never tried, and was picked for the same
 buyer again. Now it goes to the **Duplicate** tab at once; the note names who said it and which
 buyers have not seen it, so *Release* — which puts it straight back — is an informed click.
 
@@ -93,7 +93,6 @@ _SAID_MAX = 56
 _NOT_THE_NUMBER = {
     EventKind.FULL: Outcome("the buyer has stopped taking this country for now"),
     EventKind.BLOCKED: Outcome("our own session was still live, so the buyer could not verify"),
-    EventKind.UNAVAILABLE: Outcome("the buyer was under maintenance"),
 }
 
 #: One reply, one destination. Keyed on the **event** rather than on the verdict, because the
@@ -130,6 +129,9 @@ def outcome_for(event: BuyerEvent | None) -> Outcome | None:
         if _BANNED_WORD.search(event.detail or "") or _BANNED_WORD.search(event.raw or ""):
             return _BANNED
         return _FROZEN
+    if event.kind is EventKind.UNAVAILABLE:
+        # Nothing about the number, and two reasons for it: the event says which.
+        return Outcome(event.detail or "the buyer was not taking numbers")
     return _BY_KIND.get(event.kind)
 
 

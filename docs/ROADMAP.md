@@ -385,7 +385,7 @@ audit log said where the operator's 647 actions actually went.
 
 * **The cloud-password path runs end to end** (§222). `twofa_sweep` is the step that was
   missing: `locked_2fa` → Telegram's seven days → **2FA Waiting** → asked again on the day →
-  **Active Stock**, re-verified. Five accounts here had never been started down it, and then
+  **Active**, re-verified. Five accounts here had never been started down it, and then
   collected 32 clicks across 19 accounts once they were.
 * **A *Waiting* fate always carries a date** (§220, **D81**). Without one it was invisible to the
   only job that releases it — the most permanent fate in the system, reachable from a one-click

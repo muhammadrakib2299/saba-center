@@ -1946,7 +1946,7 @@ export function PageStepper({
   onPage: (next: number) => void;
   /** Draw it on a single-page table too, greyed and reading `1 / 1`.
    *
-   *  Asked for by the operator (§218), who found it on the Sold tab and not on Active Stock
+   *  Asked for by the operator (§218), who found it on the Sold tab and not on *Active*
    *  and read the absence as the control being missing rather than as there being nowhere to
    *  go. A control that moves around between tabs of one table costs more than a pair of dead
    *  arrows does. */

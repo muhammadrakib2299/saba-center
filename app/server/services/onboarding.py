@@ -117,9 +117,9 @@ def status(session: Session) -> dict:
         session.scalar(select(func.count(func.distinct(BuyerCountryPrice.country_iso)))) or 0
     )
     newest_price = session.scalar(select(func.max(BuyerCountryPrice.observed_at)))
-    # A buyer that can sell live has **both** switches on. Since §275 a live run refuses a buyer
-    # "set to settle by hand" as firmly as one with live runs off — the sell dialog's two
-    # `live_blockers` — so counting the first switch alone told the operator to go and sell
+    # A buyer that can sell live has **both** columns on (`buyers.sells_live`, one switch on the
+    # page since D266). A live run refuses a buyer it may not settle with as firmly as one with
+    # live runs off, so counting the first alone told the operator to go and sell
     # from Inventory, where *Start selling* then stayed dead. And an inactive buyer has no live
     # runs at all (the Buyers page draws its switch disabled).
     live_buyers = (
@@ -177,7 +177,7 @@ def status(session: Session) -> dict:
             "to": "/prices",
         },
         # There is no rehearsal step any more. It was never a gate — what lifts a live block
-        # is the buyer's own switches, live runs and automatic settlement — and a checklist
+        # is the buyer's own switch, *Live runs* (D266) — and a checklist
         # that asks for a button the selling dialog no longer has is a checklist nobody can
         # finish.
         #

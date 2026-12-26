@@ -1013,7 +1013,7 @@ longer signed in, is a session somebody else ended: verification is queued and n
 A clear reached after its account sold, went to a buyer or was filed frozen finishes `skipped`.
 
 **Clearing new stock without being asked — a switch, off (§261, D89).** *Site Settings → Selling →
-Clear an account as it joins Active Stock.* On, the ten-minute `clear_sweep` queues this same pass
+Clear an account as it joins Active.* On, the ten-minute `clear_sweep` queues this same pass
 (through the button's own door, as `system`) for every sellable, alive account this app has never
 cleared — at most twenty a pass — and **nothing goes to a buyer before its clear has run**: a run's
 pre-flight stops at such an account for free, and the *Ready* column reads *clearing first*. A

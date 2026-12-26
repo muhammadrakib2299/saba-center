@@ -212,7 +212,7 @@ JOBS: tuple[Job, ...] = (
         payload={},
         needs_vault=True,
         description="Clear new stock when Site Settings say so (§261): a Clear all data for each "
-        "account in Active Stock this app has never cleared, through the button's own door. Off "
+        "account in Active that this app has never cleared, through the button's own door. Off "
         "by default — a clear deletes chats at Telegram. One task per account.",
     ),
     Job(

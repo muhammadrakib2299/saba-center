@@ -8,7 +8,7 @@ documentation assumed: neither chat buyer uses ``/sell``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from sqlalchemy import func, select
@@ -20,6 +20,7 @@ from ..infra.db import utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
     AccountConversation,
+    AuditEvent,
     Buyer,
     BuyerBalanceRow,
     BuyerChannel,
@@ -81,7 +82,7 @@ class BuyerSeed:
     that resolves elsewhere is a hijack, not a routine update."""
 
 
-SEEDS: tuple[BuyerSeed, ...] = (
+_FIRST_FOUR: tuple[BuyerSeed, ...] = (
     BuyerSeed(
         key="tglion",
         display_name="TG-LioN | API",
@@ -370,6 +371,120 @@ SEEDS: tuple[BuyerSeed, ...] = (
 )
 
 
+def _built_like(like: str, **own: Any) -> BuyerSeed:
+    """A buyer whose bot is another's under a new name: the same script and commands, its own facts.
+
+    Selling by itself starts off on both counts, as it does for a buyer added by hand.
+    """
+    base = next(seed for seed in _FIRST_FOUR if seed.key == like)
+    own.setdefault("commands", dict(base.commands))
+    return replace(
+        base,
+        dialogue=[dict(step) for step in base.dialogue],
+        supports_automated_settlement=False,
+        **{
+            "channel": "",
+            "channel_peer_id": None,
+            "channel_title": "",
+            "channel_handle": "",
+            # What the other bot answers to /start is not this one's word.
+            "entry": "",
+            **own,
+        },
+    )
+
+
+#: Added on 2026-12-26 at the owner's word, from what each bot's own menu, greeting and channel say
+#: (docs/BUYERS.md). **No sale with any of them has been seen**: the script and the wording are the
+#: bot's they are built like, and the first sale is made by hand.
+_THREE_MORE: tuple[BuyerSeed, ...] = (
+    _built_like(
+        "tglion",
+        key="tg_cheetah",
+        display_name="TG-Cheetah | API",
+        short_name="Cheetah",
+        bot_handle="@TgCheetahAPI_bot",
+        peer_id=8381784431,
+        price_source="/list → Sell",
+        notes=(
+            "Its menu is TG-LioN's, command for command, so it is spoken to the same way. It did "
+            "not answer /start on 2026-12-26, and its channel @TGCheetahAPI had no posts."
+        ),
+    ),
+    _built_like(
+        "tg_get2",
+        key="elite_tg",
+        display_name="bot elite tg",
+        short_name="Elite",
+        bot_handle="@ELITETGBOT",
+        peer_id=8670601969,
+        commands={"start": "/start", "account": "/account", "prices": "/caps", "cancel": "/cancel"},
+        # The longest its channel prints beside a price; most countries are 1 to 6 hours. A sale
+        # is not called late before the buyer's own time for it is over.
+        verification_seconds=24 * 3600,
+        entry="send the account — once its channel is joined it says so itself",
+        price_source="/caps, and its channel",
+        channel="http://t.me/+tjDkDx9nBXUwY2Q0",
+        channel_peer_id=3788365452,
+        channel_title="bot elite tg",
+        notes=(
+            "Takes nothing from a Telegram account that has not joined its channel: 'You must "
+            "subscribe to the official bot channel', then the button *Verify subscription*."
+        ),
+    ),
+    _built_like(
+        "tg_get2",
+        key="super_receiver",
+        display_name="TGIN BOT (Super Receiver)",
+        short_name="Super",
+        bot_handle="@SuperReceiverBot",
+        peer_id=7962661231,
+        verification_seconds=6 * 3600,
+        price_source="/cap, and the @TGINHQ channel",
+        channel="@TGINHQ",
+        channel_peer_id=2642743109,
+        channel_title="TGIN BOT CHANNEL",
+        channel_handle="TGINHQ",
+        notes=(
+            "Takes nothing from a Telegram account that has not joined its channel: 'You must "
+            "joined this channels below', then the button *Check Join*."
+        ),
+    ),
+)
+
+SEEDS: tuple[BuyerSeed, ...] = (*_FIRST_FOUR, *_THREE_MORE)
+
+
+def seed_for_handle(handle: str | None) -> BuyerSeed | None:
+    """The buyer the app knows by this bot's name, whatever it is called in the list."""
+    root = handle_root(handle)
+    return next((seed for seed in SEEDS if handle_root(seed.bot_handle) == root), None)
+
+
+def seed_for_peer(peer_id: int) -> BuyerSeed | None:
+    """The buyer the app knows by this bot's id, which is the one thing about it that is its own."""
+    return next((seed for seed in SEEDS if seed.peer_id == peer_id), None)
+
+
+def _same_bot(seed: BuyerSeed, handle: str | None, peer_id: int | None) -> bool:
+    """Whether a buyer in the list is this seed's bot, whatever key it was given."""
+    return peer_id == seed.peer_id or handle_root(handle) == handle_root(seed.bot_handle)
+
+
+def _is_wanted(session: Session, seed: BuyerSeed) -> bool:
+    """Whether a buyer that is not in the list belongs there.
+
+    Not when the same bot is there under a key an operator gave it: two rows would be two prices
+    and two balances for one buyer. And not when an operator deleted it: until 2026-12-26 a known
+    buyer that was deleted was back at the next start.
+    """
+    for handle, peer_id in session.execute(select(Buyer.bot_handle, Buyer.peer_id)):
+        if _same_bot(seed, handle, peer_id):
+            return False
+    deleted = session.scalars(select(AuditEvent.before).where(AuditEvent.action == "buyer.deleted"))
+    return all((before or {}).get("key") != seed.key for before in deleted)
+
+
 def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
     """Insert the observed buyers. Existing rows are left alone — operator edits win."""
     created: dict[str, int] = {}
@@ -386,6 +501,8 @@ def seed_buyers(session: Session, *, actor: str = "system") -> dict[str, int]:
 
             if seed_markers(session, existing):
                 log.info("buyer.markers_backfilled", buyer=seed.key)
+            continue
+        if not _is_wanted(session, seed):
             continue
         buyer = Buyer(
             key=seed.key,
@@ -489,10 +606,28 @@ def pin_peer(session: Session, key: str, peer_id: int, *, actor: str = "operator
     return buyer
 
 
+def sells_live(buyer: Buyer) -> bool:
+    """Whether a run to this buyer is real: the switch *Live runs* on its card is on.
+
+    Two columns and one answer. A run needs both, so a buyer the two old switches left half on
+    is off (**D266**).
+    """
+    return bool(buyer.live_runs_enabled and buyer.supports_automated_settlement)
+
+
 def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "operator") -> Buyer:
+    """The one switch *Live runs* (**D266**).
+
+    On, a run may sell to this buyer **and** settle the sale: write it down and sign the account
+    out. Off, no new run starts, and that is all. A number already handed over is paid only once
+    it is signed out, so the leave to settle stays.
+    """
     buyer = get_buyer(session, key)
     if enabled and not buyer.active:
         raise ConflictError("An inactive buyer cannot have live runs enabled.")
+    if enabled and not buyer.supports_automated_settlement:
+        # First, because it is the one that can refuse: a buyer with no script stays wholly off.
+        set_automated_settlement(session, key, True, actor=actor)
     buyer.live_runs_enabled = enabled
     audit.record(
         session,
@@ -508,7 +643,10 @@ def set_live_runs(session: Session, key: str, enabled: bool, *, actor: str = "op
 def set_automated_settlement(
     session: Session, key: str, enabled: bool, *, actor: str = "operator"
 ) -> Buyer:
-    """The second of the two switches a live run answers to (**D53**).
+    """The second of the two columns a live run answers to (**D53**).
+
+    Not a switch of its own since 2026-12-26 (**D266**): :func:`set_live_runs` turns it on, and
+    the API still takes the field by itself.
 
     ``live_runs_enabled`` says *this buyer's runs may be real*; this one says *this app may
     complete the sale here without a person* — write the sale, then sign our device out,
@@ -703,8 +841,18 @@ def known_price_channels(session: Session) -> dict[int, str]:
     The seeds are the floor; every channel already attached to a buyer — by the operator, on
     any connected account — extends it, so a second account that follows the same channel is
     linked to the same buyer without anyone repeating the work.
+
+    A known bot may be in the list under a key an operator gave it, and its channel is that
+    buyer's then: the seed's own key names nobody.
     """
     known = dict(KNOWN_PRICE_CHANNELS)
+    rows = session.execute(select(Buyer.key, Buyer.bot_handle, Buyer.peer_id)).all()
+    keys = {row[0] for row in rows}
+    for seed in SEEDS:
+        if seed.channel_peer_id and seed.key not in keys:
+            for key, handle, peer_id in rows:
+                if _same_bot(seed, handle, peer_id):
+                    known[seed.channel_peer_id] = key
     for channel, key in session.execute(
         select(BuyerChannel, Buyer.key).join(Buyer, Buyer.id == BuyerChannel.buyer_id)
     ).all():
@@ -722,75 +870,48 @@ def handle_root(handle: str | None) -> str:
 # Integration templates & Guided buyer management
 # --------------------------------------------------------------------------
 
-_BOTSTAR_SEED = next(seed for seed in SEEDS if seed.key == "botstar")
+
+def _seed_template(key: str, name: str, description: str) -> dict[str, Any]:
+    """A template made of a buyer's own seed, not a copy of it.
+
+    All three were copies. BOT - STAR's had drifted by 2026-12-09: no `read_otp` and no
+    `confirm_button`, so a buyer made from it sent the number, waited for a receipt only the login
+    code brings, and would never have pressed the *You will get …$* button its payment waits for.
+    TG-LioN's was found the same on 2026-12-26: no price command, and accounts not signed out, which
+    is what that buyer pays for. One source, so it cannot drift again.
+    """
+    seed = next(seed for seed in SEEDS if seed.key == key)
+    return {
+        "key": key,
+        "name": name,
+        "description": description,
+        "transport": seed.transport.value,
+        "commands": dict(seed.commands),
+        "dialogue": [dict(step) for step in seed.dialogue],
+        "requires_sign_out": seed.requires_sign_out,
+        "verification_seconds": seed.verification_seconds,
+        "signout_on_duplicate": seed.signout_on_duplicate,
+        "default_markers_key": key,
+    }
+
 
 BUYER_TEMPLATES: dict[str, dict[str, Any]] = {
-    "tglion": {
-        "key": "tglion",
-        "name": "TG-LioN / Cheetah Protocol",
-        "description": "Interactive bot session with /sell command, prompt detection, OTP reading, and quoted price capture. Used by @TgCheetahAPI_bot.",
-        "transport": "bot_chat",
-        "commands": {"sell": "/sell", "start": "/start", "cancel": "/cancel"},
-        "dialogue": [
-            {"step": "send", "text": "/sell"},
-            {"step": "await", "kind": "prompt", "timeout_s": 60},
-            {"step": "submit_account"},
-            {"step": "await", "kind": "code_requested", "timeout_s": 90},
-            {"step": "read_otp"},
-            {"step": "await", "kind": "received", "timeout_s": 180},
-            {"step": "capture", "field": "quoted_price"},
-            {"step": "capture", "field": "verification_deadline"},
-            {"step": "await_final", "timeout_s": 45},
-            {"step": "classify"},
-        ],
-        "requires_sign_out": False,
-        "verification_seconds": None,
-        "signout_on_duplicate": False,
-        "default_markers_key": "tglion",
-    },
-    "tg_get2": {
-        "key": "tg_get2",
-        "name": "TG GET Protocol",
-        "description": "Interactive bot session with /start reset, OTP verification, and mandatory session sign-out after receipt.",
-        "transport": "bot_chat",
-        "commands": {
-            "start": "/start",
-            "account": "/account",
-            "prices": "/cap",
-            "cancel": "/cancel",
-        },
-        "dialogue": [
-            {"step": "send", "text": "/start"},
-            {"step": "await", "kind": "prompt", "timeout_s": 60},
-            {"step": "submit_account"},
-            {"step": "await", "kind": "code_requested", "timeout_s": 90},
-            {"step": "read_otp"},
-            {"step": "await", "kind": "received", "timeout_s": 180},
-            {"step": "sign_out_required"},
-            {"step": "capture", "field": "quoted_price"},
-            {"step": "classify"},
-        ],
-        "requires_sign_out": True,
-        "verification_seconds": 3600,
-        "signout_on_duplicate": False,
-        "default_markers_key": "tg_get2",
-    },
-    # Built from BOT - STAR's own seed, not a copy of it (2026-12-09). The copy had drifted: no
-    # `read_otp` and no `confirm_button`, so a buyer made from it sent the number, waited for a
-    # receipt only the login code brings, and — had one come — would never have pressed the
-    # *You will get …$* button its payment waits for. One source, so it cannot drift again.
-    "botstar": {
-        "key": "botstar",
-        "name": "Direct Receiver (BOT STAR Protocol)",
-        "description": "Bare phone number after /start, then the login code it asks for. Requires sign-out and a confirmation button press. Matches @ELITETGBOT and @SuperReceiverBot.",
-        "transport": "bot_chat",
-        "commands": dict(_BOTSTAR_SEED.commands),
-        "dialogue": [dict(step) for step in _BOTSTAR_SEED.dialogue],
-        "requires_sign_out": True,
-        "verification_seconds": None,
-        "signout_on_duplicate": False,
-        "default_markers_key": "botstar",
-    },
+    "tglion": _seed_template(
+        "tglion",
+        "TG-LioN",
+        "/sell, then the number when it asks, then the login code. Signs the account out.",
+    ),
+    "tg_get2": _seed_template(
+        "tg_get2",
+        "TG GET",
+        "/start, then the number, then the login code. Signs the account out.",
+    ),
+    "botstar": _seed_template(
+        "botstar",
+        "BOT - STAR",
+        "/start, then the number, then the login code. Signs the account out, then presses the "
+        "button that carries the price.",
+    ),
     "mini_app": {
         "key": "mini_app",
         "name": "Telegram Mini App (HTTP / Webview)",
@@ -873,30 +994,37 @@ def create_buyer(
 
     template_key = data.get("template_key")
     template = BUYER_TEMPLATES.get(template_key) if template_key else None
+    # A bot the app knows is set up as it is known, whatever template was chosen for it.
+    known = seed_for_handle(bot_handle)
+    if known is not None:
+        template = _seed_template(known.key, known.display_name, "")
 
-    transport_str = data.get("transport") or (template["transport"] if template else "bot_chat")
+    transport_str = None if known else data.get("transport")
+    transport_str = transport_str or (template["transport"] if template else "bot_chat")
     try:
         transport = Transport(transport_str)
     except ValueError:
         transport = Transport.BOT_CHAT
 
-    commands = data.get("commands")
+    commands = data.get("commands") if known is None else None
     if commands is None and template:
         commands = dict(template["commands"])
     elif commands is None:
         commands = {}
 
-    dialogue = data.get("dialogue")
+    dialogue = data.get("dialogue") if known is None else None
     if dialogue is None and template:
         dialogue = list(template["dialogue"]) if template["dialogue"] is not None else None
 
-    requires_sign_out = data.get("requires_sign_out")
+    # A known bot's own, and not what a form had ticked for another: a buyer that pays only after
+    # the sign-out, saved as one that needs none, is never signed out for and never pays.
+    requires_sign_out = data.get("requires_sign_out") if known is None else None
     if requires_sign_out is None and template:
         requires_sign_out = template["requires_sign_out"]
     elif requires_sign_out is None:
         requires_sign_out = False
 
-    verification_seconds = data.get("verification_seconds")
+    verification_seconds = data.get("verification_seconds") if known is None else None
     if verification_seconds is None and template:
         verification_seconds = template["verification_seconds"]
 
@@ -919,12 +1047,15 @@ def create_buyer(
         display_name=display_name,
         short_name=short_name,
         bot_handle=bot_handle,
+        # The pin is what a known bot is known by: the name alone can change hands (**N1**).
+        peer_id=known.peer_id if known else None,
+        peer_pinned_at=utcnow() if known else None,
         transport=transport,
         commands=commands,
         dialogue=dialogue,
         expects_otp=expects_otp,
         requires_sign_out=bool(requires_sign_out),
-        requires_2fa_password=bool(data.get("requires_2fa_password", False)),
+        requires_2fa_password=known is None and bool(data.get("requires_2fa_password", False)),
         signout_on_duplicate=bool(signout_on_duplicate),
         supports_automated_settlement=False,
         verification_seconds=verification_seconds,
@@ -938,6 +1069,9 @@ def create_buyer(
     channel_peer_id = data.get("channel_peer_id")
     channel_handle = (data.get("channel_handle") or data.get("channel") or "").strip()
     channel_title = (data.get("channel_title") or "").strip()
+    if known is not None and known.channel_peer_id and not (channel_peer_id or channel_handle):
+        channel_peer_id = known.channel_peer_id
+        channel_handle, channel_title = known.channel_handle, known.channel_title
     if channel_peer_id or channel_handle:
         bc = BuyerChannel(
             buyer_id=buyer.id,

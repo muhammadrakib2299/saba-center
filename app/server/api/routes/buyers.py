@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
+from ...domain.errors import ConflictError
 from ...domain.money import format_cents
 from ...domain.phones import mask
 from ...infra.models import (
@@ -386,7 +387,10 @@ def create_buyer(
     actor: str = Depends(require_operator),
 ) -> BuyerOut:
     """Create a new buyer profile from guided template or custom parameters."""
-    buyer = buyers_service.create_buyer(session, payload.model_dump(), actor=actor)
+    # Only what was said. The model's own defaults, *no commands* and *no sign-out*, are answers to
+    # the service, and won over the template's: a buyer added here had no price command.
+    said = payload.model_dump(exclude_unset=True)
+    buyer = buyers_service.create_buyer(session, said, actor=actor)
     session.flush()
     return _to_out(session, buyer)
 
@@ -452,6 +456,13 @@ def patch_buyer(
     setter, and unlike live runs it is **not** reset by a marker edit: it is about settling
     unattended, not about the rules a dry run read.
     """
+    if payload.live_runs_enabled and payload.supports_automated_settlement is False:
+        # One switch (**D266**), and this asks for both of its ends. Settling is the leave to sign
+        # accounts out, so the *no* is not turned into a *yes*.
+        raise ConflictError(
+            "Live runs let a run sell to this buyer and settle the sale, which signs the account "
+            "out. They cannot be turned on together with 'do not settle'."
+        )
     buyer = buyers_service.get_buyer(session, key)
     if payload.display_name is not None:
         buyer.display_name = payload.display_name.strip()
@@ -622,7 +633,7 @@ def seed(
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
 ) -> list[BuyerOut]:
-    """Insert the four observed buyers. Existing rows are never overwritten."""
+    """Insert the buyers the app knows. Existing rows are never overwritten."""
     buyers_service.seed_buyers(session)
     session.flush()
     return [_to_out(session, b) for b in buyers_service.list_buyers(session)]

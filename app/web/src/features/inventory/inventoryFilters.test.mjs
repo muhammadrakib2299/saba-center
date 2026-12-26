@@ -99,7 +99,7 @@ test("buildServerFilterChips produces compact, non-duplicate chips", () => {
   const multiState = applyMultiStates(new URLSearchParams(), ["sellable", "held"]);
   const multiChips = buildServerFilterChips(multiState, undefined, () => {});
   assert.equal(multiChips[0]?.key, "states");
-  assert.equal(multiChips[0]?.value, "Active Stock, Held");
+  assert.equal(multiChips[0]?.value, "Active, Held");
 
   const frozenBanned = new URLSearchParams("disposition=frozen&disposition=banned");
   assert.deepEqual(
@@ -210,7 +210,7 @@ test("buildServerFilterChips emits States chip only for combined multi-state fil
   });
   assert.equal(chips.length, 1);
   assert.equal(chips[0].key, "states");
-  assert.equal(chips[0].value, "Active Stock, Held +1");
+  assert.equal(chips[0].value, "Active, Held +1");
   chips[0].onRemove();
   assert.ok(cleared !== null);
   assert.deepEqual(cleared.getAll("availability"), []);

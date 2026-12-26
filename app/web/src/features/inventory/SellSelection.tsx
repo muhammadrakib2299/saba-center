@@ -38,7 +38,7 @@
  * arms.
  *
  * The *Dry run* button went with it. It was never a gate — the server's live blockers are the
- * buyer's `live_runs_enabled` switch and manual settlement, and a rehearsal lifts neither —
+ * buyer's *Live runs* switch (D266), and a rehearsal does not lift it —
  * so it was a third choice on a screen whose whole job is one decision. Dry runs still exist
  * everywhere else they did: the API takes `dry_run`, the console still reads a rehearsal back,
  * and every historical one is unchanged.
@@ -58,6 +58,7 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import { Tooltip } from "../../components/tooltip";
+import { sellsLive } from "../buyers/buyerWords";
 import { RunConsole } from "./RunConsole";
 import { runIfInventoryActionable } from "./inventorySnapshot.js";
 import {
@@ -209,7 +210,7 @@ export function SellSelectionModal({
   /** Buyers that could actually take a run, best candidate first.
    *
    *  Ordering matters because the first one is what the modal opens on, and opening on a
-   *  buyer that settles manually and has no price for this country shows three blockers
+   *  buyer whose live runs are off and that has no price for this country shows two blockers
    *  and a $0.00 valuation before the operator has chosen anything. */
   const sellable = useMemo(
     () =>
@@ -217,8 +218,7 @@ export function SellSelectionModal({
         .filter((row) => row.active && row.peer_id)
         .sort(
           (a, b) =>
-            Number(b.live_runs_enabled) - Number(a.live_runs_enabled) ||
-            Number(b.supports_automated_settlement) - Number(a.supports_automated_settlement) ||
+            Number(sellsLive(b)) - Number(sellsLive(a)) ||
             // Then money: the buyer the table already named as best for these rows.
             Number(b.key === preferBuyer) - Number(a.key === preferBuyer) ||
             a.display_name.localeCompare(b.display_name),
@@ -368,7 +368,7 @@ export function SellSelectionModal({
   const warnings = previewWarnings(data?.warnings ?? []);
   /** A server sentence cut to its fact; the buyer's name is already in the select above. */
   const short = (sentence: string) => shortReason(sentence, [buyerName]);
-  const liveRunsOff = selectedBuyerObj?.live_runs_enabled === false;
+  const liveRunsOff = selectedBuyerObj !== undefined && !sellsLive(selectedBuyerObj);
   const moreBlockers = blockers.length + liveBlockers.length - 1;
   const title = `Sell ${count} account${count === 1 ? "" : "s"}`;
 
@@ -447,7 +447,7 @@ export function SellSelectionModal({
             {sellable.map((row) => (
               <option key={row.key} value={row.key}>
                 {row.display_name}
-                {row.live_runs_enabled ? "" : " — live runs off"}
+                {sellsLive(row) ? "" : " — live runs off"}
               </option>
             ))}
           </select>

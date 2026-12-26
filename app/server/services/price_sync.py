@@ -36,8 +36,9 @@ from sqlalchemy.orm import Session
 if TYPE_CHECKING:  # a mini-app buyer's order row, imported for the annotation only
     from ..infra.miniapp import Order
 
+from ..domain.buyer_messages import EventKind, parse_event
 from ..domain.errors import ConflictError
-from ..domain.price_parsers import PriceQuote, parse_price_list
+from ..domain.price_parsers import PriceQuote, as_one_list, parse_price_list
 from ..domain.states import Capacity, SellerRole, SyncRunStatus, Transport
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
@@ -45,6 +46,7 @@ from ..infra.models import (
     AccountConversation,
     Buyer,
     BuyerChannel,
+    BuyerCountryPrice,
     PriceAlert,
     SellerAccount,
     SyncRun,
@@ -69,23 +71,16 @@ REPLY_TIMEOUT_S = 45
 #: second apart; the opening one alone is half a list (**review P1**).
 REPLY_QUIET_S = 2.0
 
-#: Telegram's limit for one message, in UTF-16 code units — the unit Telegram actually counts.
-#: A reply whose last message reaches it was almost certainly cut there and continued in another.
+#: Telegram's limit for one message, in characters. It was counted in UTF-16 units, where a flag
+#: is four and not two, until TG-LioN's list was seen to come in one message of 4,228 of them
+#: (2026-12-26): a whole list was taken for cut at every pass. A reply whose last message reaches
+#: the cap was almost certainly cut there and continued in another.
 TELEGRAM_MESSAGE_CAP = 4096
 
 #: How close to the cap still counts as "cut here". A list that genuinely ends a little under the
 #: cap would be swept as complete; the margin keeps a near-cap answer from delisting on a tail we
 #: may not have in hand.
 NEAR_CAP_MARGIN = 128
-
-
-def _utf16_units(text: str) -> int:
-    """The length Telegram's message cap is measured in: UTF-16 code units, not characters.
-
-    An emoji flag or a `🇩🇪` in a country line is one `str` character and two UTF-16 units, so a
-    list of flagged countries reaches the cap well before its character count would say.
-    """
-    return len(text.encode("utf-16-le")) // 2
 
 
 def _note_command_silent(buyer_key: str) -> None:
@@ -107,7 +102,7 @@ def _looks_truncated(messages: list) -> bool:
     not get? If so the delisting sweep must be skipped: a country missing from half a list has
     not stopped being bought (**review P1**)."""
     tail = next((m for m in reversed(messages) if m.text), None)
-    return tail is not None and _utf16_units(tail.text) >= TELEGRAM_MESSAGE_CAP - NEAR_CAP_MARGIN
+    return tail is not None and len(tail.text) >= TELEGRAM_MESSAGE_CAP - NEAR_CAP_MARGIN
 
 
 #: How far back to read a channel on each pass — a **time** bound, not a message count.
@@ -619,11 +614,18 @@ def _price_targets(session: Session) -> list[dict]:
                 )
             )
         )
+        priced = session.scalar(
+            select(BuyerCountryPrice.buyer_id)
+            .where(BuyerCountryPrice.buyer_id == buyer.id)
+            .limit(1)
+        )
         targets.append(
             {
                 "key": buyer.key,
                 "display": buyer.display_name,
                 "peer_id": buyer.peer_id,
+                # Never given a price, and no run may sell to it: see `_not_an_answer`.
+                "new": priced is None and not buyer.live_runs_enabled,
                 # How this buyer is asked at all. A mini-app buyer has no price *command*
                 # and never will — its list lives behind its own API (**D20**, **[Q13]**) —
                 # so the pass dispatches on this rather than skipping it as unconfigured,
@@ -670,7 +672,11 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         sent = await client.send(peer, command)
         replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S)
     except Exception as exc:
-        report.errors.append(f"{target['key']}: {exc}")
+        if isinstance(exc, ValueError):
+            # Telethon's word for a bot this account has never opened: a bare id is no address.
+            _not_an_answer(target, str(exc), report)
+        else:
+            report.errors.append(f"{target['key']}: {exc}")
         log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
         return
 
@@ -724,7 +730,7 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         log.warning(
             "price_sync.reply_near_cap",
             buyer=target["key"],
-            units=_utf16_units(text),
+            characters=len(text),
             messages=len(list_replies),
         )
     before = report.parsed
@@ -734,6 +740,11 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
         # for a day: `/start` returned the main menu, which contains no `$` at all, so
         # there was nothing to parse *and* nothing to complain about. Silence about an
         # answer we did not understand is worse than a wrong price — say so.
+        event = parse_event(text)
+        if event is not None and event.kind is EventKind.UNAVAILABLE:
+            # Its own reason, and not a wrong command: down, or its channel not joined.
+            _not_an_answer(target, f"no prices — {event.detail}", report)
+            return
         report.errors.append(
             f"{target['key']}: {command} was answered, but no line in the reply was a "
             f"price — check the command and the button label. First line: "
@@ -909,6 +920,20 @@ def _note_cooldown(seller_id: int, retry_after_s: int | None) -> None:
             log.warning("price_sync.seller_cooldown", seller=row.phone, seconds=retry_after_s)
 
 
+def _not_an_answer(target: dict, why: str, report: SyncReport) -> None:
+    """A buyer that gave no prices: an error, unless it is new and has never given any.
+
+    One error marks the whole pass FAILED. Three buyers were added on 2026-12-26 that answer
+    nothing until their channel is joined, and every pass of every hour would have been red for
+    them, beside four buyers that had just updated. Nothing has stopped working when it has never
+    worked: it is said as a skip, with its reason. A reply that was not understood is still an
+    error for a new buyer too, because that is a wrong command, which somebody can put right, and
+    so is a wait or a silence of Telegram's own.
+    """
+    notes = report.skipped if target.get("new") else report.errors
+    notes.append(f"{target['key']}: {why}")
+
+
 def _no_reply(target: dict, command: str, report: SyncReport) -> None:
     """A bot that says nothing is only a failure when nothing else is speaking for it.
 
@@ -924,7 +949,7 @@ def _no_reply(target: dict, command: str, report: SyncReport) -> None:
     silence really does mean no prices.
     """
     if not target.get("channels"):
-        report.errors.append(f"{target['key']}: no reply to {command}")
+        _not_an_answer(target, f"no reply to {command}", report)
         return
     report.skipped.append(
         f"{target['key']}: no reply to {command} — its price channel is carrying the prices"
@@ -1173,7 +1198,7 @@ async def _listen(
     #
     # An announcement or a gift post between price posts costs nothing: it yields no prices,
     # and a channel never sweeps for delisting, so it cannot blank the table either.
-    text = "\n".join(message.text for message in messages if message.text)
+    text = as_one_list(message.text for message in messages if message.text)
     if not text.strip():
         return
 
@@ -1292,7 +1317,6 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
 
 def staleness(session: Session) -> dict:
     """How old the freshest price for each buyer is — what the header shows."""
-    from ..infra.models import BuyerCountryPrice
 
     out: dict[str, int | None] = {}
     now = utcnow()

@@ -952,7 +952,13 @@ export const api = {
    *  the three could be entered and `notes` was not even displayed. */
   patchAccount: (
     phone: string,
-    body: Partial<{ notes: string | null; held_reason: string | null; cost_cents: number | null }>,
+    body: Partial<{
+      notes: string | null;
+      /** The note this one was typed over: what the app has added since is kept. */
+      notes_seen: string | null;
+      held_reason: string | null;
+      cost_cents: number | null;
+    }>,
   ) => request<AccountDetail>(`/accounts/${phone}`, { method: "PATCH", body: JSON.stringify(body) }),
 
   /** Retire a marker. Never deleted — `rules_version` has to stay traceable (**N4**). */

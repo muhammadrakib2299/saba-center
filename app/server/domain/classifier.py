@@ -376,3 +376,10 @@ DEFAULT_MARKERS: dict[str, list[dict]] = {
         },
     ],
 }
+
+# Cheetah's menu is TG-LioN's; ELITE's and SuperReceiver's menus are TG GET's (2026-12-26). No
+# sale with any of the three has been seen, so each starts from the wording of the bot it is built
+# like: a sentence that differs is *unknown*, which sells nothing and signs nothing out.
+DEFAULT_MARKERS["tg_cheetah"] = DEFAULT_MARKERS["tglion"]
+DEFAULT_MARKERS["elite_tg"] = DEFAULT_MARKERS["tg_get2"]
+DEFAULT_MARKERS["super_receiver"] = DEFAULT_MARKERS["tg_get2"]

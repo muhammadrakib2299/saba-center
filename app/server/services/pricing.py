@@ -332,8 +332,7 @@ def _retire_learned(session: Session, buyer: Buyer, text: str, unparsed: list[st
 
 
 #: How much of the list a reply must carry before its omissions are believed. Telegram caps a
-#: single message at 4,096 UTF-16 units and TG-Lion's list already measures 3,843 — about
-#: thirteen more countries and it splits, at which point half the buyer's countries would be
+#: single message at 4,096 characters and a longer list is split, at which point half the buyer's countries would be
 #: delisted every hour and relisted the next. A fraction, not a byte count: the app cannot tell
 #: a truncated list from a genuine withdrawal by reading it, but it can tell that a buyer who
 #: published sixty countries an hour ago and three now deserves a person before the board is

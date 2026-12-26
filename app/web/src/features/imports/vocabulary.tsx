@@ -283,7 +283,7 @@ export function verdictOf(report: ImportReport | null, scan: ImportScan | undefi
   const rejected = scan?.rejected ?? 0;
   // Admitted, and parked: a number the scan found a cloud password on is inventory that
   // cannot go out for a week, and a verdict that calls it "proved it still signs in" without
-  // saying so is the sentence that sent the operator to Active Stock to look for it.
+  // saying so is the sentence that sent the operator to *Active* to look for it.
   const locked = scan?.outcomes?.needs_2fa ?? 0;
   const parked =
     locked > 0

@@ -1220,7 +1220,7 @@ GET    /onboarding               the six steps from an empty app to selling live
                                  installation, kept whatever is connected later: the guided
                                  setup is not drawn again after it (D243). No step asks for the
                                  safety guard to be off — `live` counts the active buyers with
-                                 **both** switches on, live runs and automatic settlement, which
+                                 *Live runs* on, one switch since D266: both of its fields, which
                                  is what a live run needs since §275 (§151). `seller` and
                                  `proxy` point at their connect flows (`?connect=1`,
                                  `?tab=proxy&provider=1`)
@@ -1292,7 +1292,8 @@ PATCH  /buyers/{key}                 {active, live_runs_enabled,
                                      *Worth* cell. Blank clears it, and cleared means
                                      *use the display name* rather than *show nothing*
 POST   /buyers/{key}/pin-peer        resolves the handle once and pins the id       (B13)
-POST   /buyers/seed                  insert the four observed buyers; never overwrites
+POST   /buyers/seed                  insert the buyers the app knows; never overwrites, and
+                                     leaves out one that was deleted here
 GET    /buyers/templates             the pre-configured buyer templates the guided *Add
                                      buyer* flow offers: {key, name, description, transport,
                                      commands{}, requires_sign_out, verification_seconds}
@@ -1326,11 +1327,18 @@ POST   /buyers/{key}/countries/{iso}/open   lifts **your** close and leaves what
 until 2026-08-26 — the service function existed, no route called it, and every other write
 set it to false — so an automated live run was unreachable through the product.
 
+**`live_runs_enabled: true` sets `supports_automated_settlement` with it** (**D266**, 2026-12-26), and is
+refused whole for a buyer with no selling script. `false` leaves the second field as it is. Asking for
+`live_runs_enabled: true` and `supports_automated_settlement: false` in one request is a 409.
+
+**`POST /buyers` takes only what was said** (2026-12-26): a field that is left out comes from the template. For a
+bot the app knows, by its handle, the script, commands, transport, sign-out and waiting time are always the app's.
+
 `supports_automated_settlement` is the other half of the same pair (**D53**) and had the same
 fault for longer: not on this body, written by no route, and rendered on the Buyers page as a
 read-only tag. It cost NewOne its whole automated path — seeded manual-settlement under
 **D20**, given a real hand-over by §272, and then unreachable, because the only two ways to
-move the flag were SQLite by hand and a migration. Both switches are now on this body and
+move the flag were SQLite by hand and a migration. Both fields are on this body and
 both go through their own audited setter. A marker edit resets `live_runs_enabled` (**C1**)
 and deliberately leaves this one alone: it governs settling unattended, not the rules a dry
 run read.

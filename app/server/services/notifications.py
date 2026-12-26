@@ -591,6 +591,10 @@ def collect(session: Session) -> list[dict]:
                 BuyerCountryPrice.buyer_id == buyer.id
             )
         )
+        if newest is None and not buyer.live_runs_enabled:
+            # Added, and never priced yet: nothing has gone stale. Its card says *no prices*. Three
+            # such buyers would fill the three names below, over one whose prices really are old.
+            continue
         if newest is None or (now - newest) > window:
             stale_buyers.append(buyer.display_name)
     if stale_buyers:
@@ -1007,7 +1011,7 @@ def collect(session: Session) -> list[dict]:
                     "sweep moves them to 2FA Waiting and starts the reset."
                 ),
                 # The list it means, not the page it is on: `has_2fa` has been a filter since
-                # P0 and the notice sent the operator to an unfiltered Active Stock.
+                # P0 and the notice sent the operator to an unfiltered *Active*.
                 to="/inventory?availability=sellable&has_2fa=true",
                 count=twofa_gap,
             )

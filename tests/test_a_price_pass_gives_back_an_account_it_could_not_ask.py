@@ -65,7 +65,12 @@ async def test_the_account_that_answers_is_given_back_once_when_the_pass_is_over
 
 
 async def test_a_close_that_fails_too_is_not_the_passs_answer(env, closed, monkeypatch) -> None:
+    close = sellers._LockedSellerSession.close
+
     async def broken_twice(self) -> None:
+        # The real one gives the account back and then fails (its `finally`). Without that, the
+        # account stayed in use for every test after this one in the same process.
+        await close(self)
         raise OSError("already gone")
 
     monkeypatch.setattr(sellers._LockedSellerSession, "close", broken_twice)
@@ -74,3 +79,4 @@ async def test_a_close_that_fails_too_is_not_the_passs_answer(env, closed, monke
 
     assert any("the line broke" in error for error in report.errors)
     assert not any("already gone" in error for error in report.errors)
+    assert not sellers._seller_lock(PHONE).locked()

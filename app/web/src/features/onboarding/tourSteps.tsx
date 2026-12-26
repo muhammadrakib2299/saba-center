@@ -8,9 +8,9 @@
  *
  * Brought up to the project on 2026-10-08 (todo.md §10): the proxy account has a stop of its
  * own, between the Telegram account and the import whose scan dials through it; the Telegram
- * stop names all four buyer bots and finally has an anchor (`profile-accounts` was never on
+ * stop names the buyer bots and finally has an anchor (`profile-accounts` was never on
  * the page, so the card waited three seconds and sat centred); and *before you go live* says
- * the tick and the two switches that replaced the typed name and the rehearsal.
+ * the tick and the switch (one since D266) that replaced the typed name and the rehearsal.
  */
 
 import type { TourStep } from "../../components/tour";
@@ -73,8 +73,8 @@ export const MAIN_TOUR: TourStep[] = [
     title: "Step 4 · Inventory is the working surface",
     body: (
       <p>
-        Tick Active Stock that is proved alive and press <strong className="text-ink">Sell</strong>; every other row
-        carries its reason.
+        In <strong className="text-ink">Active</strong>, tick what is proved alive and press{" "}
+        <strong className="text-ink">Sell</strong>; every other row carries its reason.
       </p>
     ),
   },
@@ -104,8 +104,8 @@ export const MAIN_TOUR: TourStep[] = [
     title: "Buyers are configuration, not code",
     body: (
       <p>
-        <strong className="text-ink">Markers</strong> turn a buyer's replies into verdicts; two switches decide whether
-        it sells live.
+        <strong className="text-ink">Markers</strong> turn a buyer's replies into verdicts; the Live runs switch
+        decides whether runs sell to it.
       </p>
     ),
   },

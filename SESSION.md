@@ -20,13 +20,13 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | **2026-12-26:** on `dev`, on top of `240d3312` (D264 and the three Dependabot pull requests #167, #168, #169, merged), one commit, the one with this line in it, pushed on the owner's word and not merged: the export of the books and the sales CSV that adds up (**D265**, `todo.md` §51), and the four defects of the Inventory page (**D98** amended twice, `todo.md` §53). *As written on 2026-12-23:* `main` = `2d1d0945` (PR #163, merged 2026-12-22 15:43 UTC): local mode (**D261**) and the Claude Code set-up (**D262**). Its release gate passed (Python 3.12 and 3.14, web, desktop, container, secrets) and its deploy failed at *Release*, `ssh: connect to host … port 22: Connection timed out` (run `51099545601`): the server is closed. The last thing deployed is still `c807c6c0` (PR #162, 2026-12-09). `dev` was the same files as `main` at `1cde3cea`. **On top of it, three commits, pushed to `origin/dev` on the owner's word and not merged:** `b859726e`, the fixes of 2026-12-23 (`todo.md` §43, §44); `5af00fdb` (**D263**, `todo.md` §49); and the one with this line in it (**D264**, `todo.md` §50: a stock of tens of thousands, and folders as a queue). Open on GitHub, read 2026-12-23: three Dependabot pull requests (#167 electron 45.8.1, #168 web, #169 pip, with `cryptography` 50 to 51 in it). |
+| **Branch** | **2026-12-26, read from git and GitHub:** `main` = `a02d2120` (PR #174, merged that day at 03:42 UTC). `dev` is ahead of it by the commit with this line in it, pushed that evening at the owner's word: the note on the Inventory page (`todo.md` §53, 2 and 25), the tab called *Active*, and the Buyers page: three new buyers, one switch and a new card (`todo.md` §54, **D266**). On `main` since the last deploy (`c807c6c0`, PR #162, 2026-12-09): local mode and the Claude Code set-up (**D261**, **D262**; #163, 2026-12-22); the fixes of 2026-12-23 with **D263** and **D264** (#170, that evening); three Dependabot updates (#171 to #173, 2026-12-24: electron 45.8.1, web, and pip with `cryptography` 51); **D265** and the four defects of the Inventory page (**D98** amended twice; #174). **Nothing of it is deployed.** The gate of #163 passed and its deploy found no server (run `51099545601`); the gate of #174 failed at four tests (run `51891969951`; `bugs.md`, 2026-12-26, later), so its deploy was skipped. |
 | **Version** | **0.2.4** on `main` and `dev` in `app/server/__init__.py` and `desktop/package.json`, deployed on 2026-12-09 to the server that is closed since 2026-12-22, **not tagged**; its `RELEASE_NOTES` lines are written (`app/web/src/features/account/whatsNew.ts`). **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141); the website that offers it to installed apps is on the closed server too. 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0`. |
 | **Live hosts** | **None since 2026-12-22.** `center.sabamobela.com`, `hub.sabamobela.com`, `www.sabamobela.com` and `sabamobela.com` are one server (185.174.252.24, Contabo), switched off over a bill: all four time out (probed that day). The owner means to buy a server from another provider; no date. The last deploy was `c807c6c0` (run `48330333825`, 2026-12-09 15:11 UTC). A push to `main` that touches app or deploy files still starts `deploy.yml`, which has no server to reach: nothing goes to `main` until one stands. What was on the server and is not in git, and where the pieces of a new one are: `docs/OPERATIONS.md` §13. Until then the project runs from source on a PC (`start.bat`), signed in to through local mode (**D261**). |
 | **Schema** | Server SQLite: **94 revision files** (head `e7b2c4a9d615_a_large_inventory_is_read_by_an_index.py`, four indexes, D264, 2026-12-23; before it `d1a6f3c8b047`, an index, D263; the server that is closed had `c9e4a7b2d5f1`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
-| **Tests** | On this PC (Python 3.12, 2026-12-26), on the code of the commit with this line in it: 3,768 tests over 315 files, 3,540 passed, 222 skipped and six failed; 14 minutes with four workers. Four are in `tests/test_ai_on_center.py` for want of `anthropic`, which only the server installs (`test_claude_runs_a_lookup_and_answers_with_fallbacks_on`, `test_claude_is_told_to_answer_once_its_lookups_are_spent`, `test_a_claude_refusal_is_said_not_shown_as_an_answer`, `test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel`). One is the Electron version in the list of allowed install scripts, open since #167 (`bugs.md`, 2026-12-25), and **a merge to `main` stops at it**. The sixth was a test that **D98**'s change had made untrue; it was mended and its file run again by itself. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). `app/web`: 536 tests over 67 files, types, gate, contrast and build clean. `ruff check` and `ruff format --check` clean on `app/` and `tests/` (559 files); the secret scan clean; **315** `tests/test_*.py` files. On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without anything since 2026-12-23. |
-| **Next up** | **Owner, first:** ask Contabo in writing to keep the old server's disk, and copy it whole (`docs/OPERATIONS.md` §13 — the hub's keys are nowhere else). Then connect the Telegram account again (*Profile*), if it is not yet; keep the recovery key somewhere that is not this PC; buy the new server. Then close and start the app when no import runs (the database is updated then: an index of D263 and four of **D264**, and a copy of it is kept first, so the disk needs room for one more copy), **say whether the app answers with the real stock of 40,000** (nothing of D264 was seen on it), and answer the list of numbers for sale that a buyer has, on Inventory, before the next run (**D263**). Several folders are handed over together now, a line each, and are taken one after another. **Engineering, now:** see what the stricter proxy check says on the owner's PC (`todo.md` §49); a run of 40,000 made-up pairs in a running app, kept out of the temp folder this time; one answer that carries Inventory's list and its counts, so that it stops reading *Totals do not reconcile* while the stock moves; the rest of `todo.md` §50. **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
+| **Tests** | On this PC (Python 3.12, 2026-12-26, evening): 3,814 tests over 320 files, 3,583 passed, 222 skipped and nine failed; 41 minutes with three workers on a busy PC. Four of the nine were new and are explained and mended in the last entry of this file; **the suite has not been run whole since**. Five are older. Four are in `tests/test_ai_on_center.py` for want of `anthropic`, which only the server installs (`test_claude_runs_a_lookup_and_answers_with_fallbacks_on`, `test_claude_is_told_to_answer_once_its_lookups_are_spent`, `test_a_claude_refusal_is_said_not_shown_as_an_answer`, `test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel`). One is the Electron version in the list of allowed install scripts, open since #167 (`bugs.md`, 2026-12-25), and **a merge to `main` stops at it**. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). `app/web`: 568 tests over 69 files, types, gate, contrast and build clean. `ruff check` and `ruff format --check` clean on `app/` and `tests/` (565 files); the secret scan clean; **320** `tests/test_*.py` files. On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without anything since 2026-12-23. |
+| **Next up** | **Owner, now:** close the app and start it with `start.bat`, which rebuilds the page and adds the three new buyers, and look at Inventory and at Buyers; do the owner's points of `todo.md` §54 (*Check Join*, `/start` once more to Cheetah, *Sync*); approve `todo.md` §53, 3, and decide 5, 17 and 22. **Owner, first of the rest:** ask Contabo in writing to keep the old server's disk, and copy it whole (`docs/OPERATIONS.md` §13 — the hub's keys are nowhere else). Then connect the Telegram account again (*Profile*), if it is not yet; keep the recovery key somewhere that is not this PC; buy the new server. Then close and start the app when no import runs (the database is updated then: an index of D263 and four of **D264**, and a copy of it is kept first, so the disk needs room for one more copy), **say whether the app answers with the real stock of 40,000** (nothing of D264 was seen on it), and answer the list of numbers for sale that a buyer has, on Inventory, before the next run (**D263**). Several folders are handed over together now, a line each, and are taken one after another. **Engineering, now:** the four tests that fail on GitHub and stop a merge (`bugs.md`, 2026-12-26, later); see what the stricter proxy check says on the owner's PC (`todo.md` §49); a run of 40,000 made-up pairs in a running app, kept out of the temp folder this time; one answer that carries Inventory's list and its counts, so that it stops reading *Totals do not reconcile* while the stock moves; the rest of `todo.md` §50. **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
 
 ---
 
@@ -29389,3 +29389,81 @@ The *Branch* row above still names the commits as they were before this day's tw
 - **Not done.** Nothing was merged to `main`, tagged or deployed, and the app was not started. The Electron
   version in the list of allowed install scripts is still open.
 - **Leaves open.** The owner's: `todo.md` §53, 2 (to approve), 5, 17 and 22 (to decide).
+
+## 2026-12-26 — A note is kept or thrown away by one rule, and a tab is called *Active*
+
+- **Asked.** By the owner, who runs the app from `D:\saba-center` with `start.bat`: check the open list and say
+  what is on it, for the Inventory page; then number 2 of `todo.md` §53. On the way: look at the last commits,
+  and at four buyers' chats on the owner's own Telegram, to understand the work better; and call the tab *Active
+  Stock* just *Active*.
+- **Done, the note** (`todo.md` §53, 2; **D73**, an addition). The table's cell and the panel's *Note* tab ask one
+  hook, `useNoteDraft.ts`: only Escape and *Cancel* throw away what was typed, and every other way out saves it,
+  once. A line the app wrote in the note meanwhile is kept: the save says what it was typed over, and the server
+  puts the two together (`domain/notes.py`). A refused save keeps the words and says so. The cursor is in the box,
+  after the last word.
+- **Done, the name.** The tab, the state filter and its chip, the words under *Views*, the help, the tour and the
+  switch *Clear an account as it joins Active*. The stamp on a row still says *sellable*. The comments and the
+  documents that name the tab went with it; older entries were left as they are.
+- **Done, the records.** They said that `dev` was not merged. It is: everything to `21af0d2b` is on `main` since
+  03:42 UTC (#174). `docs/UI-UX.md` still described the note's cell as one line that is read-only for a longer note.
+- **Checked.** A failing test first for each: `useNoteDraft.test.mjs` (23 tests, the real React),
+  `tests/test_a_saved_note_keeps_the_line_the_app_wrote_meanwhile.py` (6) and
+  `tests/test_the_tab_over_sellable_stock_is_called_active.py` (4). Every way out of a note was clicked through by a
+  script on a copy of the app with made-up accounts and no network, on the page as it was and on the mended one:
+  23 cases, no error in the page. That was before the review; its points are held by tests. The suites are under
+  the next entry, on the code of both.
+- **Found on the way.** By reading the change again: a refused note opened in both editors left the table's box
+  stuck. By watching the cell frame by frame: the old words came back for 70 ms after a save. By a review with fresh
+  eyes: a note saved because its row went away deleted the line the app had just written, refused words could come
+  back after they had been thrown away, and a save waited for a network that the server on this PC does not need.
+  All were new with this change, and are mended with a test each. Older, and left open: `todo.md` §53, 24.
+- **Read, and nothing done to it.** The pipeline of #174 failed at four tests (`bugs.md`, 2026-12-26, later). In
+  the four chats: a buyer answers about an hour after the hand-over and several answers at once, which is when a
+  line comes into a note that somebody has open. What TG GET says of a number with another device signed in is under
+  §53, 5. Nothing was sent, and no number or code from the chats is written here.
+- **Not done.** Nothing was committed, merged, tagged or deployed. The owner's app was not restarted, and its data
+  was not touched. It shows the change after the next start with `start.bat`.
+- **Leaves open.** The owner's: `todo.md` §53, 3 (to approve), 5, 17 and 22 (to decide), and whether to commit.
+
+## 2026-12-26 — Three new buyers, one switch for live runs, and a new card
+
+- **Asked.** By the owner: add `@TgCheetahAPI_bot`, `@ELITETGBOT` and `@SuperReceiverBot` on the Buyers page; look
+  through the data and the conversations of the three Telegram accounts they connected, and mend what is found; and
+  draw the buyer's card again, with *Live runs* and *Auto-settle* as one switch.
+- **Read first.** The three bots in the owner's own Telegram, with their leave: their menus, the one answer each to
+  `/start`, and the posts of two price channels (`docs/BUYERS.md` §4c). The app's log. `app.db` was not opened, and the
+  conversations inside the app were not seen: the page asks for the owner's sign-in.
+- **Done, the buyers.** Three seeds, so they are in the list at the next start: pinned, with script, markers and price
+  channels, live runs off. Two channel formats are read. A bot that says *join the channel first* is sent no number.
+  A template is made from its buyer's seed. A buyer that was deleted stays deleted, and one that is there under
+  another key is not added twice.
+- **Done, the switch** (**D266**). One press gives a run the leave to sell and to settle, after a question that names
+  both. Off stops new runs only.
+- **Done, the card** (`docs/UI-UX.md` §4.6). One word for its state, the figures with their meaning under them, one
+  switch, and Pause and Delete behind ⋯. No buyer is hidden any more.
+- **Done, from the log.** TG-LioN's price list was taken for cut off at every pass, because a flag was counted as four
+  characters; a country it had stopped buying kept its price.
+- **Done, on Prices.** Seven buyers under their full names pushed *Best* off a 1500 px screen. The columns carry the
+  short names now, with the full one on the heading, and the table fits.
+- **Done, from a review with fresh eyes.** It found no way for the change to send a number, sign an account out or
+  book a sale that did not happen before. It found eight smaller things, in `bugs.md`, and all are mended.
+- **Checked.** A failing test first for each; the review's were proved by putting the old code back, in memory. The
+  page was opened and pressed by a script on a scratch copy with
+  made-up accounts and no network: light, dark and 420 px wide, the switch on and off with what the server then
+  held, the menu, pause, *Add buyer*; no error in the page. The web suite: 568 tests over 69 files, the types, the
+  style gate, the contrast and the build. The whole Python suite: 3,814 tests over 320
+  files, 3,583 passed, 222 skipped and nine failed, in 41 minutes with three workers beside another project's tests.
+  Five of the nine fail here since before (four want `anthropic`, one is the Electron version). The other four:
+  - `test_a_wait_at_one_buyers_menu_is_that_buyers_and_the_pass_goes_on` was right: a new buyer was excused a wait that
+    Telegram asks for. The rule is narrower now, with a test of three cases.
+  - Two in `tests/test_a_dead_read_is_written_on_the_row.py` failed only after another file in the same process: an older
+    test left the account's lock taken. That test is mended; the app gives the lock back.
+  - `test_the_check_prints_the_version_and_nothing_else[tag]` ran out of its 60 seconds on the busy PC.
+
+  After that the 17 files that touch the last change were run again, 312 tests: the Electron one and the two above failed,
+  and the two passed once the lock was mended. **The whole suite was not run again on the last two small changes.**
+- **`start.bat` was asked about and not changed.** Its own check finds the page older than its source and builds it; there is no
+  new package and no change to the database.
+- **Not done.** Nothing was sent to a buyer, merged or deployed. The owner's data was not touched. No sale with
+  the three has been seen, so their script and wording are those of the bots they are built like.
+- **Leaves open.** `todo.md` §54: the owner joins, asks and syncs; the first sale to each by hand.

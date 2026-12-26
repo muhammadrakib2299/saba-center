@@ -6008,3 +6008,90 @@ first. The whole list, with what is still open, is `todo.md` §53; the reasons a
 - **RESOLVED, low — the date filters and *Imported today* counted days in UTC,** and the table shows the
   PC's own day. *Fix:* the page sends the first and the last moment of the PC's day (`edgeOfDay`, `daysAgo`,
   `inventoryFilters.ts`). `inventoryFilters.test.mjs`.
+
+## 2026-12-26 (later) — the Inventory page: a note saved when it was thrown away, and lost when it was kept
+
+`todo.md` §53, 2. Every way out of a note was clicked through on a copy of the app with made-up accounts, before
+the change and after it. The rules are one hook now, `useNoteDraft.ts`, and `useNoteDraft.test.mjs` runs it with
+the real React (23 tests; of the first thirteen, nine failed on the rules as they were).
+
+- **RESOLVED, medium — Escape in the table's *Note* cell saved the half-typed text over the old note.** *Cause:*
+  Escape put the old note back and then took the focus out of the box. Both happen before anything is drawn
+  again, so the save on blur still read the typed words. *Fix:* the words are held where the second event sees
+  what the first one did.
+- **RESOLVED, medium — a note typed in the side panel and not saved was gone without a word:** another tab, the
+  ✕, a click outside, Escape outside the box. *Cause:* when *Save* and *Cancel* were added to it, the save on
+  blur was taken out, and nothing took its place (`3d0a107f`). Its comment still said *saved on blur*. *Fix:* the
+  editor saves what is in it when it goes away.
+- **RESOLVED, medium — saving a note deleted a line the app had written in it since the box was opened.** Found
+  while mending the two. A buyer's answer comes about an hour after the hand-over, and is such a line (**D73**).
+  In the table it took no typing: a click into the note and out of it was enough. *Cause:* the box was sent as
+  the whole note. *Fix:* a save says which note it was typed over, and the server keeps every line added since
+  (`domain/notes.py`, `tests/test_a_saved_note_keeps_the_line_the_app_wrote_meanwhile.py`). An unchanged box is
+  not saved. *The first fix was in the page and was wrong:* a check that comes back dead writes its line and takes
+  the row away in one step, so the box was saved before the page had read the line, and deleted it.
+- **RESOLVED, low — a save that was refused threw the typed words away.** *Fix:* they stay in the box, or for the
+  number's next editor until the page is reloaded, and the message says so.
+- **RESOLVED, low — the pencil opened the box without the cursor in it,** so what was typed next went nowhere. In
+  the table the cursor stood before the first word. *Cause:* `autoFocus` acts once, when the box is first drawn.
+  *Fix:* `cursorAtTheEnd`, for both.
+- **OPEN, low — a press inside the side panel that is let go outside it closes the panel** (`todo.md` §53, 24).
+- **RESOLVED, low — with the network off, a note stood in a grey box and was never sent.** *Cause:* react-query
+  holds a request back while the browser says there is no network, and the server is on this PC. *Fix:*
+  `networkMode: "always"` for every request of the page (`api/queryDefaults.ts`).
+- **OPEN, medium — four tests fail on GitHub, and a merge to `main` stops at them.** Read from the pipeline of
+  pull request #174 (run `51891969951`, `a02d2120`), the same four on Python 3.12 and 3.14; 3,748 passed and 16
+  were skipped. Not looked into yet, except the last, which has been open since #167 (2026-12-25):
+  - `tests/test_a_dead_read_is_written_on_the_row.py::test_a_dead_session_is_written_down_and_the_reconnect_is_not_refused`
+  - `tests/test_a_dead_read_is_written_on_the_row.py::test_a_network_failure_changes_nothing`
+  - `tests/test_an_exit_is_healthy_only_when_telegram_answers_through_it.py::test_an_exit_that_only_opens_a_connection_is_not[resets-the connection broke]`
+  - `tests/test_the_installer_is_built_the_same_way_twice.py::test_an_install_script_is_allowed_at_the_version_the_lock_installs`
+
+## 2026-12-26 (evening) — the buyers: three bots the app had wrong, and a price list taken for cut
+
+The owner asked for three new buyers, connected three accounts and asked for the data to be checked. The bots were
+read in the owner's own Telegram, the rest in `data/logs/app.jsonl`. `app.db` was not opened.
+
+- **RESOLVED, high — a bot that wants its channel joined first was sent the number all the same.** ELITE and
+  SuperReceiver answer `/start` with *You must subscribe …* or *You must joined this channels …*. No marker and no
+  event knew the sentence, and any answer ends the wait for the prompt. *Fix:* it is read as *the buyer is taking
+  nothing* (`EventKind.UNAVAILABLE`), so the run stops before the number. Not one was lost: neither had been sold to.
+- **RESOLVED, medium — the price channels of both were unreadable.** SuperReceiver's posts gave no price and no
+  complaint either. *Fix:* both shapes (`tests/test_the_prices_of_elite_and_super_receiver_are_read.py`).
+- **RESOLVED, medium — *Add buyer* set all three up wrongly.** Written in October, before anybody had opened them:
+  Cheetah without a price command and *not signed out*, which TG-LioN's kind does not pay for; the other two as
+  BOT - STAR, with a `/coin` neither has. *Cause:* two of the templates were copies that had drifted from the
+  buyers they copy, as BOT - STAR's had (2026-12-09). *Fix:* a template is made from its buyer's seed, and a known
+  bot is set up from its own, whichever way it is added.
+- **RESOLVED, medium — TG-LioN's price list was taken for cut off, at every pass.** 11 times in the log. A list that
+  is cut proves nothing about a country that is not in it, so a country TG-LioN had stopped buying kept its last
+  price. *Cause:* Telegram's limit was counted in UTF-16 units, where a flag is four and not two characters. One
+  message of 4,228 units shows that the limit of 4,096 is not in those. *Fix:* characters are counted
+  (`tests/test_a_price_list_in_two_messages_is_read_whole.py`).
+- **RESOLVED, low — a known buyer that was deleted was back at the next start.** *Fix:* the deletion is in the audit
+  trail, and is asked.
+- **RESOLVED, low — a buyer the chosen account does not reach was hidden** behind *N hidden* in small print. *Fix:* it
+  stands under the others, and says what to do.
+- **RESOLVED, medium — a buyer added from the page had no price command.** The request filled in *no commands* and
+  *no sign-out* for whatever was not said, and those won over the template's. A known bot could be saved as one
+  that needs no sign-out, and it pays only after one. *Fix:* only what was said is passed on, and for a known bot the
+  policies are the app's own.
+- **RESOLVED, medium — a post that was not read gave its quantity to the country of the post before.** The posts are
+  joined, and the memory of the parser crossed from one to the next: *Stock: 0* closed a country that is open for 24
+  hours, and a header without a price took the next post's. *Fix:* `as_one_list`, and whatever is not read ends the
+  memory. Found by a review; no post seen so far has the shape.
+- **RESOLVED, medium — found before it was shipped: three new buyers would have turned every price pass red.** One
+  error marks a pass FAILED, and these answer nothing until their channel is joined. The bell would have called their
+  prices stale from the first start, over a buyer whose prices really are. *Fix:* a buyer that never gave a price is
+  a skip.
+- **RESOLVED, low — with seven buyers, *Best* on the Prices page was off the screen at 1500 px.** New with this change.
+  *Fix:* the columns are headed with the short names, which are there for narrow columns. Held by `buyerWords.test.mjs`.
+- **RESOLVED, low — `live_runs_enabled: true` with `supports_automated_settlement: false` ended with both on.** The
+  *no* is the leave to sign accounts out. *Fix:* the request is refused.
+- **RESOLVED, low — two tests failed or passed by which file ran before them.** `test_a_dead_read_is_written_on_the_row.py`
+  after `test_a_price_pass_gives_back_an_account_it_could_not_ask.py`, in one process: *in use by something else*. The
+  second replaced the whole `close` with one that only fails, so the account's lock was never given back. The app's own
+  `close` gives it back when it fails. *Fix:* the test calls the real one first, and checks the lock.
+- **OPEN, low — one *database is locked* gave 22 lines of `jobs.due_failed` in one second** (2026-12-25 16:41). The
+  next minute was fine. The pass goes on with a session that is already broken (`todo.md` §52, 10).
+- **NOT OURS — the proxy provider refused five times because the PC's clock was wrong.** It has been put right.

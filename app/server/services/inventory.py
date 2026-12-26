@@ -638,7 +638,7 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
         flt, availability=(), disposition=(), undispositioned=None, twofa_waiting=None
     )
     av_labels = {
-        "sellable": "Active Stock",
+        "sellable": "Active",
         "unverified": "Unverified",
         "locked_2fa": "2FA Waiting",
         "held": "Held",

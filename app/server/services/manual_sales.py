@@ -58,6 +58,17 @@ ENTRY_HINTS: dict[str, str] = {
     "newone": "Open @Virtual_Nuumberr_bot → Open App → “＋ Sell account”, then enter the number.",
 }
 
+
+def entry_hint(buyer) -> str:
+    """How a number is handed to this buyer: in words of its own, or read off its script."""
+    if buyer.key in ENTRY_HINTS:
+        return ENTRY_HINTS[buyer.key]
+    first = next((s.get("text") for s in buyer.dialogue or [] if s.get("step") == "send"), None)
+    if first:
+        return f"Open {buyer.bot_handle}, send {first}, then the number."
+    return f"Open {buyer.bot_handle} and submit the number."
+
+
 #: What a hand-sale may start from. **`OFFERED` is not on this list**, and its absence is the
 #: point: an `offered` account is one an automated run is already talking to a buyer about, so
 #: selling it by hand books two sales for one number and signs out a session the run still
@@ -862,7 +873,7 @@ def preview(session: Session, phone: str, buyer_key: str, *, sign_out: bool) -> 
             {"key": check.key, "label": check.label, "ok": check.ok, "detail": check.detail}
             for check in health.checks
         ],
-        "entry_hint": ENTRY_HINTS.get(buyer.key, f"Open {buyer.bot_handle} and submit the number."),
+        "entry_hint": entry_hint(buyer),
         "phone": account.phone,
         "phone_masked": mask(account.phone),
         "country_iso": account.country_iso,

@@ -6,13 +6,12 @@
  * and safe ledger-protected deletion.
  */
 
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   api,
   type BuyerCreateInput,
-  type BuyerSource,
   type BuyerSummary,
   type BuyerTemplate,
   type MarkerRow,
@@ -28,13 +27,10 @@ import {
   Callout,
   Checkbox,
   ConfirmDialog,
-  CopyButton,
   Drawer,
-  Dropdown,
   EmptyState,
   Field,
   Grid,
-  IconButton,
   Modal,
   Page,
   PageFill,
@@ -44,35 +40,20 @@ import {
   RelativeTime,
   Segmented,
   SkeletonText,
-  Toggle,
   cx,
   humanWindow,
   inputClass,
-  money,
   problemOf,
   selectClass,
   useTicker,
 } from "../../components/ui";
 import { Stepper } from "../../components/stepper";
 import { Tooltip } from "../../components/tooltip";
+import { BuyerCard } from "./BuyerCard";
+import { byReach, isKnownBot, presetsFor } from "./buyerWords";
+import { invalidateBuyerEcosystem } from "./ecosystem";
 
 const KINDS = ["sold", "duplicate", "failed", "rejected", "blocked", "needs_2fa", "country_full"];
-
-/**
- * Invalidate all queries across the application that depend on buyer configuration,
- * including the Prices Matrix, Sell Overview calculations, Dashboard valuations,
- * and Run candidate options.
- */
-export function invalidateBuyerEcosystem(queryClient: ReturnType<typeof useQueryClient>) {
-  queryClient.invalidateQueries({ queryKey: ["buyers"] });
-  queryClient.invalidateQueries({ queryKey: ["prices"] });
-  queryClient.invalidateQueries({ queryKey: ["sell-overview"] });
-  queryClient.invalidateQueries({ queryKey: ["dashboard"] });
-  queryClient.invalidateQueries({ queryKey: ["sales-summary"] });
-  queryClient.invalidateQueries({ queryKey: ["runs"] });
-  queryClient.invalidateQueries({ queryKey: ["onboarding"] });
-  queryClient.invalidateQueries({ queryKey: ["notifications"] });
-}
 
 export function BuyersPage() {
   useTicker(60_000);
@@ -96,17 +77,29 @@ export function BuyersPage() {
   const fromAccount = pickedAccount ?? defaultAccount?.phone ?? "";
   const setFromAccount = setPickedAccount;
 
-  const rows = useMemo(
-    () =>
-      (buyers.data ?? []).filter(
-        (buyer) =>
-          !fromAccount || buyer.sources.some((source) => source.phone === fromAccount),
-      ),
+  const all = buyers.data ?? [];
+  const { reached, others } = useMemo(
+    () => byReach(buyers.data ?? [], fromAccount),
     [buyers.data, fromAccount],
   );
+  const account = accounts.find((row) => row.phone === fromAccount);
 
-  const all = buyers.data ?? [];
-  const reachable = all.filter((buyer) => buyer.sources.length > 0).length;
+  const cards = (list: BuyerSummary[]) => (
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
+      {list.map((buyer) => (
+        <BuyerCard
+          key={buyer.key}
+          buyer={buyer}
+          selectedAccount={fromAccount}
+          onMarkers={() => setMarkerBuyerKey(buyer.key)}
+          onDetails={() => setDetailsBuyer(buyer)}
+          onHealth={() => setHealthBuyer(buyer)}
+          onEdit={() => setEditBuyer(buyer)}
+          onDelete={() => setDeleteBuyerCandidate(buyer)}
+        />
+      ))}
+    </div>
+  );
 
   return (
     <Page>
@@ -133,7 +126,7 @@ export function BuyersPage() {
             <span className="w-[240px] shrink-0">
               <select
                 className={selectClass}
-                aria-label="Show buyers reachable through"
+                aria-label="Show the trading of"
                 value={fromAccount}
                 onChange={(event) => setFromAccount(event.target.value)}
               >
@@ -171,15 +164,11 @@ export function BuyersPage() {
               <span />
             </Panel>
           </div>
-        ) : rows.length === 0 ? (
+        ) : all.length === 0 ? (
           <div className="p-3 sm:p-4">
             <EmptyState
-              title={fromAccount ? "No buyer matches" : "No buyers configured"}
-              hint={
-                fromAccount
-                  ? "None through that account — choose Any account"
-                  : "Add your first buyer bot"
-              }
+              title="No buyers configured"
+              hint="Add your first buyer bot"
               icon={<Icon.Buyers size={22} {...ICON} />}
               action={
                 <Button variant="primary" onClick={() => setAddModalOpen(true)}>
@@ -192,39 +181,20 @@ export function BuyersPage() {
         ) : (
           <div data-tour="buyers-grid" className="flex flex-col flex-1 min-h-0">
             <div className="flex-1 space-y-3 p-3 sm:space-y-4 sm:p-4">
-              {all.length > 0 && reachable === 0 && (
-                <Callout tone="warn">No connected account has been scanned yet — nothing is proven reachable</Callout>
+              {reached.length > 0 && cards(reached)}
+              {others.length > 0 && (
+                <section aria-labelledby="buyers-not-reached" className="space-y-3">
+                  <div>
+                    <h2 id="buyers-not-reached" className="text-sm font-medium text-ink">
+                      Not reached through {account ? accountName(account) : "this account"}
+                    </h2>
+                    <p className="text-sm text-muted">
+                      Open the bot in that Telegram account and press Start, then sync the account under Connects
+                    </p>
+                  </div>
+                  {cards(others)}
+                </section>
               )}
-
-              {pickedAccount === null && defaultAccount && rows.length < all.length && (
-                <p className="text-sm text-muted">
-                  Reachable through {defaultAccount.label || defaultAccount.phone_masked} ·{" "}
-                  {all.length - rows.length} hidden ·{" "}
-                  <button
-                    type="button"
-                    className="font-medium text-accent hover:underline"
-                    onClick={() => setPickedAccount("")}
-                  >
-                    Show every buyer
-                  </button>
-                </p>
-              )}
-
-
-              <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-3">
-                {rows.map((buyer) => (
-                  <BuyerCard
-                    key={buyer.key}
-                    buyer={buyer}
-                    selectedAccount={fromAccount}
-                    onMarkers={() => setMarkerBuyerKey(buyer.key)}
-                    onDetails={() => setDetailsBuyer(buyer)}
-                    onHealth={() => setHealthBuyer(buyer)}
-                    onEdit={() => setEditBuyer(buyer)}
-                    onDelete={() => setDeleteBuyerCandidate(buyer)}
-                  />
-                ))}
-              </div>
             </div>
           </div>
         )}
@@ -233,6 +203,7 @@ export function BuyersPage() {
       {/* Guided Add Buyer Wizard */}
       {addModalOpen && (
         <AddBuyerModal
+          buyers={all}
           onClose={() => setAddModalOpen(false)}
           onCreated={() => {
             invalidateBuyerEcosystem(queryClient);
@@ -284,167 +255,15 @@ export function BuyersPage() {
 }
 
 // ======================================================================
-// BuyerCard Component
-// ======================================================================
-
-function BuyerCard({
-  buyer,
-  selectedAccount,
-  onMarkers,
-  onDetails,
-  onHealth,
-  onEdit,
-  onDelete,
-}: {
-  buyer: BuyerSummary;
-  selectedAccount: string;
-  onMarkers: () => void;
-  onDetails: () => void;
-  onHealth: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const toggleActive = useMutation({
-    mutationFn: () => api.patchBuyer(buyer.key, { active: !buyer.active }),
-    onSuccess: (updated) => {
-      invalidateBuyerEcosystem(queryClient);
-      toast.success(updated.active ? "Buyer active" : "Buyer paused", updated.display_name);
-    },
-    onError: (err) => toast.error("Could not update status", problemOf(err)?.detail),
-  });
-
-  const mine = selectedAccount
-    ? ((buyer.sales_by_account ?? []).find((row) => row.phone === selectedAccount) ?? {
-        sales: 0,
-        revenue_cents: 0,
-        revenue_display: "$0.00",
-        offers: 0,
-      })
-    : null;
-
-  const book = selectedAccount
-    ? ((buyer.their_books ?? []).find((row) => row.seller_phone === selectedAccount) ?? null)
-    : {
-        seller_phone: null,
-        seller_label: null,
-        account_id: buyer.their_account_id,
-        balance_cents: buyer.their_balance_cents,
-        sold_count: buyer.their_sold_count,
-        unverified_count: buyer.their_unverified_count,
-        rank: buyer.their_rank,
-        fetched_at: buyer.their_balance_at,
-      };
-
-  const isConnected = buyer.sources.length > 0 && buyer.peer_id !== null;
-  const isUnpinned = buyer.peer_id === null;
-  const facts = [
-    buyer.transport.replace(/_/g, " "),
-    buyer.verification_seconds ? `${humanWindow(buyer.verification_seconds)} window` : "no window",
-    buyer.requires_sign_out ? "sign-out required" : "",
-    buyer.requires_2fa_password ? "wants the 2FA password" : "",
-    book?.balance_cents != null ? `balance ${money(book.balance_cents)}` : "",
-  ].filter(Boolean);
-  const figures: [string, ReactNode, string][] = [
-    ["Sales", mine ? mine.revenue_display : buyer.revenue_display, `${mine ? mine.sales : buyer.sales_count} sales`],
-    ["Offers", String(mine ? mine.offers : buyer.offers_count), `${buyer.refused_count} refused`],
-    [
-      "Prices",
-      String(buyer.price_countries),
-      buyer.best_price_cents !== null ? `countries · up to ${money(buyer.best_price_cents)}` : "no quotes",
-    ],
-    ["24 h", String(buyer.lately_messages), buyer.lately_sold ? `messages · ${buyer.lately_sold} sold` : "messages"],
-  ];
-
-  return (
-    <Panel
-      title={buyer.display_name}
-      meta={
-        <span className="inline-flex items-center gap-1">
-          <span className="font-mono">{buyer.bot_handle}</span>
-          <CopyButton value={buyer.bot_handle} label="Copy the handle" size="sm" />
-        </span>
-      }
-      icon={<Icon.Buyers {...ICON} />}
-      className={cx(!buyer.active && "bg-sunken")}
-      actions={
-        <span className="flex items-center gap-1.5">
-          {isConnected ? (
-            <Pill value="connected" kind="plain" tone="good" />
-          ) : isUnpinned ? (
-            <Pill value="unpinned" kind="plain" tone="warn" title="No pinned peer yet" />
-          ) : (
-            <Pill value="no route" kind="plain" tone="neutral" />
-          )}
-          <button
-            type="button"
-            onClick={() => toggleActive.mutate()}
-            disabled={toggleActive.isPending}
-            aria-label={buyer.active ? "Pause this buyer" : "Activate this buyer"}
-          >
-            <Pill
-              value={buyer.active ? "active" : "paused"}
-              kind="plain"
-              dot
-              tone={buyer.active ? "good" : "neutral"}
-              title={buyer.active ? "Press to pause" : "Press to activate"}
-            />
-          </button>
-        </span>
-      }
-      footer={
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-          <span className="flex items-center gap-0.5">
-            <IconButton size="sm" label="Configure" onClick={onEdit}>
-              <Icon.SlidersHorizontal {...ICON} />
-            </IconButton>
-            <IconButton size="sm" label="Markers" onClick={onMarkers}>
-              <Icon.Filter {...ICON} />
-            </IconButton>
-            <IconButton size="sm" label="Details" onClick={onDetails}>
-              <Icon.Info {...ICON} />
-            </IconButton>
-            <IconButton size="sm" label="Health check" onClick={onHealth}>
-              <Icon.Activity {...ICON} />
-            </IconButton>
-          </span>
-          <LiveRunsSwitch buyer={buyer} />
-          <SettlementSwitch buyer={buyer} />
-          <IconButton size="sm" tone="danger" label="Delete or deactivate" onClick={onDelete} className="ml-auto">
-            <Icon.Delete {...ICON} />
-          </IconButton>
-        </div>
-      }
-    >
-      <div className="space-y-3">
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {figures.map(([name, value, sub]) => (
-            <div key={name} className="min-w-0">
-              <dt className="text-xs text-muted">{name}</dt>
-              <dd className="truncate font-mono text-lg text-ink">
-                <Tooltip tip={sub}>
-                  <span>{value}</span>
-                </Tooltip>
-              </dd>
-            </div>
-          ))}
-        </dl>
-        <p className="truncate text-sm text-muted">{facts.join(" · ")}</p>
-        <SourceStrip sources={buyer.sources} />
-      </div>
-    </Panel>
-  );
-}
-
-// ======================================================================
 // AddBuyerModal Component (Guided 4-Step Wizard)
 // ======================================================================
 
 function AddBuyerModal({
+  buyers,
   onClose,
   onCreated,
 }: {
+  buyers: BuyerSummary[];
   onClose: () => void;
   onCreated: () => void;
 }) {
@@ -463,7 +282,7 @@ function AddBuyerModal({
     short_name: "",
     transport: "bot_chat",
     template_key: "tglion",
-    requires_sign_out: false,
+    requires_sign_out: true,
     requires_2fa_password: false,
     verification_seconds: null,
     channel: "",
@@ -484,53 +303,9 @@ function AddBuyerModal({
 
   const templates = templatesQuery.data ?? [];
 
-  // Preset quick configurations
-  const applyPreset = (preset: "cheetah" | "elite" | "super") => {
-    if (preset === "cheetah") {
-      setForm((prev) => ({
-        ...prev,
-        template_key: "tglion",
-        key: "tg_cheetah",
-        display_name: "TG Cheetah Bot",
-        bot_handle: "@TgCheetahAPI_bot",
-        short_name: "Cheetah",
-        transport: "bot_chat",
-        requires_sign_out: false,
-        requires_2fa_password: false,
-        verification_seconds: null,
-        notes: "Automated account selling via @TgCheetahAPI_bot (/sell protocol).",
-      }));
-    } else if (preset === "elite") {
-      setForm((prev) => ({
-        ...prev,
-        template_key: "botstar",
-        key: "elite_tg",
-        display_name: "Elite TG Bot",
-        bot_handle: "@ELITETGBOT",
-        short_name: "Elite",
-        transport: "bot_chat",
-        requires_sign_out: true,
-        requires_2fa_password: false,
-        verification_seconds: null,
-        notes: "Direct receiver protocol matching @ELITETGBOT. Requires sign-out upon receipt.",
-      }));
-    } else if (preset === "super") {
-      setForm((prev) => ({
-        ...prev,
-        template_key: "botstar",
-        key: "super_receiver",
-        display_name: "Super Receiver Bot",
-        bot_handle: "@SuperReceiverBot",
-        short_name: "SuperRecv",
-        transport: "bot_chat",
-        requires_sign_out: true,
-        requires_2fa_password: false,
-        verification_seconds: null,
-        notes: "Direct receiver protocol matching @SuperReceiverBot. Requires sign-out upon receipt.",
-      }));
-    }
-    setStep(2);
-  };
+  // Only the names: the server knows these bots by their handle and sets them up itself.
+  const presets = presetsFor(buyers);
+  const known = isKnownBot(form.bot_handle);
 
   const selectTemplate = (tmpl: BuyerTemplate) => {
     setForm((prev) => ({
@@ -549,7 +324,7 @@ function AddBuyerModal({
         toast.error("Missing fields", "Key, display name and bot handle are required");
         return;
       }
-      setStep(3);
+      setStep(known ? 4 : 3);
     } else if (step === 3) {
       setStep(4);
     }
@@ -567,7 +342,7 @@ function AddBuyerModal({
             {step > 1 && (
               <Button
                 variant="ghost"
-                onClick={() => setStep((s) => (s - 1) as 1 | 2 | 3 | 4)}
+                onClick={() => setStep((s) => (known && s === 4 ? 2 : s - 1) as 1 | 2 | 3 | 4)}
                 disabled={createMutation.isPending}
               >
                 <Icon.ChevronLeft size={12} {...ICON} />
@@ -605,39 +380,29 @@ function AddBuyerModal({
         {/* Step 1: Select Template */}
         {step === 1 && (
           <div className="space-y-3">
-            <div>
-              <p className="mb-2 text-sm font-medium text-muted">Presets</p>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => applyPreset("cheetah")}
-                  className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
-                >
-                  <span className="font-semibold text-xs text-ink">@TgCheetahAPI_bot</span>
-                  <span className="text-2xs text-muted mt-0.5">Cheetah /sell Protocol</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => applyPreset("elite")}
-                  className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
-                >
-                  <span className="font-semibold text-xs text-ink">@ELITETGBOT</span>
-                  <span className="text-2xs text-muted mt-0.5">Direct Receiver Protocol</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => applyPreset("super")}
-                  className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
-                >
-                  <span className="font-semibold text-xs text-ink">@SuperReceiverBot</span>
-                  <span className="text-2xs text-muted mt-0.5">Direct Receiver Protocol</span>
-                </button>
+            {presets.length > 0 && (
+              <div>
+                <p className="mb-2 text-sm font-medium text-muted">Known bots that are not in the list</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset.key}
+                      type="button"
+                      onClick={() => {
+                        setForm((prev) => ({ ...prev, ...preset }));
+                        setStep(2);
+                      }}
+                      className="press motion-fast flex flex-col items-start rounded-control border border-line bg-surface p-2.5 text-left hover:border-accent hover:bg-accent-soft"
+                    >
+                      <span className="font-semibold text-xs text-ink">{preset.display_name}</span>
+                      <span className="mt-0.5 font-mono text-2xs text-muted">{preset.bot_handle}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
-            <div className="pt-2 border-t border-line">
+            <div className={cx(presets.length > 0 && "border-t border-line pt-2")}>
               <p className="text-sm font-medium text-muted">Every protocol</p>
               <div className="grid gap-2 mt-2">
                 {templates.map((tmpl) => (
@@ -747,9 +512,11 @@ function AddBuyerModal({
                 value={String(form.verification_seconds ?? 0)}
                 onChange={(next) => setForm({ ...form, verification_seconds: next === "0" ? null : Number(next) })}
                 options={[
-                  { value: "0", label: "Immediate" },
-                  { value: "3600", label: "1 hour" },
-                  { value: "21600", label: "6 hours" },
+                  { value: "0", label: "Not said" },
+                  ...[3600, 21600, form.verification_seconds ?? 0]
+                    // The template's own window beside the two common ones: 18 hours for TG-LioN's.
+                    .filter((seconds, index, list) => seconds > 0 && list.indexOf(seconds) === index)
+                    .map((seconds) => ({ value: String(seconds), label: humanWindow(seconds) })),
                 ]}
               />
             </Field>
@@ -777,7 +544,7 @@ function AddBuyerModal({
               />
             </Field>
 
-            <Callout tone="info">Live runs and auto-settle start off; turn them on from the card</Callout>
+            <Callout tone="info">Live runs start off; turn them on from the card</Callout>
           </div>
         )}
 
@@ -802,24 +569,33 @@ function AddBuyerModal({
                   <span className="text-faint">Short Name:</span>{" "}
                   <span className="text-ink">{form.short_name || "None"}</span>
                 </div>
-                <div>
-                  <span className="text-faint">Transport:</span>{" "}
-                  <span className="text-ink">{form.transport}</span>
-                </div>
-                <div>
-                  <span className="text-faint">Template:</span>{" "}
-                  <span className="text-ink">{form.template_key}</span>
-                </div>
-                <div>
-                  <span className="text-faint">Sign-out required:</span>{" "}
-                  <span className="text-ink">{form.requires_sign_out ? "Yes" : "No"}</span>
-                </div>
-                <div>
-                  <span className="text-faint">Verification:</span>{" "}
-                  <span className="text-ink">
-                    {form.verification_seconds ? humanWindow(form.verification_seconds) : "Immediate"}
-                  </span>
-                </div>
+                {known ? (
+                  <p className="col-span-2 text-muted">
+                    The app knows this bot: its script, its waiting time and its sign-out are set for it. Change them
+                    later under Configure.
+                  </p>
+                ) : (
+                  <>
+                    <div>
+                      <span className="text-faint">Transport:</span>{" "}
+                      <span className="text-ink">{form.transport}</span>
+                    </div>
+                    <div>
+                      <span className="text-faint">Template:</span>{" "}
+                      <span className="text-ink">{form.template_key}</span>
+                    </div>
+                    <div>
+                      <span className="text-faint">Sign-out required:</span>{" "}
+                      <span className="text-ink">{form.requires_sign_out ? "Yes" : "No"}</span>
+                    </div>
+                    <div>
+                      <span className="text-faint">Verification:</span>{" "}
+                      <span className="text-ink">
+                        {form.verification_seconds ? humanWindow(form.verification_seconds) : "Not said"}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
               {form.channel && (
@@ -830,7 +606,9 @@ function AddBuyerModal({
               )}
             </div>
 
-            <p className="text-xs text-muted">The template's markers are added with it</p>
+            <p className="text-xs text-muted">
+              {known ? "Its markers are added with it" : "The template's markers are added with it"}
+            </p>
           </div>
         )}
       </div>
@@ -1516,123 +1294,8 @@ function MarkerPanel({ buyerKey, onClose }: { buyerKey: string; onClose: () => v
 }
 
 // ======================================================================
-// Helper Controls (Switches, PinnedPeer, SourceStrip)
+// PinnedPeer
 // ======================================================================
-
-function LiveRunsSwitch({ buyer }: { buyer: BuyerSummary }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [confirming, setConfirming] = useState(false);
-
-  const set = useMutation({
-    mutationFn: (enabled: boolean) => api.patchBuyer(buyer.key, { live_runs_enabled: enabled }),
-    onSuccess: (updated) => {
-      invalidateBuyerEcosystem(queryClient);
-      toast.success(
-        updated.live_runs_enabled ? "Live runs on" : "Live runs off",
-        buyer.display_name,
-      );
-    },
-    onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
-  });
-
-  return (
-    <>
-      <label className="flex items-center gap-1.5 text-sm text-muted">
-        <Toggle
-          size="sm"
-          checked={buyer.live_runs_enabled}
-          disabled={!buyer.active}
-          pending={set.isPending}
-          label="Live runs"
-          onChange={(next) => (next ? setConfirming(true) : set.mutate(false))}
-        />
-        <Tooltip tip={buyer.active ? "Runs to this buyer sell real accounts" : "Activate the buyer first"}>
-          <span>Live runs</span>
-        </Tooltip>
-      </label>
-
-      {confirming && (
-        <ConfirmDialog
-          tone="danger"
-          title={`Allow live runs to ${buyer.display_name}?`}
-          confirmLabel="Turn live runs on"
-          cancelLabel="Cancel"
-          loading={set.isPending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false);
-            set.mutate(true);
-          }}
-          body={
-            <p>
-              Runs send real accounts to {buyer.display_name}.{" "}
-              <span className="text-bad">A handed-over account cannot be recalled.</span>
-            </p>
-          }
-        />
-      )}
-    </>
-  );
-}
-
-function SettlementSwitch({ buyer }: { buyer: BuyerSummary }) {
-  const queryClient = useQueryClient();
-  const toast = useToast();
-  const [confirming, setConfirming] = useState(false);
-
-  const set = useMutation({
-    mutationFn: (enabled: boolean) =>
-      api.patchBuyer(buyer.key, { supports_automated_settlement: enabled }),
-    onSuccess: (updated) => {
-      invalidateBuyerEcosystem(queryClient);
-      toast.success(
-        updated.supports_automated_settlement ? "Settles automatically" : "Settles by hand",
-        buyer.display_name,
-      );
-    },
-    onError: (error) => toast.error("Could not change that", problemOf(error)?.detail),
-  });
-
-  return (
-    <>
-      <label className="flex items-center gap-1.5 text-sm text-muted">
-        <Toggle
-          size="sm"
-          checked={buyer.supports_automated_settlement}
-          disabled={!buyer.active}
-          pending={set.isPending}
-          label="Auto-settle"
-          onChange={(next) => (next ? setConfirming(true) : set.mutate(false))}
-        />
-        <Tooltip tip={buyer.active ? "A run writes the sale and signs the account out on its own" : "Activate the buyer first"}>
-          <span>Auto-settle</span>
-        </Tooltip>
-      </label>
-
-      {confirming && (
-        <ConfirmDialog
-          tone="danger"
-          title={`Let runs settle ${buyer.display_name} sales?`}
-          confirmLabel="Allow it"
-          cancelLabel="Cancel"
-          loading={set.isPending}
-          onCancel={() => setConfirming(false)}
-          onConfirm={() => {
-            setConfirming(false);
-            set.mutate(true);
-          }}
-          body={
-            <p>
-              A run writes the sale and{" "}
-              <span className="text-bad">signs the account out on its own, deleting the session.</span>
-            </p>
-          }
-        />
-      )}
-    </>
-  );
-}
 
 function PinnedPeer({ buyer }: { buyer: BuyerSummary }) {
   const queryClient = useQueryClient();
@@ -1697,92 +1360,6 @@ function PinnedPeer({ buyer }: { buyer: BuyerSummary }) {
           change
         </button>
       </Tooltip>
-    </span>
-  );
-}
-
-function SourceStrip({ sources }: { sources: BuyerSource[] }) {
-  if (sources.length === 0) {
-    return (
-      <p className="flex items-center gap-1.5 rounded-control bg-sunken px-2.5 py-1 text-2xs text-muted">
-        <Icon.Alert size={12} {...ICON} className="shrink-0 text-warn" />
-        No connected account has opened this chat yet
-      </p>
-    );
-  }
-
-  const shown = sources.slice(0, 3);
-  return (
-    <div>
-      <Dropdown
-        width={260}
-        align="left"
-        menu={false}
-        label="The accounts this buyer is reached through"
-        trigger={({ open, toggle }) => (
-          <button
-            type="button"
-            onClick={toggle}
-            aria-expanded={open}
-            className={cx(
-              "press flex w-full items-center gap-2 rounded-control px-2.5 py-1 text-left text-2xs ring-1 transition-colors",
-              open
-                ? "bg-accent-soft ring-accent text-accent"
-                : "bg-surface ring-line text-muted hover:bg-sunken hover:text-ink",
-            )}
-          >
-            <div className="flex shrink-0 items-center -space-x-1.5">
-              {shown.map((source) => (
-                <SourceAvatar key={source.phone} source={source} size={16} />
-              ))}
-            </div>
-            <span className="truncate">
-              Reachable via{" "}
-              <span className="font-medium text-ink">
-                {shown.map((s) => s.label || s.phone_masked).join(", ")}
-              </span>
-              {sources.length > shown.length && ` +${sources.length - shown.length}`}
-            </span>
-          </button>
-        )}
-      >
-        {() => (
-          <div className="p-2 space-y-1 text-xs">
-            <span className="block px-1 text-xs font-medium text-muted">
-              Active Connected Routes
-            </span>
-            {sources.map((s) => (
-              <div key={s.phone} className="flex items-center justify-between p-1 rounded hover:bg-sunken">
-                <span className="font-medium text-ink">{s.label || s.phone_masked}</span>
-                <span className="font-mono text-2xs text-muted">{s.phone_masked}</span>
-              </div>
-            ))}
-          </div>
-        )}
-      </Dropdown>
-    </div>
-  );
-}
-
-function SourceAvatar({ source, size = 16 }: { source: BuyerSource; size?: number }) {
-  const [broken, setBroken] = useState(false);
-  if (source.has_photo && !broken) {
-    return (
-      <img
-        src={api.sellerPhotoUrl(source.phone, source.photo_at)}
-        alt=""
-        onError={() => setBroken(true)}
-        className="shrink-0 rounded-full object-cover ring-1 ring-surface"
-        style={{ width: size, height: size }}
-      />
-    );
-  }
-  return (
-    <span
-      className="flex shrink-0 items-center justify-center rounded-full bg-accent-soft text-2xs font-semibold text-accent ring-1 ring-surface"
-      style={{ width: size, height: size }}
-    >
-      {(source.label || source.phone_masked).trim().charAt(0).toUpperCase()}
     </span>
   );
 }

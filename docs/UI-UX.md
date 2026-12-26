@@ -193,10 +193,10 @@ two days. A standing item leaves when it is fixed, on its page.*
 
 *The working surface.*
 
-*2026-11-04 (UI redesign): Active Stock, Sold and All are always there; Unverified, 2FA
+*2026-11-04 (UI redesign): Active, Sold and All are always there; Unverified, 2FA
 Waiting, Held, Offered, Frozen & banned, Dead, Deleted, Duplicate and Set aside appear when they
 hold rows. Frozen and Banned are one tab now, each row still stamped with its own
-fate. A frozen deep link (`?disposition=frozen`) opens that tab rather than Active Stock.*
+fate. A frozen deep link (`?disposition=frozen`) opens that tab rather than Active.*
 
 Filters (in the URL): availability · **ready** · **which check is in the way** · liveness ·
 country · offerable-to-buyer · has 2FA · stale · import · search.
@@ -450,6 +450,15 @@ none, and asked why.
 has taken `notes` since P0; what it never had was a place on a *list*, which is exactly when a
 note is worth writing.
 
+**Escape and *Cancel* throw away what was typed, and nothing else does** (2026-12-26, `todo.md`
+§53, 2). The cell and the panel's *Note* tab are two editors of one text, over one set of rules
+(`useNoteDraft.ts`). The cell saves on Enter and on a click anywhere else. The panel saves on *Save*
+and Ctrl+Enter, and when it is left: another tab, the panel closed. Each is one save. A line the app
+wrote while the box was open is kept, under what was typed. A save that is refused keeps the words for
+that number until the page is reloaded, and the message says so. Those words are in one editor at a
+time: the one that opens them takes them out of the other. A note opens with the cursor after its
+last word; a double click in the panel keeps the word it chose.
+
 **The cell reads the note short** (2026-09-18, §267, asked: *"the note text are too much long,
 too much big text like paragraph … make all note shortly with meaningful"*). The app writes most
 of what is in a note — Telegram's verdict, a buyer's answer, a clear, the 2FA path — and 2,214 of
@@ -633,7 +642,7 @@ twice.
 
 State quick-tabs sit above the table with live counts, and they read **left to right as the
 life of a number** (2026-09-10, §203c, at the operator's request):
-**Active Stock · [Unverified] · [2FA Waiting] · [Held] · [Offered] · Sold · [Banned] ·
+**Active · [Unverified] · [2FA Waiting] · [Held] · [Offered] · Sold · [Banned] ·
 [Frozen] · [Dead] · [Deleted] · [Duplicate] · [Set aside] · All**.
 
 In the ordinary case that is four tabs. The bracketed ones appear only when they hold
@@ -660,9 +669,10 @@ other tab answers *where is this number in its life* and that one answers nothin
 position the eye lands on first and was giving it to a total. It is the way back, and the way
 back belongs at the end.
 
-And *Sellable* became **Active Stock** on the tab — **while the row keeps `sellable`**. They are
+And *Sellable* became **Active Stock** on the tab, and on 2026-12-26 just **Active**, both at the
+operator's request — **while the row keeps `sellable`**. They are
 the same set said at two scales, and the two scales want two words: a tab is a heading over a
-list and reads as a *place* (Active Stock, beside Sold and Dead — a ledger: what we have, what
+list and reads as a *place* (Active, beside Sold and Dead — a ledger: what we have, what
 went, what died), while a stamp in the **Status** column is an answer about one number, and
 there the answer is *sellable*. That is also the word the stored state, the URL
 (`?availability=sellable`) and the API use, so what the stamp says is what a link carries.
@@ -671,7 +681,7 @@ Neither is *Live*, which the operator offered as a candidate for both. The **Hea
 cells to the right prints `ALIVE` and `DEAD` for a different axis entirely — whether the
 credential still signs in — and **Dead** is a tab three along in the same bar. A *Live* tab
 beside a *Dead* tab reads as that pair and is not: a number whose session is `alive` can be
-active stock, held, offered, sold or set aside, and the Dead tab is a *fate*. A `LIVE` stamp
+active, held, offered, sold or set aside, and the Dead tab is a *fate*. A `LIVE` stamp
 beside an `ALIVE` stamp would be worse still — two words for two different questions, one row
 apart.
 
@@ -880,14 +890,11 @@ account's note in the buyer's own words — *"2026-09-10 14:03Z — TG_Lion: the
 — 🔴 Deleted +584248712668 No Add"*. So what happened to a number is on the row rather than two
 clicks inside a drawer.
 
-A note with **more than one line is read-only in the table**, and that is a data-loss fix rather
-than a preference: the cell is an `<input>`, an `<input>` has no newlines, and it saves on blur
-whenever the draft differs from the note — so clicking through a two-line note and clicking away
-would have saved the flattened version over the real one. Nothing wrote multi-line notes often
-enough for that to bite until a run began filing every reply. One line stays editable in place,
-which is what the cell was built for; more than one shows the **newest** line with a `+N` for
-the rest, the whole note on its hover, and the drawer — whose editor is a `<textarea>` — one
-click away.
+A note of several lines is edited in the table as it is in the panel: the cell is a `<textarea>`,
+Enter saves and Shift+Enter starts a line. It was an `<input>` at first, which has no newlines, so a
+click into a two-line note and out of it would have saved the flattened version over the real one;
+until the cell was changed, such a note was read-only there. What saves a note and what does not is
+in §4.2.
 
 It does show **your notes**: a note, a held reason and **[Q1]**'s cost to produce.
 `PATCH /accounts/{phone}` has taken all three since P0 and no screen called it, so none of
@@ -1294,9 +1301,8 @@ whenever the run stops being ready, so a blocker that flickers cannot bring it b
 (§271); the button reads *Start selling 9*. Until then the phrase was typed here. Safe mode is not mentioned, because it is not a
 precondition — a confirmed run opens the door for its own accounts only (**D48**).
 
-The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's two
-switches — `live_runs_enabled` and `supports_automated_settlement` — and a rehearsal lifts
-neither — so it was a
+The *Dry run* button is gone. It was never a gate: what blocks a live run is the buyer's *Live
+runs* switch (one since **D266**), and a rehearsal does not lift it, so it was a
 third choice on a screen whose whole job is one decision. Dry runs still exist in the API, and
 the console still reads a historical one back.
 
@@ -1611,6 +1617,22 @@ would have traded one fact for another.
 
 *2026-11-04 (UI redesign): the cards lose their count row, the live and auto-settle switches are toggles, and each act has one door.*
 
+**The card since 2026-12-26** (`BuyerCard.tsx`, **D266**; the paragraphs below it are older).
+
+- **One word for what stands between the buyer and a sale**, top right: *ready*, *by hand* (live runs are off),
+  *no route*, *not pinned*, *paused*. Green is for *ready* alone. There were two green stamps, *connected* and
+  *active*, on a buyer no run could sell to, and pressing the second one paused the buyer.
+- **Four figures, each with its meaning written under it**: sales, the balance and when it was read, the
+  countries priced and up to how much, the numbers offered. The meanings were in tooltips, and the balance was at
+  the end of a line of small print.
+- **The buyer's rules as tags**, then the accounts it is reached through and its last message.
+- **One switch, *Live runs*.** *Details* and *Configure* are words. *Markers*, *Health check*, *Pause* and
+  *Delete* are behind ⋯, so that nothing that stops a buyer is one stray click away.
+- **No buyer is hidden.** The ones the chosen account does not reach stand under the others, with what to do
+  about it. They were left out, with *3 hidden* in small print, so a new buyer was nowhere to be seen.
+- **Add buyer offers the known bots that are not in the list**, all seven of them, since one that was deleted stays
+  deleted. For a known bot it asks for the names only: the policies are the app's, and the review says so.
+
 One card per buyer — three active, one dormant — showing transport, pinned status,
 live-runs status, offerable count, average payout, and price freshness.
 
@@ -1634,12 +1656,10 @@ route the account has actually observed (**D36**), never a cold message.
 
 Per buyer: identity (handle **and pinned peer id**, with a warning banner if the handle now
 resolves elsewhere — **N1**), the command set (they differ: `/sell` vs `/accounts`, `/list` vs
-`/cap`), policy flags, timeouts, active toggle, and **both** of the switches a live run
-answers to (**D53**) — `live_runs_enabled` (*live* / *dry only*) and
-`supports_automated_settlement` (*auto-settle* / *settles by hand*) — each with the reason it
-is off; price channels, and the legacy ledger it was migrated from.
+`/cap`), policy flags, timeouts, active toggle, and the *Live runs* switch; price channels, and
+the legacy ledger it was migrated from.
 
-> The settlement switch was a read-only tag until 2026-10-04. It is the pair's other half and
+> *One switch for both since 2026-12-26 (**D266**).* The settlement switch was a read-only tag until 2026-10-04. It is the pair's other half and
 > four separate places refused a run without it, so a buyer could sit *live* and still be
 > unsellable with nothing on the page to press — **D93**. Both now behave the same way: turning
 > **on** asks and names what it allows, turning off is immediate. Unlike live runs, a marker
@@ -2703,7 +2723,7 @@ down a list reaches for them, and both stay put while the table scrolls.
 
 * The stepper is `‹ 1 / 2 ›` and **is drawn on a single-page table too**, greyed, reading
   `1 / 1`. It used to vanish below two pages, so it was on Inventory's *Sold* tab and absent on
-  *Active Stock* — which reads as the control being missing rather than as there being nowhere
+  *Active* — which reads as the control being missing rather than as there being nowhere
   to go. A control that moves between the tabs of one table costs more than a pair of dead
   arrows.
 * **View is the glyph alone.** The word was the only spelt-out control in a row of icons; the
@@ -2806,8 +2826,8 @@ Acceptance criteria, not polish. Every screen implements all eight.
   placed without a transition on first draw, so no page opens on a sliding pill, and reduced
   motion drops the slide. Counts carry a tone where the segment names a kind of thing — on
   Inventory, the colour of the Status stamp on the rows each tab counts, from the one map both
-  read (`AVAILABILITY_TONE`, since §271, when five tabs disagreed with their own rows): *Active
-  Stock* green, *2FA Waiting*, *Held* and *Frozen* amber, *Offered* blue, *Sold* violet, *Dead*,
+  read (`AVAILABILITY_TONE`, since §271, when five tabs disagreed with their own rows): *Active*
+  green, *2FA Waiting*, *Held* and *Frozen* amber, *Offered* blue, *Sold* violet, *Dead*,
   *Banned* and *Set aside* red, *Deleted*, *Duplicate* and *Unverified* plain — and the open
   segment's count inverts onto the pill. When the filter is one the bar has no tab for, no pill
   is drawn at all. Every segmented control shares it: the Sales slice and range, the Prices
@@ -2864,7 +2884,7 @@ proved, and whether its exit answers.
 
 A spotlight tour of eleven stops walks the order the work happens in — connect your own
 Telegram, connect the proxy account, import (with the preview scan), inventory and selling by
-hand, prices, buyers with their markers and two switches, and what to check before going live —
+hand, prices, buyers with their markers and one switch, and what to check before going live —
 navigating between screens as it goes. There is no rehearsal stop, because there is no
 rehearsal step. It offers itself once, on first unlock, and lives under **Help** with a "how a
 sale works" walkthrough, the shortcuts and the API reference. The Dashboard keeps a six-step

@@ -66,6 +66,7 @@ from ..infra.models import (
 from ..infra.telegram import PinnedPeer, SessionTooYoung, account_frozen, get_gateway
 from . import app_settings, audit, ledger, verification
 from .inventory import get_account
+from .run_queue import live_runs_must_be_on
 
 log = get_logger("selling")
 
@@ -393,7 +394,7 @@ class Known:
     prices: dict[str, BuyerCountryPrice]
     dead_exits: set[int]
     clearing: bool
-    """*Clear an account as it joins Active Stock* is on (§261)."""
+    """*Clear an account as it joins Active* is on (§261)."""
     clears: dict[str, str]
     offered_elsewhere: dict[str, Any] = field(default_factory=dict)
     """Another team computer already offered or got duplicate from this buyer (todo §29)."""
@@ -683,7 +684,7 @@ def stop_for(
     if account.last_verified_at < known.now - timedelta(days=known.stale_days):
         return Stop("stale", f"last verified over {known.stale_days} days ago", Verdict.FAILED)
 
-    # §261 — with *Clear an account as it joins Active Stock* on, nothing goes to a buyer before
+    # §261 — with *Clear an account as it joins Active* on, nothing goes to a buyer before
     # its clear has run. A stop here is free (an aborted row, which **B6** does not count), and
     # the words are the ones the *Ready* column shows. Rehearsals too: a dry run that sends a
     # number the live run would hold back rehearses a different run.
@@ -1186,6 +1187,8 @@ class DialogueInterpreter:
         #: not the next account's either, so the run stops rather than walking the whole
         #: selection into the same silence (**D70**).
         self.buyer_unavailable = False
+        #: What it said, in our words: it is down, or it wants its channel joined first.
+        self.unavailable_because = ""
         #: The run was stopped while this number was being prepared, and the stop was seen
         #: just before the number would have gone out (review **S4**). Nothing was sent.
         self.stopped_before_submit = False
@@ -1349,6 +1352,7 @@ class DialogueInterpreter:
             self.no_code_is_coming = True
             if event.kind is EventKind.UNAVAILABLE:
                 self.buyer_unavailable = True
+                self.unavailable_because = event.detail
                 if expect_phone and _was_submitted(self.transcript, expect_phone):
                     # After the number — and maybe after the code. The run still stops (the
                     # next number would be answered the same way), but this one was shown to
@@ -2075,20 +2079,7 @@ async def run_offers(
             raise ConflictError(f"{buyer.display_name} is not active.")
         if buyer.peer_id is None:
             raise ConflictError(f"{buyer.display_name} has no pinned peer id (B13).")
-        if not dry_run and not buyer.live_runs_enabled:
-            raise ConflictError(
-                f"Live runs are off for {buyer.display_name}. Turn them on from the Buyers page."
-            )
-        if not dry_run and not buyer.supports_automated_settlement:
-            # Name the switch and where it lives, for the same reason the live-runs refusal
-            # does. This used to read "is a mini-app buyer: settlement is manual in v1
-            # (D20)", which stated a property of the buyer and a release — neither of them
-            # something an operator can act on, and both of them wrong once the flag became
-            # theirs to set. It is a switch, it is on the Buyers page, and it is per buyer.
-            raise ConflictError(
-                f"{buyer.display_name} is set to settle by hand. Let runs settle it from the "
-                "Buyers page, or sell to it from Inventory."
-            )
+        live_runs_must_be_on(buyer, dry_run=dry_run)
 
         # R5: refuse rather than convert stock into `unknown` during an outage.
         from .proxies import breaker_open
@@ -4316,7 +4307,7 @@ async def _offer_one(
     )
     if interpreter.buyer_unavailable and not handed_over:
         detail = (
-            f"{buyer_display} is under maintenance and is not taking numbers — "
+            f"{buyer_display} is not taking numbers: {interpreter.unavailable_because} — "
             "nothing was sent, and the run stopped here"
         )
         outcome = _offer_failed_before_contact(offer_id, phone, detail, actor=actor, run_id=run_id)
@@ -4538,8 +4529,9 @@ async def _offer_one(
             # holds nothing it can sign in with, so the number stays for sale (**D98**); the
             # row says why this offer ended where it did, and that the run stopped on it.
             reason = (
-                f"{buyer_display} said it is under maintenance after the number went over — "
-                "no login code was sent, and the run stopped here"
+                f"{buyer_display} stopped after the number went over: "
+                f"{interpreter.unavailable_because} — no login code was sent, and the run "
+                "stopped here"
             )
             offer.error_detail = reason
 

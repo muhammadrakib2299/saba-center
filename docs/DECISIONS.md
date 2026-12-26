@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D265 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D266 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 94 migrations, schema head
@@ -2077,6 +2077,13 @@ paraphrasing a bot's own wording is the thing this app exists not to do. Appende
 written, so an operator's own note survives a run; the same rule `refuse_after_handover` has
 followed since **D62**.
 
+*Added 2026-12-26 (`todo.md` §53, 2):* the rule holds in the other direction too. The app writes a line
+at any moment, a buyer's answer an hour after the hand-over, and a person may have the note open just
+then. What was typed went to the server as the whole note, and the line was gone. Now a line the box did
+not show is kept, under what was typed. And a note is saved when its editor is left, by whatever way:
+only Escape and *Cancel* throw the words away. The other choice was to ask *discard?* on the way out. It
+was not taken: a note is two or three words, and can be put right in the same place.
+
 **Nothing here signs anything out**, and nothing here touches a `sold` account: settlement is
 the one door (**B7**, **I3**), and a number that reached this module did not sell. A dry run
 files nothing at all — it never submits the number, so there is no answer to file it on, and a
@@ -2882,7 +2889,8 @@ switch for the installation, **off** by default. On, the ten-minute `clear_sweep
 all data* — through `scrubbing.queue`, the button's own door — for every sellable, alive, dialable
 account this app has never cleared, and **no account goes to a buyer before its clear has run**:
 the run's pre-flight stops at it (an aborted row, which **B6** does not count) and readiness adds a
-`cleared` check, so the *Ready* column says why.
+`cleared` check, so the *Ready* column says why. (*2026-12-26:* the tab is called **Active** now, at
+the operator's request, and the switch reads *Clear an account as it joins Active*.)
 
 **Why not per buyer.** Read against the laptop's record, the work is not buyer-shaped: 36 accounts
 cleared by hand, and the ones that sold went to all three buyers (TG-LioN 10, TG GET 4, NewOne 3).
@@ -8745,3 +8753,26 @@ sale read as income, and a correction (**B19**) was not in it (`bugs.md`, 2026-1
 test runs on a database at head and fails then. A program that wanted the booked figure from the CSV
 reads `booked_cents` now.
 **Reconsider if** the app comes to record withdrawals, or the export is wanted on a page.
+
+### D266 — Live runs is one switch: a run that may sell may settle (2026-12-26)
+
+*At the owner's ask. Amends **D53** and **D93**, which gave a live run two switches.*
+
+Every buyer's card had *Live runs* and *Auto-settle* side by side. A run needs both, so the second could
+only ever be the reason why the first did nothing, and the sell dialog listed two things to go and turn on.
+
+**Decided.**
+- **One switch, *Live runs*.** Turned on, it sets `live_runs_enabled` and
+  `supports_automated_settlement`; the server does it (`buyers.set_live_runs`), so no caller can do half.
+- **The question names both.** Before it goes on, the page says that a run sends real accounts, and that it
+  signs them out by itself, which deletes the session.
+- **Off stops new runs and nothing else.** A number a run has handed over is paid only once it is signed
+  out, so the leave to settle stays. Clearing it would strand accounts at a buyer.
+- **Anything less than both is off** (`buyers.sells_live`, and the same in the page). A buyer that the two old
+  switches left half on is off until somebody presses the one.
+- **The two columns stay.** They are asked at different moments, and a marker edit still turns off live runs
+  alone (**C1**). The API still takes `supports_automated_settlement` by itself.
+
+**Costs.** *Let runs sell, and let me settle by hand* can no longer be chosen on the page. Nobody had it:
+all four of the owner's buyers had both on.
+**Reconsider if** a buyer comes that a run should hand numbers to and a person should settle.

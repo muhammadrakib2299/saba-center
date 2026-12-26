@@ -101,7 +101,7 @@ export function DateRangeFilter({
 
 /**
  * Multi-select Account Pool & Fate grid rendered at the top of the `Status & Readiness`
- * column header popover so operators can combine multiple states (e.g. Held + Active Stock)
+ * column header popover so operators can combine multiple states (e.g. Held + Active)
  * directly from the column header.
  */
 export function MultiStateFilter({

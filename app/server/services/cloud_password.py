@@ -50,7 +50,7 @@ def _note(account: Account, said: str) -> None:
     """Append one dated line to the row, in the shape every other note on it uses.
 
     The selling path has written its buyers' own sentences here since §158; this path wrote
-    nothing, so an account that left *Active Stock* for a week and came back explained itself
+    nothing, so an account that left *Active* for a week and came back explained itself
     only in the audit trail and the task table — neither of which is a column on Inventory.
 
     Appended, never assigned: `importing` destroyed an operator's own note that way once

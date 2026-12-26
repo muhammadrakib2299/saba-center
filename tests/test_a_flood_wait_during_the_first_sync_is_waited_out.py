@@ -41,7 +41,7 @@ from telethon import errors
 from app.server import worker
 from app.server.domain.states import ConversationScanStatus, SyncRunStatus, TaskState
 from app.server.infra.db import session_scope, utcnow
-from app.server.infra.models import ConversationScan, SellerAccount, SyncRun, Task
+from app.server.infra.models import ConversationScan, SellerAccount, SettingRow, SyncRun, Task
 from app.server.infra.telegram import PinnedPeer, VerifyOutcome, set_gateway
 from app.server.infra.telegram.fake import FakeGateway
 from app.server.infra.telegram.gateway import FloodWait
@@ -449,11 +449,12 @@ def test_a_scan_that_waited_out_telegrams_wait_leaves_the_card_well(client):
 # ------------------------------------------------------------------- one buyer's menu
 
 
-def test_a_wait_at_one_buyers_menu_is_that_buyers_and_the_pass_goes_on(monkeypatch):
-    """The press is raised now, not swallowed (above), and the price pass guarded its send and
-    not its press: a wait at TG-Lion's *Sell* ended the pass, the next buyer unasked and the
-    run left *running* on the Sync history."""
-    from app.server.domain.states import SellerRole
+@pytest.mark.parametrize("at", ["the send", "the press", "the opening of its app"])
+def test_a_wait_ends_the_price_pass_through_that_account_and_is_written_on_it(monkeypatch, at):
+    """The wait is the account's and not the buyer's. Filed as TG-Lion's error, it sent the pass
+    straight on to the next buyer through the same account, into the same wait, and nothing told
+    the next pass or the worker (``todo.md`` §27). The run is closed, not left *running*."""
+    from app.server.domain.states import SellerRole, Transport
     from app.server.infra.models import Buyer
     from app.server.infra.telegram import Message
     from app.server.services import price_sync
@@ -473,14 +474,24 @@ def test_a_wait_at_one_buyers_menu_is_that_buyers_and_the_pass_goes_on(monkeypat
                     commands={"prices": "/list"},
                 )
             )
+        session.flush()
+        if at == "the opening of its app":
+            first = session.scalar(select(Buyer).where(Buyer.key == "tglion"))
+            first.transport = Transport.MINI_APP
     asked: list[int] = []
 
     class _Account:
         async def whoami(self):
             return SimpleNamespace(outcome=VerifyOutcome.ALIVE, detail="", retry_after_s=None)
 
+        async def mini_app_init_data(self, peer):
+            asked.append(peer.peer_id)
+            raise FloodWait("Telegram is asking us to wait 30s.", retry_after_s=30)
+
         async def send(self, peer, text):
             asked.append(peer.peer_id)
+            if at == "the send":
+                raise FloodWait("Telegram is asking us to wait 30s.", retry_after_s=30)
             return Message(id=1, peer_id=peer.peer_id, text=text, at="", outgoing=True)
 
         async def await_reply(self, peer, after_id, timeout_s, *, quiet_s=None):
@@ -500,10 +511,72 @@ def test_a_wait_at_one_buyers_menu_is_that_buyers_and_the_pass_goes_on(monkeypat
 
     monkeypatch.setattr(price_sync, "open_seller", opened)
 
-    report = asyncio.run(price_sync.sync_all())
+    before = utcnow()
+    with pytest.raises(FloodWait) as waited:
+        asyncio.run(price_sync.sync_all())
 
-    assert asked == [7, 8], "the next buyer was not asked"
-    assert any(error.startswith("tglion: ") and "wait 30s" in error for error in report.errors)
+    assert waited.value.retry_after_s == 30, "the worker puts the task back past it"
+    assert asked == [7], "the next buyer was asked through an account Telegram told to wait"
     with session_scope() as session:
+        account = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        assert account.cooldown_until is not None
+        assert account.cooldown_until >= before + timedelta(seconds=29)
         (run,) = session.scalars(select(SyncRun).where(SyncRun.kind == "price_sync"))
         assert run.status is not SyncRunStatus.RUNNING and run.finished_at is not None
+        assert "30" in (run.error or "")
+
+
+def test_a_wait_met_by_the_refresh_button_is_written_on_the_account_too(monkeypatch):
+    """*Refresh* beside one buyer's prices. The next hour's pass walked into the same wait."""
+    from app.server.domain.states import SellerRole
+    from app.server.infra.models import Buyer
+    from app.server.services import price_sync
+
+    with session_scope() as session:
+        session.scalar(
+            select(SellerAccount).where(SellerAccount.phone == PHONE)
+        ).role = SellerRole.BOTH
+        session.add(
+            Buyer(
+                key="tglion",
+                display_name="tglion",
+                bot_handle="@tglion",
+                active=True,
+                peer_id=7,
+                commands={"prices": "/list"},
+            )
+        )
+
+    class _Account:
+        async def send(self, peer, text):
+            raise FloodWait("Telegram is asking us to wait 30s.", retry_after_s=30)
+
+        async def close(self) -> None:
+            return None
+
+    async def opened(_phone):
+        return _Account()
+
+    monkeypatch.setattr(price_sync, "open_seller", opened)
+    before = utcnow()
+    with pytest.raises(FloodWait):
+        asyncio.run(price_sync.sync_one("tglion"))
+    with session_scope() as session:
+        account = session.scalar(select(SellerAccount).where(SellerAccount.phone == PHONE))
+        assert account.cooldown_until is not None
+        assert account.cooldown_until >= before + timedelta(seconds=29)
+
+
+def test_a_first_sync_waiting_for_its_scan_does_not_hold_the_hourly_pass_back(client):
+    """Its price and books steps stand in the queue for as long as the scan is put back, and the
+    hour's own pass, for every buyer and account, was taken for queued already."""
+    from app.server import jobs
+
+    with session_scope() as session:
+        worker.enqueue(session, "sync_prices_all", {"after_scan": 1})
+    with session_scope() as session:
+        assert "sync_prices_all" in jobs.schedule_due(session)
+    with session_scope() as session:
+        session.delete(session.get(SettingRow, jobs.last_run_key("sync_prices_all")))
+    with session_scope() as session:
+        assert "sync_prices_all" not in jobs.schedule_due(session), "the hour's own is queued once"

@@ -1,25 +1,16 @@
 /**
- * Take delivery — the whole of it, in one panel that changes what it is showing.
+ * Importing accounts, the whole of it, in one panel that changes what it is showing.
  *
- * Five steps, and every one of them is a fact the backend already publishes rather than a
- * screen the front end invented:
+ *   Folder → Pre-scan → Import → Health scan
  *
- *   Folder → Pre-scan → Review → Import → Health scan
+ * Every step is a fact the server already publishes. The review is the pre-scan's answer, not a
+ * step (D270), and there is no separate confirm: an import copies and never moves (**B20**) and
+ * duplicates are a normal outcome (**B1**), so there is nothing to be sure about that the review
+ * does not already say. The pre-scan can be skipped; the same checks run either way.
  *
- * `Pre-scan` and `Review` can be skipped — importing straight from the folder box is allowed,
- * and the same checks run either way — so the rail marks them **skipped**, not done. Claiming
- * a step that did not happen is the same class of lie as a green "Imported 11" over eleven
- * revoked sessions, and this page has been bitten by that once already (**D41**).
- *
- * There is no separate confirm step. An import copies and never moves (**B20**) and duplicates
- * are a normal outcome (**B1**), so there is nothing to be sure about that Review does not
- * already say.
- *
- * **Several folders** (D264). The folder box takes one path a line. One folder walks the rail
- * as it always did; several are pre-scanned into a table (`BatchReview`) and imported as a
- * queue, one import each in the order typed, which the page draws under this panel
- * (`ImportQueue`). The pre-scan says how far it is and can be stopped: it is asked for and
- * then asked about, where it was one request that lasted as long as the folder was large.
+ * **Several folders** (D264). The folder box takes one path a line. One folder walks the rail as it
+ * always did; several are pre-scanned into a table (`BatchReview`) and imported as a queue, one
+ * import each in the order typed, which the page draws under this panel (`ImportQueue`).
  */
 
 import { useRef, useState } from "react";
@@ -37,7 +28,10 @@ import {
   plural,
   useArrivals,
 } from "../../components/ui";
+import { batchId } from "../../components/batchId";
+import { BatchCard } from "./BatchCard";
 import { BatchReview } from "./BatchReview";
+import { STEPS, stepOf, whereTheyAre, worthOffering } from "./batchWords";
 import { HealthScan } from "./HealthScan";
 import { prescanSaid } from "./manyFolders";
 import { PreviewReview } from "./PreviewReview";
@@ -47,7 +41,6 @@ import {
   OUTCOME_LABEL,
   OUTCOME_TONE,
   Outcome,
-  Tile,
   problemDetail,
   verdictOf,
 } from "./vocabulary";
@@ -61,68 +54,28 @@ type Run = ReturnType<typeof useImportRun>;
 
 /* ==================================================================== the rail */
 
-const STEPS = ["Folder", "Pre-scan", "Review", "Import", "Health scan"] as const;
-type Mark = "done" | "active" | "skipped" | "todo";
-
-function railMarks(stage: Stage, prescanned: boolean): Mark[] {
-  // Pre-scan and Review were either both done or both skipped; the run cannot half-do them.
-  const gate: Mark = prescanned ? "done" : "skipped";
-  switch (stage) {
-    case "source":
-      return ["active", "todo", "todo", "todo", "todo"];
-    case "prescan":
-      return ["done", "active", "todo", "todo", "todo"];
-    case "review":
-      return ["done", "done", "active", "todo", "todo"];
-    case "importing":
-      return ["done", gate, gate, "active", "todo"];
-    case "health":
-      return ["done", gate, gate, "done", "active"];
-    case "done":
-      return ["done", gate, gate, "done", "done"];
-  }
-}
-
-function StepRail({ stage, prescanned }: { stage: Stage; prescanned: boolean }) {
-  // The shared stepper: the step in progress is the one `railMarks` calls active; a pre-scan
-  // that was skipped reads as passed, which is what it is to the import that followed.
-  const at = railMarks(stage, prescanned).indexOf("active");
+function StepRail({ stage }: { stage: Stage }) {
   return (
     <div className="border-b border-line bg-sunken px-3 py-2">
-      <Stepper steps={STEPS.map((label) => ({ label }))} current={at === -1 ? STEPS.length : at} />
+      <Stepper steps={STEPS.map((label) => ({ label }))} current={stepOf(stage)} />
     </div>
   );
 }
 
 /* ================================================================== the wizard */
 
-export function ImportWizard({
-  run,
-  onOpenAccounts,
-  onOpenRefused,
-  onOpenTwofaWaiting,
-  onOpenWall,
-}: {
-  run: Run;
-  onOpenAccounts: (importId: number) => void;
-  onOpenRefused: () => void;
-  /** Inventory's 2FA Waiting tab — where a number the scan found a cloud password on now is. */
-  onOpenTwofaWaiting: () => void;
-  /** Inventory filtered to the cloud-password-wall sessions (`?twofa_wall=true`). */
-  onOpenWall: () => void;
-}) {
+/** Inventory, on this batch's accounts: all of them, or one part of its card. */
+type OpenAccounts = (importId: number, part?: string) => void;
+
+export function ImportWizard({ run, onOpenAccounts }: { run: Run; onOpenAccounts: OpenAccounts }) {
   const { stage } = run;
   return (
     <>
-      <StepRail stage={stage} prescanned={run.prescanned} />
-      <div className="p-3">
-        {stage === "source" && (
-          <SourceStep
-            run={run}
-            onOpenAccounts={onOpenAccounts}
-            onOpenTwofaWaiting={onOpenTwofaWaiting}
-          />
-        )}
+      <StepRail stage={stage} />
+      {/* The step scrolls and the rail does not: the review and the health scan can both grow past
+          a laptop screen, and the history under them must not be pushed off it to make room. */}
+      <div className="scroll-area max-h-[min(56vh,620px)] p-3 sm:p-4">
+        {stage === "source" && <SourceStep run={run} onOpenAccounts={onOpenAccounts} />}
         {stage === "prescan" && !run.many && <PrescanStep run={run} />}
         {(stage === "prescan" || stage === "review") && run.many && <BatchReview run={run} />}
         {stage === "review" && !run.many && run.preview && (
@@ -135,15 +88,7 @@ export function ImportWizard({
           />
         )}
         {stage === "importing" && <ImportingStep run={run} />}
-        {(stage === "health" || stage === "done") && (
-          <AfterStep
-            run={run}
-            onOpenAccounts={onOpenAccounts}
-            onOpenRefused={onOpenRefused}
-            onOpenTwofaWaiting={onOpenTwofaWaiting}
-            onOpenWall={onOpenWall}
-          />
-        )}
+        {(stage === "health" || stage === "done") && <AfterStep run={run} onOpenAccounts={onOpenAccounts} />}
         {run.problem !== null && stage !== "review" && (
           <Callout tone="bad" compact className="mt-3">
             {problemDetail(run.problem)}
@@ -156,23 +101,19 @@ export function ImportWizard({
 
 /* ------------------------------------------------------------------ 1 · folder */
 
-function SourceStep({
-  run,
-  onOpenAccounts,
-  onOpenTwofaWaiting,
-}: {
-  run: Run;
-  onOpenAccounts: (importId: number) => void;
-  onOpenTwofaWaiting: () => void;
-}) {
+/** Recent folders shown before *More*: a row of them, not a page. */
+const RECENT_SHOWN = 4;
+
+function SourceStep({ run, onOpenAccounts }: { run: Run; onOpenAccounts: OpenAccounts }) {
   // More folders than one request takes are said here, before any of them is read.
   const ready = run.folders.length > 0 && run.tooMany === null;
   const several = run.folders.length > 1;
-  const recent = run.recent.data ?? [];
+  const recent = worthOffering(run.recent.data ?? []);
   // The copy on a server (D125) cannot open a folder on the operator's PC: the path box there
   // could only ever answer "could not be opened" (twice on 2026-11-18). The upload box below
   // is the way in, so on a server it is the only one offered.
   const onAServer = useOnAServer();
+  const [allRecent, setAllRecent] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [readingDrop, setReadingDrop] = useState(false);
   const zipInput = useRef<HTMLInputElement>(null);
@@ -184,7 +125,7 @@ function SourceStep({
   return (
     <div className="flex flex-col gap-3">
       {run.finished !== null && (
-        <FinishedStrip run={run} onOpenAccounts={onOpenAccounts} onOpenTwofaWaiting={onOpenTwofaWaiting} />
+        <FinishedCard run={run} onOpenAccounts={onOpenAccounts} />
       )}
       {run.refused.length > 0 && (
         <Callout
@@ -213,263 +154,250 @@ function SourceStep({
         </p>
       )}
       {run.tooMany && <Callout tone="warn" compact title={run.tooMany} />}
-      <div className="flex flex-wrap items-end gap-2.5">
-        <div className={cx("w-full min-w-0 flex-1 sm:min-w-[280px]", onAServer && "hidden")}>
-          {/* One path a line (D264): a delivery day is ten or twelve folders, and this box took
-              one. It grows with what is in it, to eight lines, then scrolls. Enter asks, as it
-              did when this was a single line; Shift+Enter starts the next folder, and a list
-              pasted in keeps its lines. */}
-          <Field label={several ? `Folders · ${run.folders.length}` : "Folder"}>
-            <textarea
-              className={cx(
-                inputClass.replace("h-[30px]", "h-auto min-h-[30px]"),
-                "resize-none py-1 font-mono text-sm leading-snug",
-              )}
-              rows={Math.min(8, Math.max(1, run.path.split("\n").length))}
-              wrap="off"
-              value={run.path}
-              placeholder="D:\… (several folders: one a line)"
-              spellCheck={false}
-              autoComplete="off"
-              onChange={(event) => run.setPath(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== "Enter" || event.shiftKey) return;
-                event.preventDefault();
-                if (ready && !run.reading) run.prescan.mutate(run.path);
-              }}
-            />
-          </Field>
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className={cx(onAServer && "hidden")}>
+            {/* One path a line (D264): a delivery day is ten or twelve folders, and this box took
+                one. It grows with what is in it, to eight lines, then scrolls. Enter asks, as it
+                did when this was a single line; Shift+Enter starts the next folder, and a list
+                pasted in keeps its lines. */}
+            <Field
+              label={several ? `Folders · ${run.folders.length}` : "Folder"}
+              hint="Several folders: one on each line. Your files are copied, never moved"
+            >
+              <textarea
+                className={cx(
+                  inputClass.replace("h-[30px]", "h-auto min-h-[30px]"),
+                  "resize-none py-1 font-mono text-sm leading-snug",
+                )}
+                rows={Math.min(8, Math.max(1, run.path.split("\n").length))}
+                wrap="off"
+                value={run.path}
+                placeholder="D:\Deliveries\December"
+                spellCheck={false}
+                autoComplete="off"
+                onChange={(event) => run.setPath(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.shiftKey) return;
+                  event.preventDefault();
+                  if (ready && !run.reading) run.prescan.mutate(run.path);
+                }}
+              />
+            </Field>
+          </div>
+          <div>
+            <Field label="Note (optional)">
+              <input
+                className={inputClass}
+                value={run.note}
+                maxLength={500}
+                placeholder="Who it is from, or what it is"
+                onChange={(event) => run.setNote(event.target.value)}
+              />
+            </Field>
+          </div>
+          <div className={cx("flex flex-wrap items-center gap-2", onAServer && "hidden")}>
+            <Button
+              variant="primary"
+              loading={run.reading}
+              disabled={!ready}
+              onClick={() => run.prescan.mutate(run.path)}
+              className="w-full sm:w-auto"
+            >
+              <Icon.Scan size={12} {...ICON} />
+              {several ? `Pre-scan ${run.folders.length} folders` : "Pre-scan"}
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={!ready}
+              loading={several ? run.startMany.isPending : run.start.isPending}
+              onClick={() => (several ? run.startMany.mutate(run.folders) : run.start.mutate())}
+              className="w-full sm:w-auto"
+              title={
+                several
+                  ? "Each folder is its own import, taken one after another in this order"
+                  : "The same checks run either way; the pre-scan shows them first"
+              }
+            >
+              <Icon.Imports size={12} {...ICON} />
+              {several ? `Import ${run.folders.length} folders now` : "Import without pre-scan"}
+            </Button>
+          </div>
         </div>
-        <div className="w-full min-w-0 flex-1 sm:min-w-[220px]">
-          <Field label="Import note">
-            <input
-              className={inputClass}
-              value={run.note}
-              maxLength={500}
-              placeholder="e.g. Batch 12 from supplier"
-              onChange={(event) => run.setNote(event.target.value)}
-            />
-          </Field>
-        </div>
-        <Button
-          variant="primary"
-          loading={run.reading}
-          disabled={!ready}
-          onClick={() => run.prescan.mutate(run.path)}
-          className={cx("w-full sm:w-auto", onAServer && "hidden")}
-        >
-          <Icon.Scan size={12} {...ICON} />
-          {several ? `Pre-scan ${run.folders.length} folders` : "Pre-scan folder"}
-        </Button>
-        <Button
-          disabled={!ready}
-          loading={several ? run.startMany.isPending : run.start.isPending}
-          onClick={() => (several ? run.startMany.mutate(run.folders) : run.start.mutate())}
-          className={cx("w-full sm:w-auto", onAServer && "hidden")}
-          title={
-            several
-              ? "Each folder is its own import, taken one after another in this order"
-              : "The same checks run either way; the pre-scan shows them first"
-          }
-        >
-          <Icon.Imports size={12} {...ICON} />
-          {several ? `Import ${run.folders.length} folders` : "Import without pre-scan"}
-        </Button>
-      </div>
 
-      <div
-        className={cx(
-          "rounded-panel border-2 border-dashed px-3 py-3 transition-colors",
-          dragging ? "border-accent bg-accent-soft" : "border-line bg-sunken",
-        )}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setDragging(false)}
-        onDrop={(event) => {
-          event.preventDefault();
-          setDragging(false);
-          const dt = event.dataTransfer;
-          setReadingDrop(true);
-          void readDroppedEntries(dt)
-            .then((entries) => {
-              setReadingDrop(false);
-              uploadEntries(entries);
-            })
-            .catch(() => setReadingDrop(false));
-        }}
-      >
-        <input
-          ref={zipInput}
-          type="file"
-          multiple
-          accept=".zip,.session,.json"
-          className="hidden"
-          onChange={(event) => {
-            uploadEntries(entriesFromFileList(event.target.files ?? []));
-            event.currentTarget.value = "";
+        <div
+          className={cx(
+            "flex flex-col justify-center rounded-panel border border-dashed px-4 py-5 transition-colors",
+            dragging ? "border-accent bg-accent-soft" : "border-line bg-sunken",
+          )}
+          onDragEnter={(event) => {
+            event.preventDefault();
+            setDragging(true);
           }}
-        />
-        <input
-          ref={folderInput}
-          type="file"
-          multiple
-          accept=".session,.json"
-          className="hidden"
-          {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
-          onChange={(event) => {
-            uploadEntries(entriesFromFileList(event.target.files ?? []));
-            event.currentTarget.value = "";
+          onDragOver={(event) => event.preventDefault()}
+          onDragLeave={() => setDragging(false)}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragging(false);
+            const dt = event.dataTransfer;
+            setReadingDrop(true);
+            void readDroppedEntries(dt)
+              .then((entries) => {
+                setReadingDrop(false);
+                uploadEntries(entries);
+              })
+              .catch(() => setReadingDrop(false));
           }}
-        />
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            <Icon.File size={15} {...ICON} className="shrink-0 text-accent" />
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-ink">Drop a ZIP or account folder here</p>
+        >
+          <input
+            ref={zipInput}
+            type="file"
+            multiple
+            accept=".zip,.session,.json"
+            className="hidden"
+            onChange={(event) => {
+              uploadEntries(entriesFromFileList(event.target.files ?? []));
+              event.currentTarget.value = "";
+            }}
+          />
+          <input
+            ref={folderInput}
+            type="file"
+            multiple
+            accept=".session,.json"
+            className="hidden"
+            {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+            onChange={(event) => {
+              uploadEntries(entriesFromFileList(event.target.files ?? []));
+              event.currentTarget.value = "";
+            }}
+          />
+          <div className="flex flex-col items-center gap-2 text-center">
+            <Icon.Upload size={20} {...ICON} className="text-accent" />
+            <p className="text-sm font-medium text-ink">Drop a ZIP or an account folder here</p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <Button size="sm" onClick={() => zipInput.current?.click()} disabled={run.uploadDelivery.isPending || readingDrop}>
+                Choose ZIP or files
+              </Button>
+              <Button size="sm" onClick={() => folderInput.current?.click()} disabled={run.uploadDelivery.isPending || readingDrop}>
+                Choose folder
+              </Button>
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <Button size="sm" variant="ghost" onClick={() => zipInput.current?.click()} disabled={run.uploadDelivery.isPending || readingDrop}>
-              Choose ZIP/files
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => folderInput.current?.click()} disabled={run.uploadDelivery.isPending || readingDrop}>
-              Choose folder
-            </Button>
-          </div>
-        </div>
-        {readingDrop && (
-          <p className="mt-2 text-xs text-accent">Reading dropped folder…</p>
-        )}
-        {run.uploadDelivery.isPending && (
-          <div className="mt-2 space-y-1">
-            <p className="text-xs text-accent">
-              Uploading and checking the delivery…
+          {readingDrop && (
+            <p className="mt-2 text-xs text-accent">Reading dropped folder…</p>
+          )}
+          {run.uploadDelivery.isPending && (
+            <div className="mt-2 space-y-1">
+              <p className="text-xs text-accent">
+                Uploading and checking the delivery…
+                {run.uploadProgress && run.uploadProgress.totalBytes > 0 && (
+                  <span className="ml-1.5 font-mono text-ink">
+                    {bytes(run.uploadProgress.sentBytes)} / {bytes(run.uploadProgress.totalBytes)}
+                    {run.uploadProgress.totalFiles > 1
+                      ? ` (${run.uploadProgress.doneFiles.toLocaleString()} / ${run.uploadProgress.totalFiles.toLocaleString()} files)`
+                      : ""}
+                  </span>
+                )}
+              </p>
               {run.uploadProgress && run.uploadProgress.totalBytes > 0 && (
-                <span className="ml-1.5 font-mono text-ink">
-                  {bytes(run.uploadProgress.sentBytes)} / {bytes(run.uploadProgress.totalBytes)}
-                  {run.uploadProgress.totalFiles > 1
-                    ? ` (${run.uploadProgress.doneFiles.toLocaleString()} / ${run.uploadProgress.totalFiles.toLocaleString()} files)`
-                    : ""}
-                </span>
+                <Progress value={run.uploadProgress.sentBytes} max={run.uploadProgress.totalBytes} />
               )}
-            </p>
-            {run.uploadProgress && run.uploadProgress.totalBytes > 0 && (
-              <Progress value={run.uploadProgress.sentBytes} max={run.uploadProgress.totalBytes} />
-            )}
-          </div>
-        )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* The deliveries' own neighbours, newest first — picked, not typed (§237). Every import
-          on the operator's laptop came from the same parent folder, typed by hand each time,
-          and a typed path was the one mistake this step still had. One choice pre-scans:
-          choosing a folder *is* asking what it holds. A folder already taken in is marked
-          rather than hidden, because re-importing after files were added is the normal way
-          to work (B1). Hidden on the server copy, where paths belong to the container. */}
+      {/* The deliveries' own neighbours, newest first: picked, not typed (§237). One press pre-scans:
+          choosing a folder *is* asking what it holds. A folder already taken in says which batch it
+          became rather than being hidden, because re-importing after files were added is the normal
+          way to work (B1). Not on the server copy, where paths belong to the container. */}
       {!onAServer && recent.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted">
-          <span>or pick a recent delivery</span>
-          <select
-            className={cx(inputClass, "h-[30px] w-auto max-w-full py-0 text-sm")}
-            value=""
-            aria-label="Recent deliveries"
-            disabled={run.reading}
-            onChange={(event) => {
-              const chosen = event.target.value;
-              if (!chosen) return;
-              run.setPath(chosen);
-              run.prescan.mutate(chosen);
-            }}
-          >
-            <option value="">Recent deliveries…</option>
-            {recent.map((folder) => (
-              <option key={folder.path} value={folder.path}>
-                {folder.name} · {dayLabel(folder.modified_at)} · {plural(folder.pairs, "pair")}
-                {folder.imported_as ? ` · imported #${folder.imported_as}` : ""}
-              </option>
+        <div className="flex flex-col gap-1.5 border-t border-line pt-3">
+          <p className="text-xs font-medium text-muted">Recent folders</p>
+          <div className="flex flex-wrap gap-2">
+            {(allRecent ? recent : recent.slice(0, RECENT_SHOWN)).map((folder) => (
+              <button
+                key={folder.path}
+                type="button"
+                disabled={run.reading}
+                title={`Pre-scan ${folder.path}`}
+                onClick={() => {
+                  run.setPath(folder.path);
+                  run.prescan.mutate(folder.path);
+                }}
+                className="press min-w-0 max-w-[260px] rounded-control border border-line bg-sunken px-2.5 py-1.5 text-left hover:border-line-strong disabled:opacity-50"
+              >
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="truncate text-sm font-medium text-ink">{folder.name}</span>
+                  {folder.imported_as && (
+                    <span className="shrink-0 font-mono text-xs text-good">{batchId(folder.imported_as)}</span>
+                  )}
+                </span>
+                <span className="block truncate text-xs text-muted">
+                  {folder.pairs > 0 ? `${plural(folder.pairs, "account")} · ` : ""}
+                  {dayLabel(folder.modified_at)}
+                </span>
+              </button>
             ))}
-          </select>
+            {recent.length > RECENT_SHOWN && (
+              <Button size="sm" variant="ghost" className="self-center" onClick={() => setAllRecent(!allRecent)}>
+                {allRecent ? "Fewer" : `${recent.length - RECENT_SHOWN} more`}
+              </Button>
+            )}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-/** The run that settled last, over the folder box: its verdict, the four counts, and the
- *  three places to go — where the After step's footer used to be, without occupying the
- *  panel the next delivery starts from. */
-function FinishedStrip({
-  run,
-  onOpenAccounts,
-  onOpenTwofaWaiting,
-}: {
-  run: Run;
-  onOpenAccounts: (importId: number) => void;
-  onOpenTwofaWaiting: () => void;
-}) {
+/** The batch that settled last, over the folder box: what it came to, and the way to it. */
+function FinishedCard({ run, onOpenAccounts }: { run: Run; onOpenAccounts: OpenAccounts }) {
   const id = run.finished as number;
-  const report = run.finishedReport.data ?? null;
   const scan = run.finishedScan.data;
   // A verdict that comes in while the page is open arrives; the last one, found on opening, is
   // simply there (§254).
   const arrived = useArrivals([String(id)]);
-  const verdict = verdictOf(report, scan);
-  const locked = scan?.outcomes?.needs_2fa ?? 0;
-  const admitted = scan?.admitted ?? report?.imported ?? 0;
-  const tone = {
-    good: "border-good-soft bg-good-soft text-good",
-    warn: "border-warn-soft bg-warn-soft text-warn",
-    bad: "border-bad-soft bg-bad-soft text-bad",
-    neutral: "border-line bg-sunken text-muted",
-  }[verdict.tone];
-
+  const verdict = verdictOf(run.finishedReport.data ?? null, scan);
   return (
-    <div className={cx(arrived(String(id)) && "rise", "flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-panel border px-3 py-2", tone)}>
-      <span className="shrink-0">{verdict.icon}</span>
-      <div className="min-w-[200px] flex-1">
-        <p className="text-base font-semibold">
-          Import #{id} · {verdict.title}
-        </p>
-        <p className="text-sm leading-snug opacity-90">{verdict.body}</p>
-      </div>
-      <div className="flex flex-wrap items-center gap-x-3 text-sm">
-        <Outcome label="admitted" value={admitted} tone="good" />
-        <Outcome label="sellable now" value={scan?.sellable ?? 0} tone="accent" />
-        {locked > 0 && <Outcome label="cloud password" value={locked} tone="warn" />}
-        {(scan?.rejected ?? 0) > 0 && <Outcome label="refused" value={scan?.rejected ?? 0} tone="bad" />}
-      </div>
-      <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" variant="ghost" onClick={() => run.showReport(id)}>
-          <Icon.History size={11} {...ICON} />
-          Full report
-        </Button>
-        {admitted > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => onOpenAccounts(id)}>
-            <Icon.Inventory size={11} {...ICON} />
-            Open these accounts
+    <BatchCard
+      className={cx(arrived(String(id)) && "rise")}
+      icon={verdict.icon}
+      tone={verdict.tone}
+      title={
+        <>
+          <span className="font-mono">{batchId(id)}</span> · {verdict.title}
+        </>
+      }
+      body={verdict.body}
+      parts={whereTheyAre(scan)}
+      onOpen={(part) => onOpenAccounts(id, part)}
+      actions={
+        <>
+          <Button size="sm" variant="ghost" onClick={() => run.showReport(id)}>
+            <Icon.History size={11} {...ICON} />
+            Report
           </Button>
-        )}
-        {locked > 0 && (
-          <Button size="sm" variant="ghost" onClick={onOpenTwofaWaiting}>
-            2FA Waiting
-            <Icon.ChevronRight size={11} {...ICON} />
-          </Button>
-        )}
-        <Tooltip tip="Dismiss — the run stays in the history below">
-          <button
-            type="button"
-            aria-label="Dismiss"
-            onClick={run.dismissFinished}
-            className="press rounded p-0.5 text-faint hover:bg-sunken hover:text-ink"
-          >
-            <Icon.Fail size={12} {...ICON} />
-          </button>
-        </Tooltip>
-      </div>
-    </div>
+          {(scan?.total ?? 0) > 0 && (
+            <Button size="sm" variant="ghost" onClick={() => onOpenAccounts(id)}>
+              <Icon.Inventory size={11} {...ICON} />
+              Open in Inventory
+            </Button>
+          )}
+          <Tooltip tip="Dismiss. The batch stays in the history below">
+            <button
+              type="button"
+              aria-label="Dismiss"
+              onClick={run.dismissFinished}
+              className="press rounded p-1 text-faint hover:bg-surface hover:text-ink"
+            >
+              <Icon.Close size={13} {...ICON} />
+            </button>
+          </Tooltip>
+        </>
+      }
+    />
   );
 }
 
@@ -672,18 +600,7 @@ function ImportingStep({ run }: { run: Run }) {
 
 /* --------------------------------------------------------- 5 · health, and done */
 
-function AfterStep({
-  run,
-  onOpenAccounts,
-  onOpenTwofaWaiting,
-  onOpenWall,
-}: {
-  run: Run;
-  onOpenAccounts: (importId: number) => void;
-  onOpenRefused: () => void;
-  onOpenTwofaWaiting: () => void;
-  onOpenWall: () => void;
-}) {
+function AfterStep({ run, onOpenAccounts }: { run: Run; onOpenAccounts: OpenAccounts }) {
   const report = run.runReport;
   const scan = run.scan.data;
   const importId = run.importId;
@@ -691,72 +608,45 @@ function AfterStep({
   const arrived = useArrivals(finished ? ["done"] : []);
   const verdict = verdictOf(report, scan);
 
-  const tone = {
-    good: "border-good-soft bg-good-soft text-good",
-    warn: "border-warn-soft bg-warn-soft text-warn",
-    bad: "border-bad-soft bg-bad-soft text-bad",
-    neutral: "border-line bg-sunken text-muted",
-  }[verdict.tone];
-
   return (
     <div className="flex flex-col gap-3">
       {finished ? (
-        <div className={cx(arrived("done") && "rise", "flex items-start gap-3 rounded-panel border px-3 py-2.5", tone)}>
-          <span className="mt-px shrink-0">{verdict.icon}</span>
-          <div className="min-w-0 flex-1">
-            <p className="text-base font-semibold">{verdict.title}</p>
-            <p className="mt-0.5 text-sm">{verdict.body}</p>
-          </div>
-        </div>
+        <BatchCard
+          className={cx(arrived("done") && "rise")}
+          icon={verdict.icon}
+          tone={verdict.tone}
+          title={verdict.title}
+          body={verdict.body}
+          parts={whereTheyAre(scan)}
+          onOpen={importId === null ? undefined : (part) => onOpenAccounts(importId, part)}
+        />
       ) : (
-        <Callout
-          tone="info"
-          compact
-          icon={<Icon.Spinner size={13} {...ICON} className="animate-spin" />}
-          action={
-            // The same button as the import step, over the second half of the run: every dial
-            // not yet started is withdrawn, one in flight finishes, nothing copied is undone.
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <span className="flex items-center gap-2 text-base font-semibold text-ink">
+            <Icon.Spinner size={13} {...ICON} className="animate-spin text-accent" />
+            Checking that every account signs in
+          </span>
+          <span className="text-sm text-muted">The files are copied. You can leave this page</span>
+          {/* The same button as the import step, over the second half of the run: every dial not
+              yet started is withdrawn, one in flight finishes, nothing copied is undone. */}
+          <span className="ml-auto">
             <Button size="sm" loading={run.stop.isPending} onClick={() => run.stop.mutate()}>
               <Icon.Stop size={11} {...ICON} />
               Stop importing
             </Button>
-          }
-        >
-          Files in — proving every account signs in
-        </Callout>
+          </span>
+        </div>
       )}
 
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Tile label="Taken in" value={scan?.total ?? report?.found ?? 0} sub="pairs copied into the vault" />
-        <Tile
-          label="Admitted"
-          value={scan?.admitted ?? report?.imported ?? 0}
-          tone={(scan?.admitted ?? report?.imported ?? 0) > 0 ? "good" : "faint"}
-          sub="accounts Telegram accepted"
-        />
-        <Tile
-          label="Sellable now"
-          value={scan?.sellable ?? 0}
-          tone={(scan?.sellable ?? 0) > 0 ? "accent" : "faint"}
-          sub="verified and ready to route"
-        />
-        <Tile
-          label="Refused"
-          value={scan?.rejected ?? 0}
-          tone={(scan?.rejected ?? 0) > 0 ? "warn" : "faint"}
-          sub="on Inventory under Dead, with the verdict"
-        />
-      </div>
-
-      {report && report.duplicates_skipped > 0 && (
+      {report && (report.duplicates_skipped > 0 || report.orphans_resolved > 0) && (
         <p className="text-sm text-muted">
-          {report.duplicates_skipped} already held, skipped
+          {[
+            report.duplicates_skipped > 0 && `${report.duplicates_skipped.toLocaleString("en-US")} already held, skipped`,
+            report.orphans_resolved > 0 && `${plural(report.orphans_resolved, "waiting half-pair")} completed`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </p>
-      )}
-      {report && report.orphans_resolved > 0 && (
-        <Callout tone="good" compact>
-          {report.orphans_resolved} waiting half-pair{report.orphans_resolved === 1 ? "" : "s"} completed
-        </Callout>
       )}
       {report && !report.reconciles && (
         <Callout tone="bad" compact>
@@ -765,9 +655,7 @@ function AfterStep({
       )}
       {run.runReportError !== null && report === null && (
         <Callout tone="warn" compact>
-          The import finished, but its report could not be read —{" "}
-          {problemDetail(run.runReportError)}. The health scan below is unaffected; the counts
-          above are the scan&rsquo;s.
+          The import finished, but its report could not be read: {problemDetail(run.runReportError)}
         </Callout>
       )}
 
@@ -779,30 +667,27 @@ function AfterStep({
           fallbackTotal={report?.imported ?? 0}
           onRescan={() => run.rescan.mutate(importId)}
           rescanPending={run.rescan.isPending}
-          onOpenAccounts={() => onOpenAccounts(importId)}
-          onOpenTwofaWaiting={onOpenTwofaWaiting}
-          onOpenWall={onOpenWall}
+          onOpenPart={(part) => onOpenAccounts(importId, part)}
         />
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {importId !== null && (
-            <Button variant="ghost" onClick={() => run.showReport(importId)}>
-              <Icon.History size={12} {...ICON} />
-              Full report
-            </Button>
-          )}
-          {/* Inventory, under *Refused* — one row per number, with its country and the
-              verdict. It used to open a tab on this page that listed the two files each
-              rejection leaves behind, so every number appeared twice under a filename. */}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="primary" onClick={run.reset}>
-            <Icon.Reset size={12} {...ICON} />
-            Import another folder
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line pt-3">
+        {importId !== null && (
+          <Button variant="ghost" onClick={() => run.showReport(importId)}>
+            <Icon.History size={12} {...ICON} />
+            Report
           </Button>
-        </div>
+        )}
+        {importId !== null && (scan?.total ?? 0) > 0 && (
+          <Button onClick={() => onOpenAccounts(importId)}>
+            <Icon.Inventory size={12} {...ICON} />
+            Open in Inventory
+          </Button>
+        )}
+        <Button variant="primary" onClick={run.reset}>
+          <Icon.Reset size={12} {...ICON} />
+          Import another folder
+        </Button>
       </div>
     </div>
   );

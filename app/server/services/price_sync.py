@@ -166,6 +166,9 @@ class SyncReport:
     every buyer through the second account was graded *done with a problem* for the first one,
     on the first sync's screen too, about an account that was not the one being connected (the
     second review of the setup work)."""
+    nothing_to_read: str | None = None
+    """Why there is nothing here for this account to read, now or on another try: no buyer it
+    knows has a command for it. The first sync's step is done then, not *skipped*."""
     declined: str | None = None
     """Set by :meth:`decline` when the whole pass did not happen. A note in ``skipped`` is a
     buyer or channel passed over *while the pass worked*; the worker logs only this as a skip."""
@@ -189,6 +192,7 @@ class SyncReport:
             "errors": self.errors,
             # Only when it happened, so every report that did its work reads exactly as it did.
             **({"passed_over": self.passed_over} if self.passed_over else {}),
+            **({"nothing_to_read": self.nothing_to_read} if self.nothing_to_read else {}),
             **({"declined": self.declined} if self.declined else {}),
         }
 
@@ -427,6 +431,26 @@ async def sync_all(
                     await _ask_mini_app(client, target, report, actor=actor, failover=failover)
                 else:
                     await _ask(client, target, report, actor=actor)
+    except FloodWait as exc:
+        # Telegram told this account to wait, at a send or a press. Asking the next buyer through
+        # it walks into the same wait, so the pass ends here: the wait goes on the account, the
+        # run is closed with what it read, and the worker puts the task back past Telegram's own
+        # figure. It was filed as the buyer's error until 2026-12-26 (``todo.md`` §27).
+        _note_cooldown(used_seller_id, exc.retry_after_s)
+        with session_scope() as session:
+            sync_runs.finish(
+                session,
+                run_id,
+                status=SyncRunStatus.FAILED,
+                discovered=len(targets),
+                processed=len(report.asked) + len(report.listened),
+                updated=report.updated,
+                failed=1,
+                error=f"Telegram asked this account to wait {exc.retry_after_s} s before "
+                "every buyer was asked",
+                next_run_at=next_run,
+            )
+        raise
     except asyncio.CancelledError:
         # Stopped at its ceiling (`worker.CEILING_SECONDS`): a send has no deadline of its own.
         # The run is closed with what it had read, rather than left *running* on the account's
@@ -492,12 +516,11 @@ async def sync_buyer_books(
 
     with session_scope() as session:
         sellers = [(s.id, s.phone) for s in sellers_for(session, SellerRole.PRICES)]
-        targets = [
-            t for t in _price_targets(session) if t.get("balance_command") and t.get("peer_id")
-        ]
+        buyers = [t for t in _price_targets(session) if t.get("peer_id")]
+        targets = [t for t in buyers if t.get("balance_command")]
         # Asking only along an observed route keeps a freshly connected account from
         # cold-opening a chat with a buyer.
-        routes = _routes(session, [t["peer_id"] for t in targets])
+        routes = _routes(session, [t["peer_id"] for t in buyers])
         if phone is not None:
             sellers = [(seller_id, p) for seller_id, p in sellers if p == phone]
             why = next(
@@ -511,6 +534,20 @@ async def sync_buyer_books(
 
     if phone is not None and not sellers:
         return report.decline(f"this account's books cannot be read now: {why}")
+    if phone is not None and routes & {
+        (seller_id, target["peer_id"]) for seller_id, _phone in sellers for target in buyers
+    }:
+        # It knows buyers, and none of them tells a balance. *Skipped* kept the first sync amber
+        # for good, and each *Try again* read 500 chats once more for nothing (§27).
+        asked_here = {
+            target["peer_id"]
+            for target in targets
+            for s, _ in sellers
+            if (s, target["peer_id"]) in routes
+        }
+        if not asked_here:
+            report.nothing_to_read = "None of the buyers in this account's chats tells a balance"
+            return report
     if not sellers or not targets:
         return report.decline("no connected account, or no buyer exposes an account command")
 
@@ -548,6 +585,13 @@ async def sync_buyer_books(
                     progress(asked, len(asking), target["display"] or target["key"])
                 asked += 1
                 await _ask_balance(client, target, report, seller_account_id=seller_id)
+        except FloodWait as exc:
+            # This account's wait: its other buyers are not asked through it now. The first
+            # sync's own pass waits it out; the hour's goes on to the next account.
+            _note_cooldown(seller_id, exc.retry_after_s)
+            if phone is not None:
+                raise
+            report.errors.append(f"seller {seller_phone}: {exc}")
         finally:
             await client.close()
 
@@ -671,6 +715,8 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
     try:
         sent = await client.send(peer, command)
         replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S)
+    except FloodWait:
+        raise  # the account's, not this buyer's: the pass ends through it (`sync_all`)
     except Exception as exc:
         if isinstance(exc, ValueError):
             # Telethon's word for a bot this account has never opened: a bare id is no address.
@@ -699,10 +745,12 @@ async def _ask(client, target: dict, report: SyncReport, *, actor: str) -> None:
                     peer, prompt.id, REPLY_TIMEOUT_S, quiet_s=REPLY_QUIET_S
                 )
             break
+    except FloodWait:
+        raise
     except Exception as exc:
-        # Guarded as the send above is. A press Telegram made wait (S6), or a read after it
-        # that went unanswered (S5), is this buyer's problem: left to rise, it ended the pass,
-        # left the other buyers unasked and its run *running* on the Sync history.
+        # Guarded as the send above is. A read after the press that went unanswered (S5) is this
+        # buyer's problem: left to rise, it ended the pass, left the other buyers unasked and
+        # its run *running* on the Sync history.
         report.errors.append(f"{target['key']}: {exc}")
         log.warning("price_sync.ask_failed", buyer=target["key"], error=str(exc))
         return
@@ -778,6 +826,8 @@ async def _ask_mini_app(
     peer = PinnedPeer(peer_id=peer_id, handle="", kind="bot")
     try:
         init_data = await client.mini_app_init_data(peer)
+    except FloodWait:
+        raise  # the account's, not this buyer's: the pass ends through it (`sync_all`)
     except Exception as exc:
         report.errors.append(f"{target['key']}: could not open its app — {exc}")
         log.warning("price_sync.miniapp_launch_failed", buyer=target["key"], error=str(exc))
@@ -1082,6 +1132,8 @@ async def _ask_balance(
     try:
         sent = await client.send(peer, command)
         replies = await client.await_reply(peer, sent.id, REPLY_TIMEOUT_S)
+    except FloodWait:
+        raise
     except Exception as exc:
         report.errors.append(f"{target['key']} balance: {exc}")
         log.warning("price_sync.balance_failed", buyer=target["key"], error=str(exc))
@@ -1297,7 +1349,7 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
             "command": (buyer.commands or {}).get("prices"),
             "channels": [],
         }
-        seller_phone = seller.phone
+        seller_id, seller_phone = seller.id, seller.phone
         buyer_transport = buyer.transport
 
     client = await open_seller(seller_phone)
@@ -1310,6 +1362,10 @@ async def sync_one(buyer_key: str, *, actor: str = "operator") -> SyncReport:
             await _ask_mini_app(client, target, report, actor=actor)
         else:
             await _ask(client, target, report, actor=actor)
+    except FloodWait as exc:
+        # Written on the account, as the hourly pass writes it, and said to who pressed.
+        _note_cooldown(seller_id, exc.retry_after_s)
+        raise
     finally:
         await client.close()
     return report

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { deliveryContents, deliveryState, isForTheHub, waitingCount } from "./deliveryWords.ts";
+import { deliveryContents, deliveryState, hubState, isForTheHub, waitingCount } from "./deliveryWords.ts";
 
 const delivery = (over = {}) => ({ status: "pending", stopped_at: null, pairs_count: 3, file_count: 6, ...over });
 
@@ -97,4 +97,15 @@ test("what the hub refused is kept on center, and the card says so and still cou
   assert.equal(state.tone, "warn");
   assert.match(state.hint, /The hub refused 2: this delivery's files are kept here/);
   assert.equal(waitingCount([kept, delivery({ hub: { state: "sent" } })]), 1);
+});
+
+test("while the hub is closed, what waits for it says so", () => {
+  const waiting = hubState({ state: "waiting" }, true);
+  assert.equal(waiting.label, "waits for the hub");
+  assert.match(waiting.hint, /closed/);
+  assert.equal(waiting.tone, "neutral");
+  // An error from before it closed is not a fault to look at now, and what is there stays there.
+  assert.equal(hubState({ state: "waiting", error: "no answer" }, true).tone, "neutral");
+  assert.equal(hubState({ state: "done" }, true).label, "at the hub");
+  assert.equal(hubState({ state: "waiting" }).label, "going to the hub");
 });

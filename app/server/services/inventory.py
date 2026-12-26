@@ -6,17 +6,19 @@ change goes through here, so there is exactly one place that knows how an accoun
 
 from __future__ import annotations
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import Select, and_, case, exists, func, not_, or_, select, true
+from sqlalchemy import Select, and_, exists, func, not_, or_, select, true
 from sqlalchemy.orm import Session, aliased, object_session
 
 from ..config import MAX_PAGE_SIZE
+from ..domain.batches import batch_id
 from ..domain.buyer_messages import BuyerEvent
-from ..domain.errors import BuyersNumberError, ConflictError, NoExitError, NotFoundError
+from ..domain.errors import AppError, BuyersNumberError, ConflictError, NoExitError, NotFoundError
 from ..domain.phones import country_name
 from ..domain.states import (
     AccountDisposition,
@@ -28,7 +30,7 @@ from ..domain.states import (
 )
 from ..infra.db import utcnow
 from ..infra.models import Account, Buyer, ImportRun, Offer, Proxy, Sale, SellerAccount
-from . import app_settings, audit
+from . import app_settings, audit, inventory_facts
 
 #: How long a *Waiting* fate lasts when whoever applied it named no date.
 #:
@@ -43,37 +45,6 @@ from . import app_settings, audit
 #: is seven days, ``possession.DEFAULT_WAIT`` a day) and never reach this.
 HAND_WAIT = timedelta(days=7)
 
-#: When a number left, for the Sold tab to order itself by.
-#:
-#: The sale lives on another table and is joined *after* the accounts are chosen and paged, so
-#: ordering by it has to happen inside the accounts query or not at all — a browser sort would
-#: only reorder the fifty rows the server already picked, which is the wrong fifty. A
-#: correlated ``max(sold_at)`` names the same row the screen draws: ``_sales_for`` takes the
-#: newest sale per number too, so a re-sold number sorts by the date printed in its cell rather
-#: than by an older one hidden behind it.
-#:
-#: An account that never sold has no date. NULL sorts smallest in SQLite, so ``-sold_at`` puts
-#: the unsold last rather than first — which matters on the tabs that are not Sold, where this
-#: key is reachable by hand through ``?sort=``.
-_SOLD_AT = (
-    select(func.max(Sale.sold_at))
-    .where(Sale.account_phone == Account.phone)
-    .correlate(Account)
-    .scalar_subquery()
-)
-_SOLD_PRICE = (
-    select(func.max(Sale.price_cents))
-    .where(Sale.account_phone == Account.phone)
-    .correlate(Account)
-    .scalar_subquery()
-)
-_SOLD_QUOTED = (
-    select(func.max(Sale.quoted_price_cents))
-    .where(Sale.account_phone == Account.phone)
-    .correlate(Account)
-    .scalar_subquery()
-)
-
 SORTABLE = {
     "phone": Account.phone,
     "imported_at": Account.imported_at,
@@ -87,10 +58,27 @@ SORTABLE = {
     "country_iso": Account.country_iso,
     "availability": Account.availability,
     "liveness": Account.liveness,
-    "sold_at": _SOLD_AT,
-    "sold_price": _SOLD_PRICE,
-    "sold_quoted": _SOLD_QUOTED,
 }
+
+
+def _order_by(session: Session, key: str):
+    """What the list is ordered by. A column of the account; what its country pays now; or a fact
+    of its newest sale — the sale the screen draws, so a number sold twice sorts by what its cells
+    say and not by an older sale behind them.
+
+    The sale and the prices live on other tables and are read *after* the accounts are chosen and
+    paged, so the order has to be decided inside the accounts query or not at all: a browser sort
+    only reorders the fifty rows the server already picked, which is the wrong fifty.
+
+    An account that never sold has no date. NULL sorts smallest in SQLite, so ``-sold_at`` puts
+    the unsold last rather than first — which matters on the tabs that are not Sold, where this
+    key is reachable by hand through ``?sort=``.
+    """
+    if key == "worth":
+        return inventory_facts.worth(session).order()
+    if key in inventory_facts.SALE_ORDERS:
+        return inventory_facts.SALE_ORDERS[key]()
+    return SORTABLE.get(key, Account.imported_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +123,14 @@ class AccountFilter:
     """Multi-select connected seller labels/phones (matches an account's sale)."""
     sale_status: Sequence[str] = ()
     """Multi-select sale verification status: ``verified`` · ``waiting`` · ``refused`` · ``blocked``."""
+    sold_quoted: Sequence[str] = ()
+    """What the buyer advertised: ``high`` · ``mid`` · ``low`` · ``unquoted``."""
+    sold_price: Sequence[str] = ()
+    """What it paid: ``high`` · ``mid`` · ``low`` · ``unpriced``, and ``underquote``."""
+    sold_window: Sequence[str] = ()
+    """The buyer's own clock: ``open`` · ``overdue`` · ``closed`` · ``nowindow``."""
+    worth: Sequence[str] = ()
+    """What the country pays now: a price tier (``tier_high`` …), or the buyer that pays it."""
     imported_from: datetime | None = None
     imported_to: datetime | None = None
     registered_from: datetime | None = None
@@ -143,6 +139,53 @@ class AccountFilter:
     sold_to_date: datetime | None = None
     ready: bool | None = None
     """Can it be sold *right now* — not merely `sellable`."""
+    worth_is: Any = None
+    """``worth``, looked up: the prices are read once for a whole panel (:func:`_looked_up`)."""
+    only: str | None = None
+    """``ready`` and ``blocker``, looked up: the ids that pass the checks, as a JSON list. One
+    value for the database however many there are, where a list of names stops at 32,766."""
+
+
+def _passes_the_checks(session: Session, flt: AccountFilter, scope, *, order_by=()) -> list[int]:
+    """The accounts in ``scope`` that ``ready`` and ``blocker`` ask for, by id and in order.
+
+    *Ready* is not a column: it is what the checks say, so it cannot be asked of the database.
+    The verdicts are read by kind (`readiness.verdicts_of`), never by building the accounts
+    (D264).
+    """
+    from . import readiness as readiness_service
+
+    wanted = {b.lower() for b in flt.blocker}
+    # Only a sellable account is ready or has a blocker; the rest answer *not sellable*, so they
+    # are left in the database unless the filter asks for them.
+    sellable_only = flt.ready is True or (bool(wanted) and "not_sellable" not in wanted)
+
+    def matching(stmt):
+        stmt = scope(stmt)
+        return stmt.where(Account.availability == Availability.SELLABLE) if sellable_only else stmt
+
+    kept: list[int] = []
+    for account_id, is_ready, blocker in readiness_service.verdicts_of(
+        session, matching, order_by=order_by
+    ):
+        if flt.ready is not None and is_ready is not flt.ready:
+            continue
+        if wanted and ("ready" if is_ready else (blocker or "not_sellable")) not in wanted:
+            continue
+        kept.append(account_id)
+    return kept
+
+
+def _looked_up(session: Session, flt: AccountFilter) -> AccountFilter:
+    """The filter with what no column holds looked up once, for a panel that asks many times."""
+    if flt.worth:
+        flt = replace(flt, worth_is=inventory_facts.worth(session).is_one_of(tuple(flt.worth)))
+    if flt.ready is not None or flt.blocker:
+        ids = _passes_the_checks(
+            session, flt, lambda stmt: stmt.where(Account.deleted_at.is_(None))
+        )
+        flt = replace(flt, only=json.dumps(ids))
+    return flt
 
 
 def _stale_before():
@@ -195,8 +238,45 @@ def _on_a_provider(session: Session, providers: Sequence[str]) -> list:
     return clauses
 
 
+#: What a person writes a phone number with. Anything else in the text and it is not one.
+_NUMBER_MARKS = frozenset("0123456789 +-().")
+
+
+def _says(typed: str):
+    """The clause of the search box: a number, a name or a word of the note, as it was written.
+
+    ``%`` and ``_`` are what the database takes for *anything*, so they are written off
+    (``autoescape``): *50%* listed every account with a 50 in it.
+    """
+    text = " ".join(typed.split())
+
+    def has(column, words: str):
+        return column.icontains(words, autoescape=True)
+
+    first, last = func.trim(Account.first_name), func.trim(Account.last_name)
+    found = [
+        has(Account.username, text.removeprefix("@") or text),
+        has(first + " " + last, text),
+        has(last + " " + first, text),
+        has(Account.notes, typed.strip()),
+        has(Account.country_iso, text),
+    ]
+    # Only a text that *is* a number is looked for among the numbers. The digits were taken out
+    # of any text, and *anna22* listed every number with 22 in it.
+    digits = "".join(ch for ch in text if ch.isdigit())
+    if digits and _NUMBER_MARKS.issuperset(text):
+        found.append(Account.phone.contains(digits))
+        # As it is dialled: 00 before the country from abroad, one 0 before the number at home.
+        # Neither is part of what is stored.
+        dialled = digits[2:] if digits.startswith("00") else digits.removeprefix("0")
+        if dialled != digits and len(dialled) >= 5:
+            found.append(Account.phone.contains(dialled))
+    return or_(*found)
+
+
 def _newest_sale_is(session: Session, flt: AccountFilter):
-    """The Sold filters (``sold_to``, ``sold_by``, ``sale_status``, ``sold_from/to``) as one
+    """The Sold filters (``sold_to``, ``sold_by``, ``sale_status``, the prices, the window and
+    the dates) as one
     clause about an account: *its newest sale is one of these*. ``None`` when none is set.
 
     The newest sale, so a number sold a second time matches what the Sold tab shows for it.
@@ -217,13 +297,16 @@ def _newest_sale_is(session: Session, flt: AccountFilter):
         flt.sold_to
         or flt.sold_by
         or flt.sale_status
+        or flt.sold_quoted
+        or flt.sold_price
+        or flt.sold_window
         or flt.sold_from is not None
         or flt.sold_to_date is not None
     ):
         return None
     from . import sellers
 
-    sale, later = aliased(Sale), aliased(Sale)
+    sale = aliased(Sale)
     asked = [sale.account_phone == Account.phone]
 
     want_buyers = {b.lower() for b in flt.sold_to}
@@ -275,13 +358,7 @@ def _newest_sale_is(session: Session, flt: AccountFilter):
 
     want_status = {s.lower() for s in flt.sale_status}
     if want_status:
-        status = case(
-            (sale.rejected_at.is_not(None), "refused"),
-            (sale.blocked_at.is_not(None), "blocked"),
-            (sale.verified_at.is_not(None), "verified"),
-            else_="waiting",
-        )
-        said = [status.in_(sorted(want_status))]
+        said = [inventory_facts.status_of(sale).in_(sorted(want_status))]
         if "unsigned_out" in want_status:
             said.append(
                 exists(
@@ -290,31 +367,33 @@ def _newest_sale_is(session: Session, flt: AccountFilter):
             )
         asked.append(or_(*said))
 
+    if flt.sold_quoted:
+        asked.append(inventory_facts.quoted_tier(sale).in_(sorted(flt.sold_quoted)))
+    if flt.sold_price:
+        paid = [inventory_facts.paid_tier(sale).in_(sorted(flt.sold_price))]
+        if "underquote" in flt.sold_price:
+            paid.append(inventory_facts.under_quote(sale))
+        asked.append(or_(*paid))
+    if flt.sold_window:
+        asked.append(inventory_facts.window_of(sale, utcnow()).in_(sorted(flt.sold_window)))
+
     if flt.sold_from is not None:
         asked.append(sale.sold_at >= flt.sold_from)
     if flt.sold_to_date is not None:
         asked.append(sale.sold_at <= flt.sold_to_date)
 
-    # The newest: no sale of the same number after it. Said as *none later*, never as
-    # "ORDER BY … LIMIT 1": given an order to produce, the database walks whichever index
-    # is already in that order — every sale, for every account (lessons §58). Two sales of
-    # one number at the same instant are told apart by which was written last.
-    asked.append(
-        ~exists(
-            select(later.id).where(
-                later.account_phone == sale.account_phone,
-                or_(
-                    later.sold_at > sale.sold_at,
-                    and_(later.sold_at == sale.sold_at, later.id > sale.id),
-                ),
-            )
-        )
-    )
+    asked.append(inventory_facts.is_newest(sale))
     return exists(select(sale.id).where(*asked))
 
 
 def _apply(stmt: Select, flt: AccountFilter, *, session: Session | None = None) -> Select:
     stmt = stmt.where(Account.deleted_at.is_(None))
+    if flt.only is not None:
+        stmt = stmt.where(
+            Account.id.in_(select(func.json_each(flt.only).table_valued("value").c.value))
+        )
+    if flt.worth_is is not None:
+        stmt = stmt.where(flt.worth_is)
     # State axes: preserve strict AND for legacy `?availability=quarantined&disposition=frozen`
     # and `?availability=quarantined&undispositioned=true`, while ORing mutually-exclusive
     # buckets when the multi-select state filter combines them (e.g. sellable + held + frozen).
@@ -508,21 +587,8 @@ def _apply(stmt: Select, flt: AccountFilter, *, session: Session | None = None) 
         )
     elif flt.stale is False:
         stmt = stmt.where(Account.last_verified_at >= _stale_before())
-    if flt.q:
-        raw = flt.q.strip()
-        needle = f"%{raw}%"
-        digits = "".join(ch for ch in raw if ch.isdigit())
-        conditions = [
-            Account.phone.like(needle),
-            Account.username.like(needle),
-            Account.first_name.ilike(needle),
-            Account.last_name.ilike(needle),
-            Account.notes.ilike(needle),
-            Account.country_iso.ilike(needle),
-        ]
-        if digits and digits != raw:
-            conditions.append(Account.phone.like(f"%{digits}%"))
-        stmt = stmt.where(or_(*conditions))
+    if flt.q and flt.q.strip():
+        stmt = stmt.where(_says(flt.q))
     return stmt
 
 
@@ -535,43 +601,23 @@ def list_accounts(
     sort: str = "-imported_at",
 ) -> tuple[list[Account], int]:
     descending = sort.startswith("-")
-    column = SORTABLE.get(sort.lstrip("-"), Account.imported_at)
+    column = _order_by(session, sort.lstrip("-"))
     order = column.desc() if descending else column.asc()
     page = max(1, page)
     page_size = max(1, min(page_size, MAX_PAGE_SIZE))
 
+    if flt.worth:
+        flt = replace(flt, worth_is=inventory_facts.worth(session).is_one_of(tuple(flt.worth)))
+
     if flt.ready is not None or flt.blocker:
-        from . import readiness as readiness_service
-
-        # *Ready* is not a column: it is what the checks say, so the page cannot be cut in
-        # the database. What can be kept out of memory is the accounts themselves — this
-        # built every matching one to show fifty (D264). The verdicts are read by kind
-        # (`readiness.verdicts_of`), the ids that pass are kept in order, and only the page
-        # is built.
-        wanted_blockers = {b.lower() for b in flt.blocker}
-        # Only a sellable account is ready or has a blocker; the rest answer *not sellable*,
-        # so they are left in the database unless the filter asks for them.
-        sellable_only = flt.ready is True or (
-            bool(wanted_blockers) and "not_sellable" not in wanted_blockers
+        # The page cannot be cut in the database, so the ids that pass are kept in order and
+        # only the page is built: this built every matching account to show fifty (D264).
+        kept = _passes_the_checks(
+            session,
+            flt,
+            lambda stmt: _apply(stmt, flt, session=session),
+            order_by=(order, Account.id.desc()),
         )
-
-        def matching(stmt):
-            stmt = _apply(stmt, flt, session=session)
-            if sellable_only:
-                stmt = stmt.where(Account.availability == Availability.SELLABLE)
-            return stmt
-
-        kept: list[int] = []
-        for account_id, is_ready, blocker in readiness_service.verdicts_of(
-            session, matching, order_by=(order, Account.id.desc())
-        ):
-            if flt.ready is not None and is_ready is not flt.ready:
-                continue
-            if wanted_blockers:
-                row_tag = "ready" if is_ready else (blocker or "not_sellable")
-                if row_tag not in wanted_blockers:
-                    continue
-            kept.append(account_id)
         start = (page - 1) * page_size
         wanted = kept[start : start + page_size]
         by_id = (
@@ -598,13 +644,10 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
     Germany in Country keeps Spain, France, etc. visible with their accurate real counts for
     true multi-selection across the entire server-paged dataset.
     """
-    from . import sellers
-
-    # Total matching current full filter (including readiness/blocker when present).
-    if flt.ready is not None or flt.blocker:
-        _, total = list_accounts(session, flt, page=1, page_size=1)
-    else:
-        total = session.scalar(_apply(select(func.count(Account.id)), flt, session=session)) or 0
+    # What the checks and the prices say is looked up once, and every count below is taken under
+    # it. The readiness filter was left out of all of them: France said 6 over an empty list.
+    flt = _looked_up(session, flt)
+    total = session.scalar(_apply(select(func.count(Account.id)), flt, session=session)) or 0
 
     # 1. Countries (disjunctive on country + country_ambiguous)
     c_flt = replace(flt, country=(), country_ambiguous=None)
@@ -832,7 +875,7 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
         .limit(60)
     ).all()
     import_opts = [
-        {"value": str(imp_id), "label": f"Batch #{imp_id}", "count": int(count)}
+        {"value": str(imp_id), "label": f"Batch {batch_id(imp_id)}", "count": int(count)}
         for imp_id, count in imp_rows
         if imp_id is not None and count > 0
     ]
@@ -876,7 +919,7 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
     )
 
     # 9b. Readiness & blockers (disjunctive on ready + blocker, over sellable rows matching other axes)
-    blk_flt = replace(flt, ready=None, blocker=())
+    blk_flt = replace(flt, ready=None, blocker=(), only=None)
     from . import readiness as readiness_service
 
     # Counted by kind, never by building every sellable account (`readiness.tally`, D264):
@@ -902,9 +945,10 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
             "exit": "Exit not working",
             "flood": "Telegram wait",
             "alive": "Not verified yet",
+            "stale": "Checked too long ago",
             "cleared": "Clearing first",
             "country": "Country unresolved",
-            "buyer": "No buyer wants it",
+            "buyer": "No buyer now",
             "credentials": "No API credentials",
         }
         order_keys = list(blk_labels.keys())
@@ -915,84 +959,46 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
             if k not in blk_labels and cnt > 0:
                 blocker_opts.append({"value": k, "label": k.replace("_", " "), "count": cnt})
 
-    # 10. Sold facets (buyers, sellers, verification status) over accounts matching non-sale filters
-    sale_base_flt = replace(flt, sold_to=(), sold_by=(), sale_status=())
-    # The sold numbers that match are a question inside the question about their sales, not
-    # a list in it: past 32,766 sold numbers the list was more names than the database takes,
-    # and the panel is asked for on every visit (D264).
-    sold_phones = _apply(select(Account.phone), sale_base_flt, session=session).where(
-        Account.availability == Availability.SOLD
-    )
-    sold_to_opts: list[dict[str, Any]] = []
-    sold_by_opts: list[dict[str, Any]] = []
-    sale_status_opts: list[dict[str, Any]] = []
-    sale_rows = session.execute(
-        select(
-            Sale.account_phone,
-            Sale.verified_at,
-            Sale.rejected_at,
-            Sale.blocked_at,
-            Buyer.key,
-            Buyer.display_name,
-            Offer.signed_out,
-            SellerAccount.label,
-            SellerAccount.username,
-            SellerAccount.phone,
-        )
-        .join(Buyer, Buyer.id == Sale.buyer_id)
-        .outerjoin(Offer, Offer.id == Sale.offer_id)
-        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
-        .where(Sale.account_phone.in_(sold_phones))
-        .order_by(Sale.sold_at.desc())
-    ).all()
-    seen_sold: set[str] = set()
-    buyer_counts: dict[str, tuple[str, int]] = {}
-    seller_counts: dict[str, int] = {}
-    status_counts: dict[str, int] = {}
-    for row in sale_rows:
-        if row.account_phone in seen_sold:
-            continue
-        seen_sold.add(row.account_phone)
-        b_name, b_cnt = buyer_counts.get(row.key, (row.display_name, 0))
-        buyer_counts[row.key] = (b_name, b_cnt + 1)
-        s_name = sellers.display_name(row.label, row.username, row.phone)
-        if s_name:
-            seller_counts[s_name] = seller_counts.get(s_name, 0) + 1
-        if row.rejected_at is not None:
-            st_key = "refused"
-        elif row.blocked_at is not None:
-            st_key = "blocked"
-        elif row.verified_at is not None:
-            st_key = "verified"
-        else:
-            st_key = "waiting"
-        status_counts[st_key] = status_counts.get(st_key, 0) + 1
-        if row.signed_out is False:
-            status_counts["unsigned_out"] = status_counts.get("unsigned_out", 0) + 1
+    # Of the whole list, and not of the page the table holds: what is ready in it, and what it is
+    # worth. *N ready* and *Worth* changed with the page.
+    asked_for = {b.lower() for b in flt.blocker}
+    ready_count = 0
+    if flt.ready is not False and (not asked_for or "ready" in asked_for):
+        ready_count = blk_counts.get("ready", 0)
 
-    sold_to_opts = [
-        {"value": k, "label": name, "count": cnt}
-        for k, (name, cnt) in sorted(buyer_counts.items(), key=lambda pair: -pair[1][1])
-    ]
-    sold_by_opts = [
-        {"value": name, "label": name, "count": cnt}
-        for name, cnt in sorted(seller_counts.items(), key=lambda pair: -pair[1])
-    ]
-    st_labels = {
-        "verified": "Verified (paid)",
-        "waiting": "Waiting verification",
-        "refused": "Refused / disputed",
-        "blocked": "Blocked by buyer",
-        "unsigned_out": "Not signed out yet",
-    }
-    sale_status_opts = [
-        {"value": k, "label": st_labels[k], "count": status_counts[k]}
-        for k in ("verified", "waiting", "refused", "blocked", "unsigned_out")
-        if status_counts.get(k, 0) > 0
+    worth = inventory_facts.worth(session)
+
+    def by_country(axis: AccountFilter) -> list[tuple[str | None, int]]:
+        stmt = _apply(select(Account.country_iso, func.count(Account.id)), axis, session=session)
+        return [
+            (iso, int(count)) for iso, count in session.execute(stmt.group_by(Account.country_iso))
+        ]
+
+    worth_cents = worth_stale_count = 0
+    for iso, count in by_country(flt):
+        worth_cents += count * worth.cents.get((iso or "").lower(), 0)
+        worth_stale_count += count if (iso or "").lower() in worth.stale else 0
+    worth_counts: dict[str, int] = {}
+    for iso, count in by_country(replace(flt, worth=(), worth_is=None)):
+        for tag in worth.tags(iso):
+            worth_counts[tag] = worth_counts.get(tag, 0) + count
+    worth_opts = [
+        {"value": tier, "label": label, "count": worth_counts[tier]}
+        for tier, label in inventory_facts.TIER_LABEL.items()
+        if worth_counts.get(tier, 0) > 0
+    ] + [
+        {"value": key, "label": worth.names[key], "count": count}
+        for key, count in sorted(worth_counts.items(), key=lambda pair: (-pair[1], pair[0]))
+        if key in worth.names
     ]
 
     return {
         "total": int(total),
+        "ready_count": ready_count,
+        "worth": worth_opts,
+        "worth_cents": worth_cents,
+        "worth_stale_count": worth_stale_count,
+        **_sale_facets(session, flt),
         "countries": countries,
         "availabilities": availabilities,
         "dispositions": dispositions,
@@ -1003,13 +1009,156 @@ def facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
         "reg_outcomes": reg_outcome_opts,
         "imports": import_opts,
         "blockers": blocker_opts,
-        "sold_to": sold_to_opts,
-        "sold_by": sold_by_opts,
-        "sale_status": sale_status_opts,
         "fresh_count": fresh_count,
         "stale_count": stale_count,
         "with_notes_count": with_notes_count,
         "without_notes_count": without_notes_count,
+    }
+
+
+#: The words of the sale menus that are the same on every installation, in the order they show.
+_SALE_LABEL = {
+    "sale_status": {
+        "verified": "Verified (paid)",
+        "waiting": "Waiting verification",
+        "refused": "Refused / disputed",
+        "blocked": "Blocked by buyer",
+        "unsigned_out": "Not signed out yet",
+    },
+    "sold_quoted": {
+        "high": "High quote ($1.50+)",
+        "mid": "Standard quote ($0.80 – $1.49)",
+        "low": "Budget quote (< $0.80)",
+        "unquoted": "No quote stated",
+    },
+    "sold_price": {
+        "high": "High value ($1.50+)",
+        "mid": "Standard ($0.80 – $1.49)",
+        "low": "Budget (< $0.80)",
+        "underquote": "Paid under quote",
+        "unpriced": "Unstated / pending",
+    },
+    "sold_window": {
+        "open": "Inside window (running)",
+        "overdue": "Window expired (overdue)",
+        "closed": "Window closed (resolved)",
+        "nowindow": "No window set",
+    },
+}
+
+
+def _sale_facets(session: Session, flt: AccountFilter) -> dict[str, Any]:
+    """The menus of the Sold tab and its two totals, from the newest sale of each number.
+
+    Each menu is counted under every *other* sale filter, as the rest of the panel is. They left
+    each other out: with one buyer picked, the payments of every buyer were counted.
+    """
+    from . import ledger, sellers
+
+    facts = inventory_facts
+    # The sold numbers that match are a question inside the question about their sales, not
+    # a list in it: past 32,766 sold numbers the list was more names than the database takes,
+    # and the panel is asked for on every visit (D264).
+    unsold = replace(
+        flt,
+        sold_to=(),
+        sold_by=(),
+        sale_status=(),
+        sold_quoted=(),
+        sold_price=(),
+        sold_window=(),
+        sold_from=None,
+        sold_to_date=None,
+    )
+    phones = _apply(select(Account.phone), unsold, session=session).where(
+        Account.availability == Availability.SOLD
+    )
+    asked = [Sale.account_phone.in_(phones), facts.is_newest(Sale)]
+    if flt.sold_from is not None:
+        asked.append(Sale.sold_at >= flt.sold_from)
+    if flt.sold_to_date is not None:
+        asked.append(Sale.sold_at <= flt.sold_to_date)
+    rows = session.execute(
+        select(
+            Buyer.key,
+            Buyer.display_name,
+            Offer.signed_out,
+            SellerAccount.label,
+            SellerAccount.username,
+            SellerAccount.phone,
+            Sale.quoted_price_cents,
+            Sale.rejected_at,
+            facts.status_of(Sale).label("status"),
+            facts.quoted_tier(Sale).label("quoted_tier"),
+            facts.paid_tier(Sale).label("paid_tier"),
+            facts.under_quote(Sale).label("under_quote"),
+            facts.window_of(Sale, utcnow()).label("window"),
+            ledger.net_sql().label("net_cents"),
+        )
+        .join(Buyer, Buyer.id == Sale.buyer_id)
+        .outerjoin(Offer, Offer.id == Sale.offer_id)
+        .outerjoin(SellerAccount, SellerAccount.id == Offer.seller_account_id)
+        .where(*asked)
+    ).all()
+
+    wanted = {
+        axis: {value.lower() for value in getattr(flt, axis)}
+        for axis in (
+            "sold_to",
+            "sold_by",
+            "sale_status",
+            "sold_quoted",
+            "sold_price",
+            "sold_window",
+        )
+    }
+    counts: dict[str, dict[str, int]] = {axis: {} for axis in wanted}
+    buyer_names: dict[str, str] = {}
+    quoted_cents = paid_cents = 0
+    for row in rows:
+        seller = sellers.display_name(row.label, row.username, row.phone)
+        # What each menu files the sale under. A seller is asked for by its name or its number.
+        says = {
+            "sold_to": {row.key},
+            "sold_by": {seller} if seller else set(),
+            "sale_status": {row.status, *(["unsigned_out"] if row.signed_out is False else [])},
+            "sold_quoted": {row.quoted_tier},
+            "sold_price": {row.paid_tier, *(["underquote"] if row.under_quote else [])},
+            "sold_window": {row.window},
+        }
+        buyer_names[row.key] = row.display_name
+        failed = [
+            axis
+            for axis, values in wanted.items()
+            if values
+            and not values & {value.lower() for value in says[axis]}
+            and not (axis == "sold_by" and (row.phone or "").lower() in values)
+        ]
+        if not failed:
+            quoted_cents += row.quoted_price_cents or 0
+            # A refused sale stays in the list, and its money leaves the total (`saleMoney.ts`).
+            paid_cents += 0 if row.rejected_at is not None else int(row.net_cents)
+        for axis in wanted if not failed else failed if len(failed) == 1 else ():
+            for value in says[axis]:
+                counts[axis][value] = counts[axis].get(value, 0) + 1
+
+    def by_size(axis: str, label) -> list[dict[str, Any]]:
+        ordered = sorted(counts[axis].items(), key=lambda pair: (-pair[1], pair[0]))
+        return [{"value": key, "label": label(key), "count": count} for key, count in ordered]
+
+    return {
+        "sold_to": by_size("sold_to", buyer_names.__getitem__),
+        "sold_by": by_size("sold_by", str),
+        **{
+            axis: [
+                {"value": key, "label": label, "count": counts[axis][key]}
+                for key, label in labels.items()
+                if counts[axis].get(key, 0) > 0
+            ]
+            for axis, labels in _SALE_LABEL.items()
+        },
+        "quoted_cents": quoted_cents,
+        "paid_cents": paid_cents,
     }
 
 
@@ -1185,6 +1334,8 @@ def set_availability(
     previous = account.availability
     previous_disposition = account.disposition
     if previous is target and previous_disposition == disposition:
+        if disposition is AccountDisposition.WAITING and until is not None:
+            _wait_until(session, account, until, kind=kind, reason=reason, actor=actor)
         return account
 
     account.availability = target
@@ -1242,6 +1393,49 @@ def set_availability(
         },
     )
     return account
+
+
+def _wait_until(
+    session: Session,
+    account: Account,
+    until: datetime,
+    *,
+    kind: str | None,
+    reason: str | None,
+    actor: str,
+) -> None:
+    """A number that is *Waiting* already is given another date: that is the date now.
+
+    It was thrown away with the click that changes nothing (todo.md §53, 23). A password reset
+    put off a second time kept the day that was past, and Telegram was asked again every hour.
+
+    ``kind`` is what the wait is for, and each ends in its own way (`possession.sweep`). No kind
+    keeps the one there is. Another kind leaves the wait as it is: a day's wait for the other
+    devices put over a password reset would mean that the reset is never asked for again.
+    """
+    if kind is not None and account.waiting_kind not in (None, kind):
+        return
+    before = account.waiting_until
+    if before == until and kind in (None, account.waiting_kind):
+        return
+    account.waiting_until = until
+    account.waiting_kind = kind or account.waiting_kind
+    account.updated_at = utcnow()
+    audit.account_event(
+        session,
+        account_id=account.id,
+        kind=AccountEventKind.QUARANTINED,
+        from_state=account.availability.value,
+        to_state=account.availability.value,
+        actor=actor,
+        detail={
+            "disposition": AccountDisposition.WAITING.value,
+            "until": until.isoformat(),
+            **({"until_before": before.isoformat()} if before is not None else {}),
+            **({"kind": account.waiting_kind} if account.waiting_kind else {}),
+            **({"reason": reason} if reason else {}),
+        },
+    )
 
 
 def _disp(value: AccountDisposition | None) -> str | None:
@@ -1495,29 +1689,33 @@ _ASKED_OF_THE_BOOKS = (
 )
 
 
-def who_has_it(account: Account) -> str | None:
+def who_has_it(account: Account, books: dict | None = None) -> str | None:
     """Which buyer has this number, in words, or ``None`` (**D140**).
 
     Asked of the books each time (``ledger.sold_before``), as the import's scan asks it. So a sale
     the buyer refused lets the number go with nothing to clear, and a number a person released by
     hand is that person's word.
+
+    ``books`` is that answer when a page of rows has asked it once for all of them.
     """
     if account.availability not in _ASKED_OF_THE_BOOKS:
         return None
-    session = object_session(account)
-    if session is None:
-        # The books cannot be asked, and *not asked* must not read as *nobody has it*.
-        raise RuntimeError("who_has_it needs an account its session still holds")
-    from . import ledger
+    if books is None:
+        session = object_session(account)
+        if session is None:
+            # The books cannot be asked, and *not asked* must not read as *nobody has it*.
+            raise RuntimeError("who_has_it needs an account its session still holds")
+        from . import ledger
 
-    held = ledger.sold_before(session, [account.phone]).get(account.phone)
+        books = ledger.sold_before(session, [account.phone])
+    held = books.get(account.phone)
     if held is None:
         return None
     aside = account.availability is Availability.QUARANTINED
     return f"{account.phone} is {'set aside' if aside else 'with a buyer'}: {held.words}"
 
 
-def refuse_a_buyers_number(account: Account) -> None:
+def refuse_a_buyers_number(account: Account, books: dict | None = None) -> None:
     """Refuse to dial a number that a buyer has (**D140**).
 
     The number is the buyer's, and a dial can end the buyer's own session. The import's scan
@@ -1527,7 +1725,7 @@ def refuse_a_buyers_number(account: Account) -> None:
     ``verification.build_credential`` asks it for every dial of a stock account. The doors ask it
     too, so that a person is told at once instead of by a task.
     """
-    who = who_has_it(account)
+    who = who_has_it(account, books)
     if who is not None:
         raise BuyersNumberError(
             f"{who}. A dial can end the buyer's own session, so it is not dialled. If the buyer "
@@ -1568,7 +1766,7 @@ def fresh_exit_can_reach() -> tuple:
     )
 
 
-def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
+def refuse_dial(account: Account, *, new_exit: bool = False, books: dict | None = None) -> None:
     """The door every *Verify now*, *Try a fresh exit* and *Change proxy* goes through (§258).
 
     A sold account is terminal — the task has always refused it, by raising, three times, into a
@@ -1598,7 +1796,7 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             "That account is sold — there is nothing left to dial.", code="account.sold"
         )
     if not (new_exit and account.availability is Availability.HELD):
-        refuse_a_buyers_number(account)
+        refuse_a_buyers_number(account, books)
     if new_exit and account.availability is Availability.OFFERED:
         raise ConflictError(
             "That account is being offered to a buyer right now; its exit stays as it is until "
@@ -1637,6 +1835,26 @@ def refuse_dial(account: Account, *, new_exit: bool = False) -> None:
             code="account.alive",
         )
     refuse_undialable(account, needs_exit=not new_exit)
+
+
+def new_exit_refusals(session: Session, accounts: list[Account]) -> dict[str, str]:
+    """Why each of these takes no new exit, in the words :func:`refuse_dial` would use.
+
+    Asked for a page of rows before *Try a fresh exit* and *Change proxy* are offered, so that
+    neither is offered only to be refused. The books are read once for all of them. A number that
+    is not in the answer is given an exit when one is asked for.
+    """
+    from . import ledger
+
+    asked = [account.phone for account in accounts if account.availability in _ASKED_OF_THE_BOOKS]
+    books = ledger.sold_before(session, asked) if asked else {}
+    refused: dict[str, str] = {}
+    for account in accounts:
+        try:
+            refuse_dial(account, new_exit=True, books=books)
+        except AppError as error:
+            refused[account.phone] = str(error)
+    return refused
 
 
 def exit_in_doubt(account: Account) -> bool:
@@ -1716,6 +1934,10 @@ def refuse_account(
 
     account.availability = Availability.QUARANTINED
     account.disposition = disposition
+    # Telegram has answered, so nothing is waited for: the row went on naming the day a dead
+    # number would become sellable (todo.md §53, 6).
+    account.waiting_until = None
+    account.waiting_kind = None
     # Appended, never assigned (§198): the line above it may be the import saying the session
     # was saved at the cloud-password wall (§240) — the *why* that this sentence lacks — or
     # the operator's own words. A re-dial that answers the same sentence adds nothing.

@@ -454,7 +454,7 @@ test("the sign-in's help says what the screen does not, never the foot again", (
 test("the sign-in faces use that help, not a copy of their foot", () => {
   const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
   // One screen draws both ways in since 2026-12-09: the browser's help where its button is.
-  assert.match(gate, /<JourneyHelp tip=\{browser \? BROWSER_HELP : signinHelp\(initialised\)\} \/>/);
+  assert.match(gate, /<JourneyHelp tip=\{browser \? BROWSER_HELP : signinHelp\(initialised, place\)\} \/>/);
   assert.doesNotMatch(gate, /turns on access for you/);
 });
 
@@ -466,8 +466,10 @@ test("on a new PC, Keep me signed in speaks of the PIN chosen next, not one alre
   assert.doesNotMatch(keepNote(false), /your PIN/);
   assert.match(keepNote(false), /the PIN you choose next/);
   // Where a sign-in has happened before, it says what the PIN stands in for.
-  assert.match(keepNote(true), /your PIN opens the app/);
-  assert.match(keepNote(true), /without signing in again/);
+  // A second person on a PC that has a vault has no PIN yet either: nothing says they do.
+  assert.doesNotMatch(keepNote(true), /your PIN/);
+  assert.match(keepNote(true), /a PIN opens the app/);
+  assert.match(keepNote(true), /password and code/);
 });
 
 test("Choose a PIN says it also opens the app next time, for a kept sign-in", () => {
@@ -610,4 +612,35 @@ test("the sign-in screen draws local mode from those, and asks twice only of the
   assert.match(screen, /autoComplete=\{local\?\.choosing \? "new-password" : "current-password"\}/);
   // The browser's way in is the website's: not promised for later while that is closed.
   assert.match(screen, /keepOffered && !initialised && !local \? \(/);
+});
+
+test("on a server the sign-in's help does not speak of this PC", () => {
+  assert.match(signinHelp(false, "this site"), /first sign-in on this site makes its vault/);
+  assert.match(signinHelp(false, "this PC"), /first sign-in on this PC makes its vault/);
+});
+
+const gateSource = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+
+test("a malformed address is said on the email field, which turns red", () => {
+  assert.match(gateSource, /<Field label="Email address" error=\{emailWrong\}>/);
+  assert.match(gateSource, /const emailWrong = missingNow\?\.tone === "bad" && missingNow\.field === "email" \? missingNow\.text : null;/);
+});
+
+test("after a refusal no code changes, the way on is another account", () => {
+  const screen = gateSource.slice(gateSource.indexOf('title="Enter your code"'), gateSource.indexOf('title="Sign in"'));
+  assert.match(screen, /variant=\{final \? "secondary" : "primary"\}/, "Sign in is not the first button then");
+  assert.match(screen, /disabled=\{final && !code\}/);
+  assert.match(screen, /autoFocus=\{!final\}/);
+  assert.match(screen, /<Button variant="primary" autoFocus onClick=\{useAnother\}>/);
+});
+
+test("the notice about a vault step that ended goes as a new sign-in begins", () => {
+  assert.match(gateSource, /onBegin=\{\(\) => setVaultStep\(null\)\}/);
+});
+
+test("an owner asked about a key somebody else made can go on without answering for it", () => {
+  const screen = gateSource.slice(gateSource.indexOf("function UnsavedKeyScreen"));
+  assert.match(screen, /onLater/);
+  assert.match(screen, /Not now/);
+  assert.match(gateSource, /onLater=\{\(\) => setKeyAsked\(true\)\}/);
 });

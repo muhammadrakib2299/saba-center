@@ -129,8 +129,8 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 - [x] **Held 2FA immediate removal & cross-computer hub offer marks (`2026-11-29`)** — accounts holding a stored cloud password (`twofa_held`) clear 2FA automatically via `remove_cloud_password` (or the drawer's *Remove 2FA* action) before offering, and hub `offer_marks` (`h014` / `hub_offer_marks`) prevent two computers from offering the same number twice (`offered_elsewhere` / `sold_elsewhere`)
 - [x] Tabs: All · Ready · Sellable · Sold, plus **Unverified · 2FA · Held · Offered · Banned · Frozen · Dead · Deleted · Waiting · Duplicate · Set aside** shown only when non-empty — synchronized with the **Status & Readiness** column header multi-select filter
 - [x] **It opens on the answer** — the rows the server calls *ready* are already ticked when the
-      page loads, the footer states the split (*5 ready to sell · 4 blocked — 3 no buyer wants
-      it · 1 someone else is still signed in*, each account against its **first** blocker), and
+      page loads, the footer states the split (*5 ready to sell · 4 blocked — 3 no buyer
+      now · 1 someone else is still signed in*, each account against its **first** blocker), and
       when no Telegram account is connected it ticks nothing and says why. Every blocker has one
       set of words for the whole app, and a test fails if a check loses them
 - [x] **Fresh exit acts on every unreachable account**, not the page in view — the count on the
@@ -290,7 +290,7 @@ the existing registrator. This app starts at a finished `.session` + `.json` pai
 | Language | **TypeScript 7** (`7.0.2`) | Strict API types in `api/client.ts`. |
 | Server state | **TanStack Query v5** (`5.108.0`) | Caching, refetch-on-focus, live tickers & SSE streams. |
 | Styling | **Tailwind 4** on neutral tokens + **Archivo** / **IBM Plex** | Opaque fills, red accent (**D117**), IBM Plex Mono figures, states as stamps; contrast & style gates (`npm run gate`, `npm run contrast`, allow-list empty, **D96**, [`docs/UI-UX.md §10`](docs/UI-UX.md)). |
-| Tests and gates | **node --test** — **484** tests (63 files) · `check-contrast.mjs` · `style-gate.mjs` | Pure helpers beside components, 52 text pairs + 4 focus pairs per theme, and zero raw hex/palette escapes. |
+| Tests and gates | **node --test** — **663** tests (78 files) · `check-contrast.mjs` · `style-gate.mjs` | Pure helpers beside components, 52 text pairs + 4 focus pairs per theme, and zero raw hex/palette escapes. |
 | Desktop | **Electron 45** (`desktop/` v0.2.3 shipped / 0.2.4 on `dev` & `client-desktop/` v0.1.0) + `start.bat` Chromium | Self-updating team installer (`v0.2.0`–`v0.2.3`, **D247**; `0.2.4` moves data folder to `%LOCALAPPDATA%\Saba Center`, **D251**) + clients' sealed-delivery Electron app (**D225**). |
 
 Full justification per choice: [`docs/TECHNOLOGY.md`](docs/TECHNOLOGY.md).
@@ -513,8 +513,8 @@ python scripts/check.py            # full local gate (secret scan, ruff, pytest,
 python scripts/check.py --no-web   # the Python half only (no Node on this machine)
 ```
 
-Secret scan, `ruff check`, `ruff format --check`, `pytest` (**320** `test_*.py` files), then
-`npm test` (**568** tests across 69 files), `npm run typecheck`, `npm run gate`, and `npm run build`
+Secret scan, `ruff check`, `ruff format --check`, `pytest` (**350** `test_*.py` files), then
+`npm test` (**663** tests across 78 files), `npm run typecheck`, `npm run gate`, and `npm run build`
 in `app/web` (plus `npm run contrast`, and `npm test` in `client-desktop` for 36 tests). The
 pre-commit hook in `.githooks/` runs the secret scan and `ruff` on staged files (`start.bat`
 configures `core.hooksPath` on every start). In CI (`.github/workflows/ci.yml`), `deploy.yml` triggers
@@ -611,7 +611,7 @@ Or by hand:
 .venv/Scripts/python.exe -m app.server.cli import "D:\SB Pro\TG AC - Session & Json"
 .venv/Scripts/python.exe -m app.server.cli stats      # inventory summary
 .venv/Scripts/python.exe -m app.server.cli doctor     # vault + schema + data check
-.venv/Scripts/python.exe -m pytest                    # full suite (~320 test files)
+.venv/Scripts/python.exe -m pytest                    # full suite (~350 test files)
 .venv/Scripts/python.exe -m pytest -n logical --dist loadfile  # ...parallel across CPUs
 python scripts/run_suite_chunked.py                   # ...or chunked across processes
 cd app/web && npm run build                           # rebuild the UI
@@ -649,7 +649,7 @@ a historical kookeey security pass.
 ├── client-desktop/           # Saba MoBeLa Desktop (Electron 45, 6 unit test files / 36 tests)
 ├── desktop/  desktop_backend.py  requirements-build.txt   # Saba Center Electron wrapper & self-updater (docs/DESKTOP_BUILD.md)
 ├── deploy/                   # Docker Compose, release.sh, ci-on-server.sh, hub.Dockerfile, server deploy configs
-├── tests/                    # 320 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
+├── tests/                    # 350 test_*.py files + fixtures/ (captured buyer messages + client_app vectors)
 ├── docs/                     # architecture, API, DB, workflows, UI-UX, desktop build, buyers, decisions
 ├── scripts/                  # check.py · scan_secrets · build_installer · release_manifest · make_desktop_icon
 │                             # merge_when_green · run_suite_chunked · bench_import · check_vault_key · rekey_vault

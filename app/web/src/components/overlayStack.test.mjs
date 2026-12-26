@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { OverlayStack } from "./overlayStack.ts";
+import { OverlayStack, layerFor } from "./overlayStack.ts";
 
 test("escape closes only the top layer", () => {
   const s = new OverlayStack();
@@ -53,4 +54,23 @@ test("a layer that may not be dismissed takes the Escape, and nothing under it c
   s.push(() => {});
   assert.equal(s.closeTop(), true, "the key was taken");
   assert.deepEqual(log, []);
+});
+
+test("a layer asks at the moment of the key whether it may close", () => {
+  const s = new OverlayStack();
+  const log = [];
+  let may = false;
+  s.push(layerFor(() => may, () => log.push("dialog")));
+  assert.equal(s.closeTop(), true);
+  assert.deepEqual(log, [], "it waits for a code");
+  may = true;
+  s.closeTop();
+  assert.deepEqual(log, ["dialog"]);
+});
+
+test("every overlay is made with that rule, and its dimmed page follows it too", () => {
+  const ui = readFileSync(new URL("./ui.tsx", import.meta.url), "utf8");
+  assert.match(ui, /overlays\.push\(layer\)/);
+  assert.match(ui, /const layer = layerFor\(\(\) => dismissibleRef\.current, \(\) => closeRef\.current\(\)\);/);
+  assert.match(ui, /\{\.\.\.\(dismissible \? outside : \{\}\)\}/);
 });

@@ -22,7 +22,7 @@ The reference for either is its own `/api/docs`.
 | Time | ISO-8601 UTC with `Z`. The UI localises. |
 | Money | Integer cents plus currency, always. **No floats anywhere in the API** (**B12**). |
 | Phones | `phone` is E.164 digits without `+`; `phone_masked` (`90537…445`) accompanies it and is what the UI shows by default. |
-| Idempotency | **`Idempotency-Key`, optional, on every route that changes something behind a sign-in** (**D107**, 2026-11-12). A caller names its request — a UUID is usual; 1–200 printable characters — and for a day the same name on the same request is **not carried out again**: the first answer comes back with `Idempotency-Replayed: true`. The same name on a different request (method, path, query or body) is `422 idempotency.key_reused`; a second copy arriving while the first still runs is `409 idempotency.in_progress`; a request that failed changed nothing and leaves its name free; a change that was made but whose answer was not kept is `409 idempotency.answer_not_kept` — never done twice. Names are the caller's own (per key, per person). A read ignores the header. *This row used to say the header was required on two routes; nothing read it.* |
+| Idempotency | **`Idempotency-Key`, optional, on every route that changes something behind a sign-in** (**D107**, 2026-11-12). A caller names its request — a UUID is usual; 1–200 printable characters — and for a day the same name on the same request is **not carried out again**: the first answer comes back with `Idempotency-Replayed: true`. The same name on a different request (method, path, query or body) is `422 idempotency.key_reused`; a second copy arriving while the first still runs is `409 idempotency.in_progress`; a request that failed changed nothing and leaves its name free; a change that was made but whose answer was not kept is `409 idempotency.answer_not_kept` — never done twice. An answer sent `Cache-Control: no-store` (a new recovery key, a conversation) is never kept. Names are the caller's own (per key, per person). A read ignores the header. *This row used to say the header was required on two routes; nothing read it.* |
 | An answer is true when it arrives | **What a request changed is committed before its answer is sent** (**D126**, 2026-11-18). A `202` that names a task can be followed at once by `GET /tasks/{id}`; a `201` by a read of what it made. Until then the commit came a moment after the answer, and the first question about a new task could be answered `404 resource.not_found`. A commit that fails is the request's own error (`500 internal.error`), not a success followed by nothing. |
 | Versioning | `/api/v1` from day one. |
 
@@ -228,7 +228,10 @@ GET  /auth/handoff/callback  ?state&code | ?state&error
                                    `unreachable`, `wait` (the address lockout),
                                    `new_installation` (no vault yet: the form makes it),
                                    `switched_off`, `vault_shut` (unless `TGSELL_SERVER_OPENS_VAULT`
-                                   opens it for them, D129), `failed`. The person is found
+                                   opens it for them, D129), `password_first` (a PC's
+                                   browser sign-in, D210: a password first), `revoked` (the
+                                   sign-in server revoked this PC's key, and it has been set
+                                   up as a new computer), `failed`. The person is found
                                    by address or made (the first linked is the owner) with
                                    no password known until they use the form once
 POST /auth/login   {identifier, password, code?, passphrase?}
@@ -289,7 +292,11 @@ POST /auth/vault/recovery-key  {password}
                                    `backups_left` too, by its path or as *the copy kept
                                    before the last update*, D241; the dialog tells it apart
                                    from a folder), and the database file is rebuilt so
-                                   the row as it stood is gone from it (D245). 401 for a wrong
+                                   the row as it stood is gone from it (D245);
+                                   `old_row_wiped` is false where another writer, or a read
+                                   still on the old pages, held the database for two seconds,
+                                   so that the old row may still be in the file, which
+                                   the dialog says. 401 for a wrong
                                    password or a shut vault (`auth.vault_locked`), 403 for
                                    anybody else or a locked screen, 409 where the vault is
                                    opened from `TGSELL_PASSPHRASE`. The new key is unsaved
@@ -330,7 +337,9 @@ POST /auth/screen/unlock  {pin} | {password}
                                    password can open a session of their own at /auth/login,
                                    and from §217 a sign-in *ends* on this screen, so signing
                                    out is a loop rather than an escape. Five wrong tries of
-                                   either kind end the session; the account is untouched. One
+                                   either kind end the session, this PC's copy of the vault's
+                                   key and this window's kept sign-in; the account is
+                                   untouched, and every wrong try is audited. One
                                    of the three routes a covered screen may reach, so it needs
                                    no authenticated principal, only the cookie
 GET  /auth/screen/pin              → {pin_set, pin_set_at, locked}
@@ -421,6 +430,22 @@ GET    /accounts                 ?availability=&liveness=&disposition=&undisposi
                                  (**D59**). It cannot be said with the two filters above — they
                                  are ANDed, and a `locked_2fa` row carries no disposition, so
                                  asking for both returns nothing. Honoured by `export.csv` too.
+                                 `worth=` (a buyer's key, or `tier_high`, `tier_mid`, `tier_low`,
+                                 `tier_unpriced`, `tier_stale`),
+                                 `sold_quoted=`, `sold_price=` and `sold_window=` narrow the
+                                 whole list and not one page of it, and `sort=` takes `worth`,
+                                 `sold_by`, `sold_to`, `sold_paid` and `sold_window` beside the
+                                 columns (**D268**). `GET /accounts/facets` counts every menu
+                                 under the other filters, and gives `ready_count`,
+                                 `worth_cents`, `quoted_cents` and `paid_cents` of the list
+                                 `with_counts=true` adds `counts`, the answer of `GET
+                                 /accounts/stats`, read in one snapshot with the page: asked
+                                 for apart, the two were of different moments while the stock
+                                 moved (2026-12-26)
+                                 `export.csv` names each account's batch in `batch_id`
+                                 (**D270**; it was `import_id`)
+                                 A row carries `new_exit_refused` when the server would not give
+                                 it a new exit, in the words of that refusal
                                  `ready=true|false` is *can it be sold right now* — today's
                                  prices, the exit's health, a buyer that still wants the
                                  country — not the stored `availability`. It cannot be a
@@ -532,9 +557,8 @@ POST   /accounts/{phone}/exit    {line | proxy_id, kind?, verify?} → the exit 
                                  otherwise; exactly one of the two. Needs `inventory.write`
 DELETE /accounts/{phone}/exit    stop dialling this account through anything. A real thing to
                                  want — an exit that no longer exists is worse than none — and
-                                 the account is then reached from this machine's own address,
-                                 which is not the address Telegram registered it from. Nothing
-                                 is verified afterwards, on purpose. Needs `inventory.write`
+                                 nothing dials the account until it has another (**D99**).
+                                 Nothing is verified afterwards, on purpose. Needs `inventory.write`
 POST   /accounts/{phone}/scrub   → 202 task. *Clear all data*: photos, bio and last name,
                                  username, contacts, drafts, every chat's history, the groups
                                  and channels, the block list and every other device — gone
@@ -740,7 +764,10 @@ GET    /accounts/stats           {total, by_availability, by_liveness, by_dispos
                                  `sellers_ready` is how many connected accounts could carry an
                                  offer — zero means every `ready` account is ready for nobody
 PATCH  /accounts/{phone}         {notes, held_reason, cost_cents, twofa_password}
-GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true
+GET    /accounts/export.csv      the current filter as CSV; phones masked unless ?reveal=true. UTF-8
+                                 with a BOM, so that Excel reads it. Has the note whole, and for a
+                                 sold number `sold_to`, `sold_at`, `quoted_cents` and `paid_cents`
+                                 (corrections are in it)
 
 POST   /accounts/{phone}/login-code          → 202 task; result {code_available, source,
                                              waited_s}. 409 `account.no_exit` for an account
@@ -827,7 +854,7 @@ POST   /accounts/{phone}/manual-sale/cancel  closes a hand-sale that was not rec
                                              tab reserves an account by accident
 POST   /accounts/{phone}/manual-sale/preview
                                  also returns {ready, readiness_blocker, readiness_checks[]}
-                                 — the same seven checks as /accounts/{phone}/readiness. The
+                                 — the same checks as /accounts/{phone}/readiness. The
                                  panel leads with them because its first step hands the
                                  number to a buyer and only its third touches Telegram; they
                                  are a warning, never a blocker, since recording never dials {buyer, sign_out} → entry hint, listed price,
@@ -851,9 +878,13 @@ POST   /accounts/{phone}/manual-sale         {buyer, price_cents, quoted_price_c
                                              the drawer still works
 
 GET    /accounts/{phone}/readiness    could this account be sold right now, and if not,
-                                      what is the FIRST thing to fix? The seven checks in
-                                      dependency order: credentials → exit → alive →
-                                      other_sessions → 2FA → country → buyer. `sellable`
+                                      what is the FIRST thing to fix? The checks, in the
+                                      order in which one depends on another: credentials → exit →
+                                      flood → alive → stale → other_sessions → 2FA → cleared →
+                                      country → buyer; one that does not apply is left out.
+                                      `stale` is a last check older than *Re-check accounts older
+                                      than* (**D267**). A number that is not for sale answers
+                                      `for_sale` first, with no buyer and no price. `sellable`
                                       says "in the pool"; this says "can actually be
                                       offered". Every key here has its words in
                                       `app/web/src/components/readiness.ts`, and a test
@@ -913,7 +944,14 @@ never a shortcut.
 POST   /imports/preview          {source_path, check_proxies=true}
                                  → what the import WOULD do, without copying:
                                  {found, new, duplicates, resolves_orphans, orphans,
-                                  unreadable, legacy, by_country, items[{status, detail…}]}
+                                  two_numbers, unreadable, legacy, by_country,
+                                  items[{status, detail…}]}
+                                 `two_numbers` is the pairs whose file name says one number and
+                                 whose `.json` another: they are held aside, not imported. The
+                                 rules are the import's own functions, so a number in two
+                                 folders is one `new` and one `duplicate` here too. `warnings[]`
+                                 names what was not read (more than four folders down, or could
+                                 not be opened) (**D269**).
                                  `check_proxies=false` skips the synchronous exit probe —
                                  the probe is the slow part of a preview. It asks each account's
                                  own data centre through its exit; `proxy_code` `no_telegram` is
@@ -1069,12 +1107,13 @@ POST   /imports/incoming/{id}/accept
                                  `deliveries/upload_<delivery_id>` outside the vault and starts `import_path` pipeline with verify queue.
                                  Requires vault unlocked and `imports.run` scope. Answers 200 `{ok, task_id, delivery_folder, file_count, note}`.
 DELETE /imports/incoming/{id}    Dismisses and permanently purges an unaccepted staged delivery archive from disk. Requires `imports.run` scope.
-GET    /imports                  ?limit=(1..200)   history with counts, `status`
+GET    /imports                  ?limit=(1..200)   history with counts, `batch_id` (the five digits a person
+                                 reads, **D270**; `id` is what every address takes), `status`
                                  (running · completed · failed) and `error`.
                                  A cancellation is a `failed` row whose `error` reads
                                  "cancelled by operator" — that is how the list tells the
                                  operator's own stop from a real failure
-GET    /imports/{id}/report      the modal payload: {status, error, found, imported,
+GET    /imports/{id}/report      the modal payload: {batch_id, status, error, found, imported,
                                  duplicates_skipped, quarantined, orphans_resolved,
                                  by_country[], warnings[], items[], items_left_out,
                                  duration_ms}. **`items` stops at 1,000 rows (D264)**: an
@@ -1083,15 +1122,21 @@ GET    /imports/{id}/report      the modal payload: {status, error, found, impor
                                  `items_left_out` says how many rows it does not carry. The
                                  counts and `by_country` are of the whole import, counted by
                                  the database. `report.csv` below still has every row
-GET    /imports/{id}/report.csv  ?errors_only=  one row per artefact as a spreadsheet, phone
-                                 masked, formula-injection guarded. `errors_only=true`
+GET    /imports/{id}/report.csv  ?errors_only=  one row per artefact as a spreadsheet
+                                 (`batch-<batch_id>-report.csv`), phone masked, formula-injection guarded. `errors_only=true`
                                  narrows it to the rows that need a person
 GET    /imports/{id}/scan        the health scan so far: {total, checked, pending, admitted,
                                  rejected, sellable,
                                  outcomes{alive,dead,banned,needs_2fa,unreachable,pending},
                                  proxies[{host,port,health,accounts,countries,code,detail,
                                  credentials}],
-                                 duplicates, twofa_wall, done, verification_skipped}
+                                 duplicates, twofa_wall, twofa_waiting, twofa_reset, shared,
+                                 availability{}, done, verification_skipped}
+                                 `twofa_waiting` is counted by the rule of Inventory's tab,
+                                 and `twofa_reset` is how many of the accounts with a cloud
+                                 password a 7-day reset is coming for.
+                                 `shared` is the accounts another device is signed in to as
+                                 well, by their last check (2026-12-26).
                                  `rejected` is the rows set aside as `dead` or `banned` and
                                  `admitted` every other row, so the two add up to `total` —
                                  the History table's own rule, counted off the accounts since
@@ -1134,8 +1179,10 @@ POST   /imports/{id}/rescan      re-prove every account from this import and dia
                                  credentials is left out of the re-dial and counted,
                                  `undialable` (§258); so is a row in 2FA Waiting for a password
                                  nobody here holds — no health check for it — `twofa_waiting`
-                                 (todo.md §3). Answers {verify_queued, proxy_check,
-                                 wall_named, undialable, twofa_waiting}
+                                 (todo.md §3). An account whose check still waits in the
+                                 queue is not queued a second time: `already_queued`
+                                 (2026-12-26). Answers {verify_queued, already_queued,
+                                 proxy_check, wall_named, undialable, twofa_waiting}
 POST   /imports/{id}/stop        *Stop importing* (2026-11-09): everything this import still
                                  has running, from one button. A live `import_path` task for
                                  the run is cancelled as `POST /tasks/{id}/cancel` does it —
@@ -1170,7 +1217,9 @@ POST   /imports/{id}/open-folder show this import's delivery folder in the machi
                                  row's own `source_path`, so the endpoint cannot be pointed
                                  anywhere; a path in the body would be file-manager-as-a-
                                  service on a host holding a credential vault. A folder that
-                                 has since been tidied away answers `import.folder_missing`
+                                 has since been tidied away answers `import.folder_missing`,
+                                 and one Windows would not show `import.folder_not_shown`,
+                                 with its reason and the path, as the log folder's does
                                  naming the path it looked for, which is the operator's real
                                  question — *which drive to plug back in* — not a 500
 GET    /imports/folders          the deliveries' own neighbours, newest first (≤40): the
@@ -1218,7 +1267,10 @@ GET    /onboarding               the six steps from an empty app to selling live
                                  todo.md §9), and is app for NodeMaven alone. `setup_done_at` is
                                  when seller and proxy were first done together on this
                                  installation, kept whatever is connected later: the guided
-                                 setup is not drawn again after it (D243). No step asks for the
+                                 setup is not drawn again after it (D243). **The first read that
+                                 finds it so writes that one line down**, whoever asks, a key
+                                 with no scopes too; an older installation's date is taken from
+                                 the audit trail. No step asks for the
                                  safety guard to be off — `live` counts the active buyers with
                                  *Live runs* on, one switch since D266: both of its fields, which
                                  is what a live run needs since §275 (§151). `seller` and
@@ -2235,9 +2287,9 @@ listed: only `start.bat` reads it, and the installed app has none. It is always 
 there, and `PUT` and `DELETE` on it answer `404` — *Start with Administrator rights is read by
 start.bat, and the installed app does not use it.*
 
-Seven of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,
-`lane_import_width`, `verify_concurrency`, `lane_sync_width`, `lane_maintenance_width` and
-`verify_per_exit`. They are the only settings on the page that change what the machine does
+Eight of those keys are the **lanes** (**D74**) — `lane_interactive_width`, `lane_sell_width`,
+`lane_import_width`, `verify_concurrency`, `lane_sync_width`, `lane_maintenance_width`,
+`lane_exits_width` and `verify_per_exit`. They are the only settings on the page that change what the machine does
 *at once* rather than how often it does it, and the width a lane is actually running at is on
 `GET /lanes` rather than here: what the operator asked for and what the balancer allows are
 different numbers, and only one of them is a setting.
@@ -2350,7 +2402,7 @@ The app's own window, and the public tunnel that lets a partner deliver accounts
 like the device-access routes: `start.bat`, the installed app's window, the top bar's window
 controls and the Settings page are the only callers.
 **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) each window control (`open`, `strip-frame`, `minimize`, `maximize`, `close`) is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *The app's window works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b). `/system/window/stop`, `/system/shutdown` and `/system/code` still answer the server's own 127.0.0.1.
-**In the installed app** (`installed_app` in `/auth/session`, **D237**) the window is its shell's, with Windows' own frame and the app's own *Exit*: the same five are refused first, with `409 installed_app.launcher_only` and one sentence — *Driving the app's window is start.bat's; the installed app's window has Windows' own frame and buttons.* — and the screens leave them out. `/system/window/stop` still stops the server there and touches no window (`window: {ok: false, reason: "own_frame"}`); the shell itself asks `/system/shutdown`. **Started by `start.bat`** nothing changes, and the window it drives is its own Chromium window, found by its exact title, *Saba Center*, or its address before the page has one: a browser's own window titled after the page, and the installed app's window (`Saba Center.exe`) on the same PC, are passed over.
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) the window is its shell's, with Windows' own frame and the app's own *Exit*: the same five are refused first, with `409 installed_app.launcher_only` and one sentence — *Driving the app's window is start.bat's; the installed app's window has Windows' own frame and buttons.* — and the screens leave them out. `/system/window/stop` still stops the server there and touches no window (`window: {ok: false, reason: "own_frame"}`); the shell itself asks `/system/shutdown`. **Started by `start.bat`** nothing changes, and the window it drives is its own Chromium window, found by its exact title, *Saba Center*, or by its address, on the port the server has, before the page has one: a browser's own window titled after the page, and the installed app's window (`Saba Center.exe`) on the same PC, are passed over.
 
 ```
 POST   /system/window/open       open the app's Chromium window from the server — what
@@ -2359,7 +2411,8 @@ POST   /system/window/open       open the app's Chromium window from the server 
                                  the launcher falls back to its own browser lookup
 POST   /system/window/strip-frame  take the native caption (WS_CAPTION) off the running
                                  window; the border that resizes it stays (§290)
-POST   /system/window/minimize   the three controls the top bar draws in application mode
+POST   /system/window/minimize   minimise start.bat's window. The top bar draws no button for
+                                 this or the next two: its one × is `/system/window/stop`
 POST   /system/window/maximize   (toggle maximize / restore)
 POST   /system/window/close      close the window; the server keeps running
 POST   /system/window/stop       stop the server and its workers, then close the window — the
@@ -2409,7 +2462,7 @@ Account Lab, subprocess launches, a registry *read* to find Chromium, the files,
 owns, the network it dials, the firewall port `start.bat` opens. A local allow-list, not an OS
 grant: nothing here acquires, elevates or changes a system setting, and `require_capability` at
 the real action sites refuses the feature a withheld capability gates. **On the copy on a server** (`TGSELL_PUBLIC_URL`, **D125**) every route here is refused first, to whoever asks, with `409 server.pc_only` and one sentence — *Device access works on the Windows PC Saba Center is installed on, not on the server.* — and the screens leave it out (`on_a_server` in `/auth/session`; `todo.md`, V2b).
-**In the installed app** (`installed_app` in `/auth/session`, **D237**) there is no elevated restart: it is `start.bat elevated`, and the installed app has no `start.bat`. `can_elevate` is false, `POST /system/permissions/elevate` is refused first with `409 installed_app.launcher_only` — *Restart as Administrator is start.bat's; the installed app runs with the rights Windows started it with.* — and a check that fails for want of the rights is `unavailable`, never `needs_elevation`. The screen draws the first box alone, and does not count the three Administrator capabilities among those not working: nothing in the installed app uses them.
+**In the installed app** (`installed_app` in `/auth/session`, **D237**) there is no elevated restart: it is `start.bat elevated`, and the installed app has no `start.bat`. `can_elevate` is false, `POST /system/permissions/elevate` is refused first with `409 installed_app.launcher_only` — *Restart as Administrator is start.bat's; the installed app runs with the rights Windows started it with.* — `needs_elevation` is empty, and a check that fails for want of the rights is `unavailable`, never `needs_elevation`. The screen draws the first box alone, and does not count the three Administrator capabilities among those not working: nothing in the installed app uses them.
 
 Asked before sign-in (the first-run screen), so these routes carry `require_local` and no
 permission: they cannot ask *who*, only *where from*.

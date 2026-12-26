@@ -172,7 +172,8 @@ def test_the_same_revision_met_again_is_copied_as_it_is_then(
 
     assert _notes_in(copy) == {"before the first try", "in the older build put back"}
     assert an_update == [copy], "one copy, and nothing half-written beside it"
-    assert shredded == [copy.name], "the copy it took the place of, overwritten first"
+    aside = f"app.pre-{_before_head()}.before.db.part"
+    assert shredded == [aside], "the copy it took the place of, overwritten before it goes"
 
 
 def test_a_migration_that_fails_leaves_the_data_as_it_found_it(monkeypatch) -> None:
@@ -305,6 +306,46 @@ def test_a_copy_that_cannot_be_made_again_leaves_the_one_before(an_update, monke
 
     assert first.read_bytes() == b"the copy from the first try"
     assert an_update == [], "no migration ran"
+
+
+def test_a_copy_another_program_holds_open_is_named_and_left_whole(an_update, monkeypatch) -> None:
+    """It was overwritten first and deleted after, and Windows refuses the delete while a
+    database browser has it open: the one copy was gone, and the message blamed a full disk."""
+    first = _db().parent / f"app.pre-{_before_head()}.db"
+    first.write_bytes(b"the copy from the first try")
+    replace = os.replace
+
+    def held(source, target) -> None:
+        if Path(source) == first:
+            raise PermissionError(13, "The process cannot access the file")
+        replace(source, target)
+
+    monkeypatch.setattr(schema.os, "replace", held)
+    with pytest.raises(SchemaError) as refused:
+        schema.ensure_schema()
+
+    assert first.read_bytes() == b"the copy from the first try"
+    assert refused.value.code == "schema.copy_in_use"
+    assert first.name in refused.value.message
+    assert "open in another program" in refused.value.message
+    assert "disk" not in refused.value.message
+    assert an_update == [], "no migration ran"
+    assert [p.name for p in _db().parent.glob("app.pre-*")] == [first.name]
+
+
+def test_a_half_written_copy_goes_with_the_old_one(shredded) -> None:
+    """A start stopped while copying left it, plain as the database, until the next update."""
+    schema.ensure_schema()
+    half = _db().parent / "app.pre-0123456789ab.db.part"
+    half.write_bytes(b"what a start stopped while copying left")
+    schema.ensure_schema()
+    assert half.exists(), "it may be a copy another start is making now"
+    _taken(half, days_ago=1.1)
+
+    schema.ensure_schema()
+
+    assert not half.exists()
+    assert shredded == [half.name]
 
 
 def _taken(copy: Path, days_ago: float) -> None:

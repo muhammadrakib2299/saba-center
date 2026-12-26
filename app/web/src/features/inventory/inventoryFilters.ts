@@ -9,9 +9,10 @@
  * 5. *Clear all* wiped the entire URL including `run` (closing an open console), `size`, `sort`, and tab.
  */
 
-import type { AccountFacets, AccountQuery } from "../../api/client";
+import type { AccountFacets, AccountQuery, FacetOption } from "../../api/client";
 import type { SortState } from "../../components/table";
 import type { FilterChip } from "../../components/ui";
+import { batchId } from "../../components/batchId.ts";
 
 const TAB_FROZEN_BANNED = "frozen_banned";
 const TAB_TWOFA_WAITING = "twofa_waiting";
@@ -39,12 +40,13 @@ const BLOCKER_SHORT: Record<string, string> = {
   exit: "exit not working",
   flood: "Telegram wait",
   alive: "not verified yet",
+  stale: "check too old",
   other_sessions: "shared",
   twofa: "no cloud password",
   twofa_held: "2FA removing",
   cleared: "clearing first",
   country: "country unresolved",
-  buyer: "no buyer wants it",
+  buyer: "no buyer now",
 };
 
 export const CLIENT_SORT_KEY = "col.sort";
@@ -60,7 +62,22 @@ export const SERVER_SORT: Record<string, string> = {
   sold_when: "sold_at",
   sold_quoted: "sold_quoted",
   sold_price: "sold_price",
+  // In the browser until 2026-12-26, over the fifty rows of one page.
+  worth: "worth",
+  sold_by: "sold_by",
+  sold_to: "sold_to",
+  sold_paid: "sold_paid",
+  sold_window: "sold_window",
 };
+
+/** The filters that moved from the browser to the server, and so from `col.<key>` to `<key>`:
+ *  an address saved before still means what it said. */
+export const ONCE_IN_THE_BROWSER = ["worth", "sold_quoted", "sold_price", "sold_window"] as const;
+
+function listOf(params: URLSearchParams, key: string): string[] {
+  const old = (params.get(CLIENT_FILTER_PREFIX + key) ?? "").split(",");
+  return [...new Set([...params.getAll(key), ...old].filter(Boolean))];
+}
 
 /** URL params that describe chrome/paging/sorting/drawers rather than narrowing rows. */
 export const NOT_A_FILTER = new Set([
@@ -93,6 +110,7 @@ export const FILTER_PARAM_KEYS = [
   "sold_to",
   "sold_by",
   "sale_status",
+  ...ONCE_IN_THE_BROWSER,
   "imported_from",
   "imported_to",
   "registered_from",
@@ -119,6 +137,10 @@ export type InventoryFilterState = {
   soldTo: string[];
   soldBy: string[];
   saleStatus: string[];
+  worth: string[];
+  soldQuoted: string[];
+  soldPrice: string[];
+  soldWindow: string[];
   importedFrom: string;
   importedTo: string;
   registeredFrom: string;
@@ -179,6 +201,10 @@ export function readFilterState(params: URLSearchParams): InventoryFilterState {
     soldTo: [...new Set(params.getAll("sold_to").filter(Boolean))],
     soldBy: [...new Set(params.getAll("sold_by").filter(Boolean))],
     saleStatus: [...new Set(params.getAll("sale_status").filter(Boolean))],
+    worth: listOf(params, "worth"),
+    soldQuoted: listOf(params, "sold_quoted"),
+    soldPrice: listOf(params, "sold_price"),
+    soldWindow: listOf(params, "sold_window"),
     importedFrom: params.get("imported_from") ?? "",
     importedTo: params.get("imported_to") ?? "",
     registeredFrom: params.get("registered_from") ?? "",
@@ -222,7 +248,10 @@ export function buildAccountQuery(
   opts: { page: number; pageSize: number; defaultSort: string },
 ): AccountQuery {
   const state = readFilterState(params);
-  const sortParam = params.get("sort") ?? opts.defaultSort;
+  const sorted = resolveSort(params, opts.defaultSort);
+  const sortKey = sorted ? SERVER_SORT[sorted.key] : undefined;
+  const sortParam =
+    params.get("sort") ?? (sorted && sortKey ? (sorted.dir === "desc" ? "-" : "") + sortKey : opts.defaultSort);
 
   const realCountries = state.country.filter((c) => c !== "ambiguous");
   const wantAmbiguous = state.country.includes("ambiguous");
@@ -255,6 +284,10 @@ export function buildAccountQuery(
     sold_to: state.soldTo.length ? state.soldTo : undefined,
     sold_by: state.soldBy.length ? state.soldBy : undefined,
     sale_status: state.saleStatus.length ? state.saleStatus : undefined,
+    worth: state.worth.length ? state.worth : undefined,
+    sold_quoted: state.soldQuoted.length ? state.soldQuoted : undefined,
+    sold_price: state.soldPrice.length ? state.soldPrice : undefined,
+    sold_window: state.soldWindow.length ? state.soldWindow : undefined,
     imported_from: edgeOfDay(state.importedFrom, "start"),
     imported_to: edgeOfDay(state.importedTo, "end"),
     registered_from: edgeOfDay(state.registeredFrom, "start"),
@@ -285,9 +318,20 @@ export function resolveSort(params: URLSearchParams, defaultSort: string): SortS
   return null;
 }
 
-/** Write a new sort state to URL params cleanly. */
-export function applySort(params: URLSearchParams, next: SortState): URLSearchParams {
+/**
+ * Write a new sort state to URL params cleanly.
+ *
+ * A heading goes *up, down, not sorted*, and *not sorted* means the tab's own order. On the
+ * heading that is the tab's own order the third step led back to the second, so a click on
+ * *Imported* or *Sold* did nothing (2026-12-26). There it goes up and down only.
+ */
+export function applySort(params: URLSearchParams, next: SortState, defaultSort = ""): URLSearchParams {
   const search = new URLSearchParams(params);
+  const own = resolveSort(new URLSearchParams(), defaultSort);
+  const now = resolveSort(params, defaultSort);
+  if (!next && own && now && now.key === own.key && now.dir === own.dir) {
+    next = { key: own.key, dir: own.dir === "desc" ? "asc" : "desc" };
+  }
   search.delete("page");
   search.delete("sort");
   search.delete(CLIENT_SORT_KEY);
@@ -389,11 +433,16 @@ export function activeFilterCount(params: URLSearchParams): number {
   if (state.soldTo.length) count += 1;
   if (state.soldBy.length) count += 1;
   if (state.saleStatus.length) count += 1;
+  if (state.worth.length) count += 1;
+  if (state.soldQuoted.length) count += 1;
+  if (state.soldPrice.length) count += 1;
+  if (state.soldWindow.length) count += 1;
   if (state.importedFrom || state.importedTo) count += 1;
   if (state.registeredFrom || state.registeredTo) count += 1;
   if (state.soldFrom || state.soldUntil) count += 1;
+  const counted = new Set<string>(ONCE_IN_THE_BROWSER.map((key) => CLIENT_FILTER_PREFIX + key));
   for (const [key, value] of params.entries()) {
-    if (key.startsWith(CLIENT_FILTER_PREFIX) && key !== CLIENT_SORT_KEY && value) count += 1;
+    if (key.startsWith(CLIENT_FILTER_PREFIX) && key !== CLIENT_SORT_KEY && !counted.has(key) && value) count += 1;
   }
   return count;
 }
@@ -441,6 +490,25 @@ const SALE_STATUS_LABEL: Record<string, string> = {
   waiting: "Pending",
   refused: "Refused",
   blocked: "Blocked",
+};
+
+/** The words of the price and window menus, for a chip whose menu has no such row any more. */
+export const VALUE_LABEL: Record<string, string> = {
+  tier_high: "High value ($1.50+)",
+  tier_mid: "Standard ($0.80 – $1.49)",
+  tier_low: "Budget (< $0.80)",
+  tier_unpriced: "No live quote",
+  tier_stale: "Stale price (> 6h)",
+  high: "$1.50+",
+  mid: "$0.80 – $1.49",
+  low: "< $0.80",
+  unquoted: "No quote stated",
+  unpriced: "Unstated / pending",
+  underquote: "Paid under quote",
+  open: "Inside window",
+  overdue: "Window expired",
+  closed: "Window closed",
+  nowindow: "No window set",
 };
 
 const STATE_LABEL: Record<string, string> = {
@@ -575,7 +643,7 @@ export function buildServerFilterChips(
     chips.push({
       key: "import_id",
       label: "Batch",
-      value: compactList(state.importIds.map((id) => `#${id}`)),
+      value: compactList(state.importIds.map((id) => batchId(id))),
       onRemove: () => onUpdate(setMultiParam(params, "import_id", [], ["import"])),
     });
   }
@@ -617,6 +685,20 @@ export function buildServerFilterChips(
       onRemove: () => onUpdate(setMultiParam(params, "sale_status", [])),
     });
   }
+  const fromMenu = (key: string, label: string, values: string[], menu: FacetOption[] | undefined) => {
+    if (!values.length) return;
+    const words = new Map((menu ?? []).map((option) => [option.value, option.label]));
+    chips.push({
+      key,
+      label,
+      value: compactList(values.map((value) => words.get(value) ?? VALUE_LABEL[value] ?? value)),
+      onRemove: () => onUpdate(setMultiParam(params, key, [], [CLIENT_FILTER_PREFIX + key])),
+    });
+  };
+  fromMenu("worth", "Worth", state.worth, facets?.worth);
+  fromMenu("sold_quoted", "Quoted", state.soldQuoted, facets?.sold_quoted);
+  fromMenu("sold_price", "Paid", state.soldPrice, facets?.sold_price);
+  fromMenu("sold_window", "Window", state.soldWindow, facets?.sold_window);
   const addRangeChip = (key: string, label: string, from: string, to: string, fk: string, tk: string) => {
     if (!from && !to) return;
     const text = from && to ? `${from} → ${to}` : from ? `from ${from}` : `until ${to}`;

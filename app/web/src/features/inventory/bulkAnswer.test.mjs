@@ -5,6 +5,7 @@ import {
   WITH_A_BUYER,
   askedBeforeRelease,
   bulkHint,
+  bulkSaid,
   notMoved,
   notReleased,
   pruneSelection,
@@ -112,4 +113,31 @@ test("a closed sale window says where the number is and what is left to answer",
     "+526862462272 is set aside, not released",
   );
   assert.equal(notReleased("526862462272", { availability: "sellable", detail: null }), null);
+});
+
+/* `todo.md` §53, 14: every one refused was a green tick, *0 accounts queued*. */
+test("a click that changed nothing is not a success", () => {
+  const refused = { changed: 0, skipped: [{ phone: "1", reason: "That account is working on the exit it has." }] };
+  assert.deepEqual(bulkSaid(refused, "queued", "Each gets a new exit"), {
+    tone: "error",
+    title: "Nothing was changed",
+    body: "1 skipped: That account is working on the exit it has.",
+  });
+  assert.deepEqual(bulkSaid({ changed: 2, skipped: [] }, "queued", "Each gets a new exit"), {
+    tone: "success",
+    title: "2 accounts queued",
+    body: "Each gets a new exit",
+  });
+  const some = bulkSaid({ changed: 1, skipped: refused.skipped }, "queued", null);
+  assert.deepEqual([some.tone, some.title, some.body], ["success", "1 account queued", "1 skipped: That account is working on the exit it has."]);
+});
+
+test("a new exit is offered only where the server gives one, and says why it does not", async () => {
+  const { readFileSync } = await import("node:fs");
+  const page = readFileSync(new URL("./InventoryPage.tsx", import.meta.url), "utf8");
+  assert.match(page, /canTakeNewExit = \(row: AccountSummary\) =>\s*canDial\(row\) && !row\.new_exit_refused/);
+  assert.equal(page.match(/disabled=\{!canTakeNewExit\(row\)\}/g)?.length, 1);
+  assert.match(page, /picked\.filter\(canTakeNewExit\)/);
+  const panel = readFileSync(new URL("./AccountActions.tsx", import.meta.url), "utf8");
+  assert.match(panel, /disabled=\{sold \|\| offered \|\| noCredentials \|\| !!account\.new_exit_refused\}/);
 });

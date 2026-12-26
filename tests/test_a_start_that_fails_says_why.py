@@ -21,6 +21,7 @@ uvicorn runs here for real: a start that raises, and a port that is taken.
 from __future__ import annotations
 
 import contextlib
+import gc
 import json
 import logging
 import os
@@ -276,6 +277,38 @@ def test_a_thread_s_traceback_is_masked_too_and_its_exit_says_nothing(monkeypatc
     assert f"OSError: no session for {MASKED}" in said
     assert PHONE not in said
     assert "the-quiet-one" not in said
+
+
+def test_what_python_reports_by_itself_is_masked_too(monkeypatch, capsys) -> None:
+    """Two more things Python writes to that console by itself: an error while an object was
+    being cleaned up, and a log line that could not be written, with its raw arguments."""
+    hooks = _the_bundles_hooks()
+    monkeypatch.setattr(sys, "unraisablehook", hooks["_unraisable"])
+    monkeypatch.setattr(logging.Handler, "handleError", hooks["_line_not_logged"])
+
+    class Leaves:
+        def __del__(self) -> None:
+            raise OSError(f"no session for {PHONE}")
+
+    leaves = Leaves()
+    del leaves
+    gc.collect()
+    said = capsys.readouterr().err
+    assert f"OSError: no session for {MASKED}" in said
+    assert PHONE not in said
+
+    class Broken(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            try:
+                raise OSError(f"disk full at {PHONE}")
+            except OSError:
+                self.handleError(record)
+
+    Broken().emit(logging.LogRecord("sale", 20, "x.py", 1, "sold %s", (PHONE,), None))
+    said = capsys.readouterr().err
+    assert "A line of the log could not be written (sale)" in said
+    assert f"OSError: disk full at {MASKED}" in said
+    assert PHONE not in said
 
 
 def test_the_bundle_s_own_start_masks_what_nothing_caught() -> None:

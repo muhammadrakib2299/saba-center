@@ -691,9 +691,11 @@
   .row-hover {
     transition: background-color 90ms ease;
   }
+  /* The fixed cells carry a ground of their own, so that nothing shows through them, and it is a
+     utility: without `!important` they stayed white under the mouse. */
   .row-hover:hover,
   .row-hover:hover > td {
-    background-color: var(--c-sunken);
+    background-color: var(--c-sunken) !important;
   }
   .row-hover:hover > td:first-child {
     box-shadow: inset 2px 0 0 var(--c-accent-line);

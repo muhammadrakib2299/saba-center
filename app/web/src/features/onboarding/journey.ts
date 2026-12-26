@@ -31,8 +31,11 @@ export function journeyIndex(key: JourneyKey): number {
   return JOURNEY.findIndex((step) => step.key === key);
 }
 
-/** Where the setup half of the journey stands, from the two connections. */
-export function setupStep(state: { telegram: boolean; proxy: boolean }): JourneyKey {
+/** Where the setup half of the journey stands, from the two connections. A setup that is done
+ *  stands at *Ready*, whatever has dropped since (D243): with Ready left on the screen, an account
+ *  signed out at Telegram's end took the person back to *Connect Telegram*. */
+export function setupStep(state: { telegram: boolean; proxy: boolean; done?: boolean }): JourneyKey {
+  if (state.done) return "ready";
   if (!state.telegram) return "telegram";
   if (!state.proxy) return "proxy";
   return "ready";

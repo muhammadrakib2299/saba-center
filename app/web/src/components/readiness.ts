@@ -27,6 +27,7 @@ export type BlockerKey =
   | "exit"
   | "flood"
   | "alive"
+  | "stale"
   | "other_sessions"
   | "twofa"
   | "twofa_held"
@@ -43,6 +44,9 @@ const BLOCKER: Record<BlockerKey, { pill: string; sentence: string }> = {
   // answer. Nothing to click: the app waits it out and asks again.
   flood: { pill: "Telegram wait", sentence: "Telegram asked this number to wait" },
   alive: { pill: "not verified yet", sentence: "not verified yet" },
+  // It signed in, but too long ago: a run passes over it, and nothing checks it by itself (D175).
+  // It read *ready* here until 2026-12-26, and every run left it out.
+  stale: { pill: "check too old", sentence: "checked too long ago — verify it again" },
   // **shared** in the pill, the whole sentence on hover. "Another device" was the pill for a
   // while and it was accurate and useless: it is what the *sentence* says, at pill length, so
   // the column read as a description rather than as a state with a name. *Shared* is the
@@ -65,7 +69,11 @@ const BLOCKER: Record<BlockerKey, { pill: string; sentence: string }> = {
   // needs nothing from anybody, which the sentence says.
   cleared: { pill: "clearing first", sentence: "being cleared before it can go out" },
   country: { pill: "country unresolved", sentence: "country unresolved" },
-  buyer: { pill: "no buyer wants it", sentence: "no buyer wants it" },
+  // It said that nobody wants the number; the price can be there and only be too old to sell at.
+  buyer: {
+    pill: "no buyer now",
+    sentence: "nobody to sell it to now — no buyer pays for the country, or every price is too old",
+  },
 };
 
 /** The short form — for a pill in a table column. Indexable by any string; a key with no

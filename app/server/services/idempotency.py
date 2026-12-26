@@ -209,15 +209,18 @@ def finish(reservation_id: int) -> None:
         mark_done(session, reservation_id)
 
 
-def keep_answer(reservation_id: int, status_code: int, content_type: str, body: bytes) -> None:
+def keep_answer(
+    reservation_id: int, status_code: int, content_type: str, body: bytes | None
+) -> None:
     """Keep what the request was answered, so a repeat can be answered the same.
 
     An answer too large to keep is not kept in part: the status is, and a repeat is told the
-    change was made. A reservation that was released (the request failed) is no longer there,
-    and this then writes nothing.
+    change was made. ``None`` is an answer that may not be kept at all (``no-store``: a new
+    recovery key, a conversation), and is told the same. A reservation that was released (the
+    request failed) is no longer there, and this then writes nothing.
     """
     values: dict = {"status_code": status_code, "content_type": (content_type or "")[:120]}
-    if len(body) <= MAX_ANSWER:
+    if body is not None and len(body) <= MAX_ANSWER:
         values["response"] = body
     with session_scope() as session:
         session.execute(

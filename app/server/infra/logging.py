@@ -8,6 +8,7 @@ a credential is as bad as an API response that does.
 from __future__ import annotations
 
 import contextlib
+import json
 import logging
 import logging.handlers
 import re
@@ -47,11 +48,33 @@ SECRET_KEYS = {
     "dek",
 }
 
-_PHONE_RE = re.compile(r"\b(\d{5})(\d{2,7})(\d{3})\b")
+#: What :func:`_mask_phones` looks at, in this order, at each place in a line.
+_PHONE_RE = re.compile(
+    r"(?P<digest>(?<![0-9A-Za-z])[0-9a-f]{32,}(?![0-9A-Za-z]))"
+    r"|(?P<spaced>\+\d(?:[ ().\-]{0,3}\d){9,14}(?!\d))"
+    r"|(?<!\d)(?P<first>\d{5})\d{2,7}(?P<last>\d{3})(?!\d)"
+)
+
+
+def _masked(found: re.Match[str]) -> str:
+    if found["digest"]:
+        return found.group()
+    if found["spaced"]:
+        digits = re.sub(r"\D", "", found["spaced"])
+        return f"+{digits[:5]}…{digits[-3:]}"
+    return f"{found['first']}…{found['last']}"
 
 
 def _mask_phones(text: str) -> str:
-    return _PHONE_RE.sub(lambda m: f"{m.group(1)}…{m.group(3)}", text)
+    """A phone number in a log line, down to its first five digits and its last three.
+
+    Ten to fifteen digits in a row, whatever stands beside them: the rule asked for a word of
+    their own, and ``phone_6281234567890`` is one word with the letters before it. And a number
+    written the way people write one, ``+62 812-3456-7890``, which its plus sign tells from any
+    other digits with spaces between them (the security audit of 2026-12-26). A digest or an id
+    of thirty-two hex letters or more is left whole: digits stand together in those by chance,
+    and half of one finds nothing."""
+    return _PHONE_RE.sub(_masked, text)
 
 
 def scrub(_logger: Any, _name: str, event_dict: dict) -> dict:
@@ -263,6 +286,42 @@ class ReconnectsOnly(logging.Filter):
         return False
 
 
+class _Made(str):
+    """A line of the app's own, made into JSON already (:func:`_one_json_line`)."""
+
+
+def _one_json_line(logger: Any, name: str, event_dict: dict) -> _Made:
+    return _Made(structlog.processors.JSONRenderer()(logger, name, event_dict))
+
+
+class EveryLineIsJson(logging.Formatter):
+    """A library's line as JSON too: what it said, when, how bad, and which library.
+
+    The app's lines arrive as JSON and a library's as its bare sentence, so ``app.jsonl`` was not
+    the JSON Lines its name says (I5: 1,183 of Telethon's in one night). It is masked here as the
+    app's own are (I7), and its traceback stays on its line.
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        if isinstance(record.msg, _Made):
+            return record.msg
+        try:
+            said = record.getMessage()
+        except Exception:  # the words and what goes in them do not fit: the words, then
+            said = str(record.msg)
+        line = {
+            "event": said,
+            "logger": record.name,
+            "level": record.levelname.lower(),
+            "timestamp": datetime.fromtimestamp(record.created, UTC)
+            .isoformat()
+            .replace("+00:00", "Z"),
+        }
+        if record.exc_text or record.exc_info:
+            line["exception"] = record.exc_text or self.formatException(record.exc_info)
+        return json.dumps(scrub(None, "", line), ensure_ascii=False)
+
+
 def configure_logging(settings: Settings | None = None) -> None:
     global _run_banner_written
     settings = settings or get_settings()
@@ -308,6 +367,9 @@ def configure_logging(settings: Settings | None = None) -> None:
         if isinstance(handler, logging.FileHandler):
             handler.addFilter(ServerLinesOnly())
 
+    if settings.log_json:
+        for handler in handlers:
+            handler.setFormatter(EveryLineIsJson())
     logging.basicConfig(format="%(message)s", level=level, handlers=handlers, force=True)
 
     # Two libraries narrate at INFO, and the narration was most of the log. Telethon printed
@@ -331,11 +393,7 @@ def configure_logging(settings: Settings | None = None) -> None:
     if not any(isinstance(gate, ReconnectsOnly) for gate in sender.filters):
         sender.addFilter(ReconnectsOnly())
 
-    renderer = (
-        structlog.processors.JSONRenderer()
-        if settings.log_json
-        else structlog.dev.ConsoleRenderer(colors=False)
-    )
+    renderer = _one_json_line if settings.log_json else structlog.dev.ConsoleRenderer(colors=False)
 
     structlog.configure(
         processors=[

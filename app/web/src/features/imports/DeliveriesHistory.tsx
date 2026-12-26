@@ -17,9 +17,12 @@ import { ICON } from "../../components/icons";
 import { bytes } from "../../components/format";
 import { DataTable, type Column } from "../../components/table";
 import { EmptyState, ErrorState, Loading, Pill, RelativeTime } from "../../components/ui";
+import { Tooltip } from "../../components/tooltip";
+import { useLocalMode } from "../account/session";
 import { deliveryContents, deliveryState } from "./deliveryWords";
 
 export function DeliveriesHistory() {
+  const hubClosed = useLocalMode();
   // The same list the card reads, all states; it shares the card's key prefix so an accept or
   // a refusal there refreshes this too.
   const deliveries = useQuery({
@@ -32,73 +35,66 @@ export function DeliveriesHistory() {
   if (deliveries.isLoading) return <Loading label="Reading the deliveries" />;
   if (deliveries.error) return <ErrorState error={deliveries.error} onRetry={() => deliveries.refetch()} />;
 
+  // Four, where there were six: the note is the sender's own words and sits under their name, and
+  // who accepted a delivery is the rest of its state (D270).
   const columns: Column<IncomingDelivery>[] = [
-    {
-      key: "received",
-      header: "Received",
-      width: "120px",
-      sortable: true,
-      value: (row) => row.received_at,
-      render: (row) => (
-        <span className="text-xs text-muted">
-          <RelativeTime value={row.received_at} />
-        </span>
-      ),
-    },
     {
       key: "sender",
       header: "From",
-      width: "180px",
-      value: (row) => row.sender,
+      grow: true,
+      width: "260px",
+      value: (row) => `${row.sender} ${row.note ?? ""}`,
       render: (row) => (
-        <span className="block min-w-0">
-          <span className="block truncate text-ink">{row.sender || "unknown"}</span>
-          {row.sender_ip && <span className="block font-mono text-xs text-faint">{row.sender_ip}</span>}
+        <Tooltip tip={row.sender_ip ? `Sent from ${row.sender_ip}` : undefined}>
+          <span className="block min-w-0 leading-tight">
+            <span className="block truncate text-ink">{row.sender || "unknown"}</span>
+            {row.note && <span className="block truncate text-xs text-muted">{row.note}</span>}
+          </span>
+        </Tooltip>
+      ),
+    },
+    {
+      key: "contents",
+      header: "Accounts",
+      width: "190px",
+      value: (row) => row.pairs_count,
+      render: (row) => (
+        <span className="text-sm">
+          {deliveryContents(row)} <span className="text-faint">· {bytes(row.size_bytes)}</span>
         </span>
       ),
     },
     {
-      key: "note",
-      header: "Note",
-      grow: true,
-      value: (row) => row.note,
-      render: (row) => <span className="truncate text-muted">{row.note || "—"}</span>,
-    },
-    {
-      key: "contents",
-      header: "Came in it",
-      width: "170px",
-      value: (row) => row.pairs_count,
+      key: "received",
+      header: "Received",
+      width: "130px",
+      sortable: true,
+      value: (row) => row.received_at,
       render: (row) => (
-        <span className="text-xs">
-          {deliveryContents(row)} <span className="text-faint">· {bytes(row.size_bytes)}</span>
+        <span className="text-sm text-muted">
+          <RelativeTime value={row.received_at} />
         </span>
       ),
     },
     {
       key: "state",
       header: "State",
-      width: "110px",
-      value: (row) => deliveryState(row).label,
+      width: "260px",
+      value: (row) => deliveryState(row, hubClosed).label,
       render: (row) => {
-        const state = deliveryState(row);
-        return <Pill kind="plain" value={state.label} tone={state.tone} size="sm" title={state.hint} />;
-      },
-    },
-    {
-      key: "accepted",
-      header: "Accepted",
-      width: "150px",
-      value: (row) => row.accepted_at ?? "",
-      render: (row) =>
-        row.accepted_at ? (
-          <span className="text-xs text-muted">
-            {row.accepted_by ? `${row.accepted_by} · ` : ""}
-            <RelativeTime value={row.accepted_at} />
+        const state = deliveryState(row, hubClosed);
+        return (
+          <span className="flex min-w-0 items-center gap-2">
+            <Pill kind="plain" value={state.label} tone={state.tone} size="sm" title={state.hint} />
+            {row.accepted_at && (
+              <span className="truncate text-xs text-muted">
+                {row.accepted_by ? `by ${row.accepted_by} · ` : ""}
+                <RelativeTime value={row.accepted_at} />
+              </span>
+            )}
           </span>
-        ) : (
-          <span className="text-xs text-faint">—</span>
-        ),
+        );
+      },
     },
   ];
 

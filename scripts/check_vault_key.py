@@ -36,11 +36,16 @@ def _wrapped(db_path: Path) -> WrappedKey:
     """The stored wrapped key, read through a read-only connection.
 
     `mode=ro` rather than the ORM on purpose: the app may be running and holding this file,
-    and nothing here should be able to write to it even by accident.
+    and nothing here should be able to write to it even by accident. With the app closed,
+    `immutable` too, as `export_books.py` opens it: `mode=ro` alone makes ``app.db-shm`` and an
+    empty ``app.db-wal``, and leaves both in the data folder.
     """
     if not db_path.exists():
         raise SystemExit(f"No database at {db_path}.")
-    connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    app_is_open = db_path.with_name(f"{db_path.name}-wal").exists()
+    connection = sqlite3.connect(
+        f"{db_path.resolve().as_uri()}?mode=ro{'' if app_is_open else '&immutable=1'}", uri=True
+    )
     try:
         row = connection.execute(
             "SELECT value FROM settings WHERE key = ?", (SETTINGS_KEY,)

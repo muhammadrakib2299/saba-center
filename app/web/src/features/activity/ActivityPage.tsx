@@ -19,6 +19,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
 import type { AuditRow } from "../../api/client";
+import { batchId } from "../../components/batchId";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { DataTable, Pagination, type Column } from "../../components/table";
@@ -39,6 +40,7 @@ import {
   Segmented,
   useTicker,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 const DEFAULT_PAGE_SIZE = 50;
@@ -130,7 +132,7 @@ const ACTION_WORDS: Record<string, string> = {
   "vault.initialised": "Vault set up",
   "vault.unlocked": "Vault unlocked",
   "vault.locked": "Vault locked",
-  "vault.unlock_failed": "Wrong recovery key",
+  "vault.unlock_failed": "Wrong recovery key or previous password",
   "vault.recovery_key_replaced": "New recovery key made",
   "vault.recovery_key_saved": "Recovery key said saved",
   "vault.backup_keys_rewrapped": "Backups put under the new recovery key",
@@ -262,7 +264,7 @@ export function ActivityPage() {
          in less room. "How long ago" is still one hover away, where a rough answer is all
          anybody wants it for. The day only appears when the row is not from today. */
       render: (row) => (
-        <Tooltip tip={new Date(row.at).toLocaleString()}>
+        <Tooltip tip={momentLabel(row.at)}>
           <span className="font-mono tabular-nums text-muted">
             {whenWords(row.at)}
           </span>
@@ -320,6 +322,8 @@ export function ActivityPage() {
               </span>
             </Tooltip>
           );
+        if (row.entity_type === "import" && /^\d+$/.test(row.entity_id))
+          return <span className="font-mono tabular-nums text-muted">{batchId(row.entity_id)}</span>;
         if (/^\d+$/.test(row.entity_id) && row.entity_id.length < 7)
           return <span className="font-mono tabular-nums text-muted">#{row.entity_id}</span>;
         return <CopyValue value={row.entity_id} />;
@@ -530,7 +534,7 @@ function EventDrawer({ event, onClose }: { event: AuditRow; onClose: () => void 
       title={actionWords(event.action)}
       subtitle={
         <>
-          {new Date(event.at).toLocaleString()} · <RelativeTime value={event.at} /> ·{" "}
+          {momentLabel(event.at)} · <RelativeTime value={event.at} /> ·{" "}
           <span className="font-mono">{event.action}</span>
         </>
       }

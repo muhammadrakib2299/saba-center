@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from ..domain.phones import mask
 from ..domain.states import AccountEventKind, Availability
-from ..infra.db import utcnow
+from ..infra.db import in_parts, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import Account, AccountEvent
 from . import audit, inventory, ledger
@@ -77,32 +77,35 @@ def proposal(session: Session) -> list[Found]:
 
     asked = [phone for phone in held if not answered(phone)]
     # *For sale* once more: a run may have claimed one while the books were read.
-    accounts = session.scalars(
-        select(Account).where(Account.phone.in_(asked), *_FOR_SALE).order_by(Account.id)
-    )
-    return [Found(account, held[account.phone]) for account in accounts]
+    accounts = [
+        account
+        for part in in_parts(asked)
+        for account in session.scalars(select(Account).where(Account.phone.in_(part), *_FOR_SALE))
+    ]
+    return [Found(account, held[account.phone]) for account in sorted(accounts, key=lambda a: a.id)]
 
 
 def _what_people_said(session: Session, account_ids: list[int]) -> tuple[dict, set]:
     """``({account: its last release by hand}, {(account, evidence) kept for sale})``."""
     released: dict = {}
     kept: set = set()
-    for account_id, at, detail in session.execute(
-        select(AccountEvent.account_id, AccountEvent.at, AccountEvent.detail)
-        .where(
-            AccountEvent.account_id.in_(account_ids),
-            AccountEvent.kind == AccountEventKind.RELEASED,
-            AccountEvent.actor == _A_PERSON,
-            # Not the drawer of a hand sale being closed: that ends the sale, and says nothing
-            # about who has the number.
-            AccountEvent.from_state != Availability.OFFERED.value,
-        )
-        .order_by(AccountEvent.at)
-    ):
-        if (about := (detail or {}).get("evidence")) is not None:
-            kept.add((account_id, about))
-        else:
-            released[account_id] = at
+    for part in in_parts(account_ids):
+        for account_id, at, detail in session.execute(
+            select(AccountEvent.account_id, AccountEvent.at, AccountEvent.detail)
+            .where(
+                AccountEvent.account_id.in_(part),
+                AccountEvent.kind == AccountEventKind.RELEASED,
+                AccountEvent.actor == _A_PERSON,
+                # Not the drawer of a hand sale being closed: that ends the sale, and says
+                # nothing about who has the number.
+                AccountEvent.from_state != Availability.OFFERED.value,
+            )
+            .order_by(AccountEvent.at)
+        ):
+            if (about := (detail or {}).get("evidence")) is not None:
+                kept.add((account_id, about))
+            else:
+                released[account_id] = at
     return released, kept
 
 

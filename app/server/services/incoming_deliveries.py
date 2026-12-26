@@ -15,13 +15,19 @@ import shutil
 import threading
 import uuid
 import zipfile
+from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
 from ..config import get_settings
 from ..domain.errors import NotFoundError, ValidationError
+from ..domain.states import TaskState
 from ..infra.db import utcnow
 from ..infra.logging import get_logger
+from ..infra.models import Task
 
 log = get_logger("incoming_deliveries")
 
@@ -530,6 +536,61 @@ def _staged_tree(path: Path) -> tuple[Path, str | None] | None:
 def is_staged_source(path: Path) -> bool:
     """Was this import read from the app's own staging area rather than the operator's disk?"""
     return _staged_tree(path) is not None
+
+
+#: How long an archive somebody looked at stays unpacked: as long as its pre-scan is kept for
+#: the page (``prescans.KEPT_FOR``). Importing it later unpacks it again.
+UNPACKED_KEPT_FOR = timedelta(minutes=30)
+
+
+def tidy_unpacked(session: Session, *, now: datetime | None = None) -> int:
+    """Remove what a pre-scan unpacked and no import came for → how many trees went.
+
+    Every one holds plaintext ``.session`` files. An import's own task clears its tree
+    (:func:`tidy_staged_source`); an archive that was only looked at stayed in
+    ``extracted_zips/`` for good (``todo.md`` §52, 5). One is kept while it is younger than
+    :data:`UNPACKED_KEPT_FOR`, while an import of it waits or runs, and while a pre-scan is
+    reading it. The archive itself is the operator's and is never touched.
+    """
+    from . import prescans
+
+    root = staging_root() / "extracted_zips"
+    if not root.is_dir():
+        return 0
+    oldest = ((now or utcnow()) - UNPACKED_KEPT_FOR).timestamp()
+    wanted = {
+        str((payload or {}).get("source_path") or "")
+        for payload in session.scalars(
+            select(Task.payload).where(
+                Task.kind == "import_path",
+                Task.state.in_([TaskState.PENDING, TaskState.LEASED]),
+            )
+        )
+    } | prescans.being_read()
+    in_use = {staged[0] for path in wanted if path and (staged := _staged_tree(Path(path)))}
+    # An import may be queued under the archive's own name, and unpacks to the tree beside it.
+    names = {str(path) for path in wanted}
+    gone = 0
+    for tree in root.resolve().iterdir():
+        marker = tree.with_name(tree.name + ".source.json")
+        if not tree.is_dir():
+            # The note of a tree that is no longer there.
+            of = tree.with_name(tree.name.removesuffix(".source.json"))
+            if tree.name.endswith(".source.json") and not of.exists():
+                tree.unlink(missing_ok=True)
+            continue
+        try:
+            says = json.loads(marker.read_text(encoding="utf-8"))
+            touched = marker.stat().st_mtime
+        except (OSError, ValueError):
+            # Written last, so a tree without it was being unpacked when the app was closed.
+            says, touched = {}, tree.stat().st_mtime
+        if tree in in_use or str(says.get("source") or "") in names or touched > oldest:
+            continue
+        gone += bool(tidy_staged_source(tree))
+    if gone:
+        log.info("deliveries.unpacked_tidied", trees=gone)
+    return gone
 
 
 def staged_kind(path: Path) -> str:

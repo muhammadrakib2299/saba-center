@@ -156,6 +156,11 @@ def test_the_window_waits_for_the_whole_of_the_server_s_own_stop() -> None:
     assert worker.SHUTDOWN_GRACE_SECONDS < main.WORKER_STOP_SECONDS
     own_stop_ms = (serving.SHUTDOWN_TIMEOUT_SECONDS + main.WORKER_STOP_SECONDS) * 1000
     assert waits_ms >= own_stop_ms + 1000
+    # And they are the waits the server applies, not two numbers nothing reads.
+    applied = serving.config(object(), host="127.0.0.1", port=1).timeout_graceful_shutdown
+    assert applied == serving.SHUTDOWN_TIMEOUT_SECONDS
+    stop = (ROOT / "app" / "server" / "main.py").read_text(encoding="utf-8")
+    assert "timeout=WORKER_STOP_SECONDS" in stop
 
 
 def test_windows_ending_the_session_closes_the_app_the_same_way() -> None:

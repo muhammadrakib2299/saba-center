@@ -27,27 +27,24 @@ import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import {
   Button,
-  Callout,
   EmptyState,
   Pill,
   Segmented,
   cx,
-  plural,
   type Tone,
 } from "../../components/ui";
+import { BatchCard } from "./BatchCard";
+import { previewNotes, previewParts } from "./batchWords";
 import { emptyGroupSaid, rowsLeftOutSaid } from "./manyFolders";
 import {
   EXIT_LABEL,
   PREVIEW_GROUPS,
   PREVIEW_LABEL,
   PREVIEW_TONE,
-  Tile,
 } from "./vocabulary";
 import { Tooltip } from "../../components/tooltip";
 import { ProviderBadge } from "../../components/provider";
 import { DataTable } from "../../components/table";
-import { Stepper } from "../../components/stepper";
-import { shortReason } from "../../components/format";
 import { uniqueKeys } from "../../components/uniqueKeys";
 
 /** One pair's exit: `host:port` and what it answered when we dialled Telegram through it. */
@@ -83,6 +80,27 @@ function ExitCell({ item }: { item: ImportPreviewItem }) {
   );
 }
 
+const number = (n: number) => n.toLocaleString("en-US");
+
+const NOTE_TONE = { neutral: "text-faint", warn: "text-warn", bad: "text-bad" };
+
+/** What the row's cloud password means for it, by the pre-scan's own word. */
+const TWOFA: Record<string, { value: string; tone: Tone; title: string }> = {
+  protected: { value: "cloud password", tone: "warn", title: "Waits a week in 2FA Waiting after it is checked" },
+  timer: {
+    value: "reset running",
+    tone: "warn",
+    title: "At the password wall with the registrator's reset running. Goes to 2FA Waiting undialled; the registrator registers the number again on its date",
+  },
+  reregister: {
+    value: "re-register",
+    tone: "neutral",
+    title: "The registrator's reset is complete: the number is free to register again, and this session is dead",
+  },
+  held: { value: "password held", tone: "neutral", title: "Its .json carries the password" },
+  wall: { value: "password wall", tone: "bad", title: "Never signed in. Goes to 2FA Waiting undialled" },
+};
+
 export function PreviewReview({
   preview,
   stale,
@@ -103,13 +121,12 @@ export function PreviewReview({
     new: preview.new,
     duplicate: preview.duplicates,
     orphan: preview.orphans,
+    two_numbers: preview.two_numbers ?? 0,
     incomplete: preview.incomplete,
     unreadable: preview.unreadable + preview.legacy,
   };
-  const attention = preview.orphans + preview.incomplete + preview.unreadable;
   const leftOut = rowsLeftOutSaid(preview);
-  /** Only a sample of the exits was dialled: the failing count is of the pairs behind those. */
-  const sampled = (preview.exits_tried ?? 0) < (preview.exits ?? 0);
+  const notes = previewNotes(preview);
   const active = PREVIEW_GROUPS.find((entry) => entry.key === group);
   const shown = active
     ? preview.items.filter((item) => (active.statuses as readonly string[]).includes(item.status))
@@ -120,88 +137,59 @@ export function PreviewReview({
 
   return (
     <div className={cx("flex flex-col gap-3", stale && "opacity-60")}>
-      {/* ------------------------------------------------------------ the counts */}
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-        <Tile label="Pairs found" value={preview.found} sub="everything the folder holds" />
-        <Tile
-          label="New"
-          value={preview.new}
-          tone={preview.new ? "good" : "faint"}
-          sub={
-            preview.resolves_orphans > 0
-              ? `${preview.resolves_orphans} completes a pair already waiting`
-              : "would enter stock"
-          }
-        />
-        <Tile
-          label="Already held"
-          value={preview.duplicates}
-          tone={preview.duplicates ? "neutral" : "faint"}
-          sub="skipped, not an error"
-        />
-        <Tile
-          label="Needs attention"
-          value={attention}
-          tone={attention ? "warn" : "faint"}
-          sub="would go to quarantine"
-        />
-      </div>
+      <BatchCard
+        tone={stale ? "warn" : preview.new > 0 ? "good" : preview.found === 0 ? "warn" : "neutral"}
+        icon={
+          stale || preview.found === 0 ? <Icon.Alert size={18} {...ICON} /> : <Icon.Ok size={18} {...ICON} />
+        }
+        title={
+          preview.new > 0
+            ? `${number(preview.new)} new ${preview.new === 1 ? "account" : "accounts"} ready to import`
+            : preview.found > 0
+              ? "Nothing new in this folder"
+              : "No account files in this folder"
+        }
+        body={
+          stale
+            ? "The folder changed since the scan. Pre-scan it again"
+            : preview.found === 0
+              ? "An account is two files with one name: a .session and a .json"
+              : "Nothing is copied yet"
+        }
+        parts={previewParts(preview)}
+        // At the top, over the list: under it, the one button this step is for was past the fold.
+        actions={
+          <>
+            <Button variant="ghost" onClick={onBack}>
+              <Icon.ChevronLeft size={12} {...ICON} />
+              Back
+            </Button>
+            <Button
+              variant="primary"
+              loading={busy}
+              disabled={stale}
+              title={stale ? "Pre-scan the current folder first" : "Copies the files, then checks each account with Telegram"}
+              onClick={onImport}
+            >
+              <Icon.Imports size={12} {...ICON} />
+              {preview.new > 0 ? `Import ${number(preview.new)} new` : "Import anyway"}
+            </Button>
+          </>
+        }
+      />
 
-      {/* ------------------------------------------------------------ the verdict */}
-      {stale ? (
-        <Callout tone="warn" compact>The folder changed since the scan — pre-scan again</Callout>
-      ) : preview.new === 0 && preview.found > 0 ? (
-        <Callout tone="neutral" compact>Nothing new — every number is already held or cannot be paired</Callout>
-      ) : preview.found === 0 ? (
-        <Callout tone="warn" compact>No .session + .json pairs in that folder</Callout>
-      ) : (
-        <Callout tone="good" compact>{plural(preview.new, "account")} ready to import · nothing copied yet</Callout>
+      {/* One list of what to know, each line in its own words. They were up to ten coloured bars,
+          one under the other, and the one that mattered was the fifth. */}
+      {notes.length > 0 && (
+        <ul className="flex flex-col gap-1 text-sm">
+          {notes.map((note) => (
+            <li key={note.text} className="flex items-start gap-2">
+              <Icon.Dot size={12} {...ICON} className={cx("mt-1 shrink-0", NOTE_TONE[note.tone])} />
+              <span className="text-muted">{note.text}</span>
+            </li>
+          ))}
+        </ul>
       )}
-
-      {preview.proxy_failing > 0 && (
-        <Callout tone="bad" compact>
-          {sampled
-            ? `${preview.proxy_failing} would dial through an exit that is not answering — of the ${preview.exits_tried} exits tried, out of ${preview.exits}`
-            : `${preview.proxy_failing} of ${preview.found} would dial through an exit that is not answering`}
-        </Callout>
-      )}
-      {preview.twofa_protected > 0 && (
-        <Callout tone="info" compact>
-          {preview.twofa_protected} with a cloud password go to 2FA Waiting for the 7-day reset
-        </Callout>
-      )}
-      {preview.twofa_wall > 0 && (
-        <Callout tone="warn" compact>
-          {preview.twofa_wall} saved at the password wall go to 2FA Waiting, undialled — the
-          registrator&rsquo;s to finish, not sellable from here
-        </Callout>
-      )}
-      {preview.twofa_timer > 0 && (
-        <Callout tone="warn" compact>
-          {preview.twofa_timer} mid-reset at the wall go to 2FA Waiting, undialled — on each
-          row&rsquo;s date the registrator wipes the old account and re-registers the number
-        </Callout>
-      )}
-      {preview.twofa_reregister > 0 && (
-        <Callout tone="neutral" compact>
-          {preview.twofa_reregister} already reset by the registrator — the number is free to
-          register again; this session is dead and the fresh pair will re-import over it
-        </Callout>
-      )}
-      {preview.incomplete > 0 && (
-        <Callout tone="bad" compact>
-          {preview.incomplete} sidecar{preview.incomplete === 1 ? "" : "s"} without API credentials go to quarantine
-        </Callout>
-      )}
-      {preview.warnings.map((warning) => (
-        <Tooltip key={warning} tip={warning}>
-          <div>
-            <Callout tone="warn" compact>
-              {shortReason(warning)}
-            </Callout>
-          </div>
-        </Tooltip>
-      ))}
 
       {/* ------------------------------------------------------------ the pairs */}
       <div className="flex flex-wrap items-center gap-1.5">
@@ -212,7 +200,8 @@ export function PreviewReview({
           onChange={(next) => setGroup(next)}
           options={[
             { value: "all", label: "All", count: preview.items.length + (preview.items_left_out ?? 0) },
-            ...PREVIEW_GROUPS.map((entry) => ({
+            // Only the groups there are: a row of zeros is a row of buttons to nothing.
+            ...PREVIEW_GROUPS.filter((entry) => (counts[entry.key] ?? 0) > 0).map((entry) => ({
               value: entry.key,
               label: entry.label,
               count: counts[entry.key] ?? 0,
@@ -248,6 +237,7 @@ export function PreviewReview({
           rows={shown}
           getKey={keyOf}
           searchable={false}
+          controls={false}
           empty={
             <EmptyState
               compact
@@ -259,107 +249,56 @@ export function PreviewReview({
           }
           columns={[
             {
-              key: "file",
-              header: "File",
+              key: "account",
+              header: "Account",
               grow: true,
-              value: (item) => item.stem,
-              render: (item) => <span className="font-mono text-xs text-ink">{item.stem}</span>,
-            },
-            {
-              key: "number",
-              header: "Number",
-              width: "130px",
-              value: (item) => item.phone_masked,
-              render: (item) => <span className="font-mono text-xs text-muted">{item.phone_masked}</span>,
-            },
-            {
-              key: "result",
-              header: "Result",
-              width: "150px",
-              value: (item) => item.status,
+              width: "240px",
+              value: (item) => `${item.phone_masked} ${item.stem} ${item.country_name ?? item.country_iso ?? ""}`,
               render: (item) => (
-                <span className="flex items-center gap-1">
-                  <Pill size="sm" kind="plain" value={PREVIEW_LABEL[item.status] ?? item.status} tone={PREVIEW_TONE[item.status] ?? "neutral"} />
-                  {item.twofa_state === "protected" && (
-                    <Pill size="sm" kind="plain" value="cloud password" tone="warn" title="Waits a week in 2FA Waiting after verification" />
-                  )}
-                  {item.twofa_state === "timer" && (
-                    <Pill size="sm" kind="plain" value="reset running" tone="warn" title="At the password wall with the registrator's reset running; goes to 2FA Waiting undialled — the registrator re-registers the number on its date" />
-                  )}
-                  {item.twofa_state === "reregister" && (
-                    <Pill size="sm" kind="plain" value="re-register" tone="neutral" title="The registrator's reset is complete: the number is free to register again; this session dials dead" />
-                  )}
-                  {item.twofa_state === "held" && (
-                    <Pill size="sm" kind="plain" value="password held" tone="neutral" title="The sidecar carries the password" />
-                  )}
-                  {item.twofa_state === "wall" && (
-                    <Pill size="sm" kind="plain" value="password wall" tone="bad" title="Never signed in; goes to 2FA Waiting undialled" />
-                  )}
+                <span className="flex min-w-0 items-center gap-2.5">
+                  {item.country_iso ? <Flag iso={item.country_iso} size={16} /> : <span className="w-4" />}
+                  <span className="min-w-0 leading-tight">
+                    <span className="block truncate font-mono text-sm text-ink">{item.phone_masked || item.stem}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {[item.country_iso ? (item.country_name ?? countryName(item.country_iso)) : "", item.stem]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </span>
                 </span>
               ),
             },
             {
-              key: "detail",
-              header: "Detail",
-              width: "220px",
-              value: (item) => item.detail ?? "",
+              key: "result",
+              header: "Result",
+              grow: true,
+              width: "280px",
+              value: (item) => item.status,
               render: (item) => {
                 const text = [item.detail, item.missing_recommended.length ? `no ${item.missing_recommended.join(", no ")}` : ""]
                   .filter(Boolean)
                   .join(" · ");
+                const twofa = TWOFA[item.twofa_state ?? ""];
                 return (
-                  <Tooltip tip={text} whenClipped>
-                    <span className="block truncate text-sm text-muted">{text}</span>
-                  </Tooltip>
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="flex items-center gap-1">
+                      <Pill size="sm" kind="plain" value={PREVIEW_LABEL[item.status] ?? item.status} tone={PREVIEW_TONE[item.status] ?? "neutral"} />
+                      {twofa && <Pill size="sm" kind="plain" value={twofa.value} tone={twofa.tone} title={twofa.title} />}
+                    </span>
+                    {text && (
+                      <Tooltip tip={text} whenClipped>
+                        <span className="block truncate text-xs text-muted">{text}</span>
+                      </Tooltip>
+                    )}
+                  </span>
                 );
               },
             },
-            { key: "exit", header: "Exit", width: "180px", render: (item) => <ExitCell item={item} /> },
-            {
-              key: "country",
-              header: "Country",
-              width: "150px",
-              value: (item) => item.country_name ?? item.country_iso ?? "",
-              render: (item) =>
-                item.country_iso ? (
-                  <span className="inline-flex items-center gap-1.5 text-sm text-muted">
-                    <Flag iso={item.country_iso} size={14} />
-                    {item.country_name ?? countryName(item.country_iso)}
-                  </span>
-                ) : (
-                  "—"
-                ),
-            },
+            { key: "exit", header: "Exit", width: "220px", render: (item) => <ExitCell item={item} /> },
           ]}
         />
       </div>
 
-      {/* ------------------------------------------------- what the button does */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-        <WhatHappensNext />
-        <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={onBack}>
-            <Icon.ChevronLeft size={12} {...ICON} />
-            Back
-          </Button>
-          <Button
-            variant="primary"
-            loading={busy}
-            disabled={stale}
-            title={stale ? "Pre-scan the current folder first" : undefined}
-            onClick={onImport}
-          >
-            <Icon.Imports size={12} {...ICON} />
-            {preview.new > 0 ? `Import ${preview.new} new` : "Import anyway"}
-          </Button>
-        </div>
-      </div>
     </div>
   );
-}
-
-/** The pipeline the button starts, named once so it is not a surprise. */
-function WhatHappensNext() {
-  const steps = ["Copy files", "Create records", "Dial each account", "Quarantine refusals", "Report"];
-  return <Stepper size="sm" steps={steps.map((label) => ({ label }))} current={-1} />;
 }

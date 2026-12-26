@@ -3,7 +3,7 @@
  * kept out of the components so they can be held to their exact words on Node, without a DOM.
  */
 
-import type { ImportScan, ImportStop } from "../../api/client";
+import type { ImportPreview, ImportRescan, ImportScan, ImportStop } from "../../api/client";
 
 function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -21,6 +21,44 @@ export function scanCaption(scan: ImportScan | undefined): string {
   }
   // After a stop the only dials left are the ones already in flight: they finish, not wait.
   return `${scan.checked} of ${scan.total} checked · ${scan.pending} ${stopped ? "finishing" : "waiting"}${stopped}`;
+}
+
+/** What *Scan again* did: the toast's title and its line. Pressed twice it used to queue every
+ *  account a second time, and said the same both times. */
+export function rescanSaid(result: ImportRescan): { title: string; body: string } {
+  const waiting = result.already_queued;
+  if (result.verify_queued === 0) {
+    return waiting > 0
+      ? { title: "Already being checked", body: `${count(waiting, "account")} still in the queue.` }
+      : { title: "Nothing to check", body: "No account of this import can be dialled." };
+  }
+  const rest = waiting > 0 ? ` ${waiting} more ${waiting === 1 ? "is" : "are"} in the queue already.` : "";
+  return {
+    title: "Scan queued",
+    body: `${count(result.verify_queued, "account")} will be checked again.${rest}`,
+  };
+}
+
+/** The line about accounts somebody else is signed in to as well. Empty when there are none. */
+export function sharedSaid(scan: Pick<ImportScan, "shared"> | undefined): string {
+  const shared = scan?.shared ?? 0;
+  if (shared === 0) return "";
+  return (
+    `${count(shared, "account")} ${shared === 1 ? "has" : "have"} another device signed in: ` +
+    (shared === 1
+      ? "somebody may be using it, and some buyers refuse it"
+      : "somebody may be using them, and some buyers refuse them")
+  );
+}
+
+/** The pairs of a folder that a person has to look at: they would be held aside. */
+export function needsALook(
+  preview: Pick<ImportPreview, "orphans" | "incomplete" | "unreadable"> &
+    Partial<Pick<ImportPreview, "two_numbers">>,
+): number {
+  return (
+    preview.orphans + preview.incomplete + preview.unreadable + (preview.two_numbers ?? 0)
+  );
 }
 
 /** Where the pairs a stopped copy never took are now — which depends on whose files they

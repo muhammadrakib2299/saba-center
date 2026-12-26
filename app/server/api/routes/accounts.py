@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ...domain.batches import batch_id
 from ...domain.errors import AppError, ConflictError, NotFoundError, ValidationError
 from ...domain.notes import with_what_was_added
 from ...domain.phones import country_name, mask
@@ -57,6 +58,7 @@ from ..schemas import (
     AccountEventOut,
     AccountFacetsOut,
     AccountFilesOut,
+    AccountPage,
     AccountPatch,
     AccountStats,
     AccountSummary,
@@ -76,7 +78,6 @@ from ..schemas import (
     ManualSaleRequest,
     ManualSaleReservationOut,
     MarkDeadRequest,
-    Page,
     ProxyOut,
     ReadinessCheckOut,
     ReadinessOut,
@@ -251,6 +252,11 @@ def _filter(
     registered_to: str | None = None,
     sold_from: str | None = None,
     sold_until: str | None = None,
+    *,
+    sold_quoted: list[str] | None = None,
+    sold_price: list[str] | None = None,
+    sold_window: list[str] | None = None,
+    worth: list[str] | None = None,
 ) -> AccountFilter:
     return AccountFilter(
         availability=_states("availability", availability, Availability),
@@ -275,6 +281,10 @@ def _filter(
         sold_to=tuple(v.strip() for v in sold_to or () if v and v.strip()),
         sold_by=tuple(v.strip() for v in sold_by or () if v and v.strip()),
         sale_status=tuple(v.strip() for v in sale_status or () if v and v.strip()),
+        sold_quoted=tuple(v.strip() for v in sold_quoted or () if v and v.strip()),
+        sold_price=tuple(v.strip() for v in sold_price or () if v and v.strip()),
+        sold_window=tuple(v.strip() for v in sold_window or () if v and v.strip()),
+        worth=tuple(v.strip() for v in worth or () if v and v.strip()),
         imported_from=_parse_iso_dt(imported_from),
         imported_to=_parse_iso_dt(imported_to, end_of_day=True),
         registered_from=_parse_iso_dt(registered_from),
@@ -285,7 +295,7 @@ def _filter(
     )
 
 
-@router.get("", response_model=Page[AccountSummary])
+@router.get("", response_model=AccountPage)
 def list_accounts(
     availability: Annotated[list[str] | None, Query()] = None,
     liveness: Annotated[list[str] | None, Query()] = None,
@@ -312,6 +322,10 @@ def list_accounts(
     sold_to: Annotated[list[str] | None, Query()] = None,
     sold_by: Annotated[list[str] | None, Query()] = None,
     sale_status: Annotated[list[str] | None, Query()] = None,
+    sold_quoted: Annotated[list[str] | None, Query()] = None,
+    sold_price: Annotated[list[str] | None, Query()] = None,
+    sold_window: Annotated[list[str] | None, Query()] = None,
+    worth: Annotated[list[str] | None, Query()] = None,
     imported_from: str | None = None,
     imported_to: str | None = None,
     registered_from: str | None = None,
@@ -322,9 +336,11 @@ def list_accounts(
     page: int = 1,
     page_size: int = 50,
     sort: str = "-imported_at",
+    #: The counts of the whole stock with the rows, read in the same moment.
+    with_counts: bool = False,
     session: Session = Depends(db_session),
     _: str = Depends(require_operator),
-) -> Page[AccountSummary]:
+) -> AccountPage:
     flt = _filter(
         availability,
         liveness,
@@ -355,8 +371,17 @@ def list_accounts(
         registered_to,
         sold_from,
         sold_until,
+        sold_quoted=sold_quoted,
+        sold_price=sold_price,
+        sold_window=sold_window,
+        worth=worth,
     )
+    if with_counts:
+        from ...infra.db import read_one_moment
+
+        read_one_moment(session)
     rows, total = inventory.list_accounts(session, flt, page=page, page_size=page_size, sort=sort)
+    counts = AccountStats(**inventory.stats(session)) if with_counts else None
     cutoff: datetime = stale_before()  # type: ignore[assignment]
     proxy_info = _proxy_info(session, rows)
     # One source of truth for "ready to sell": the readiness service, evaluated once for
@@ -376,7 +401,9 @@ def list_accounts(
     # And the held numbers a buyer received whose sign-out is still owed: they have no sale
     # yet, so without this the row had nothing to sign them out with (F1, 2026-11-18).
     owed = possession.owed_sign_outs(session, rows)
-    return Page[AccountSummary](
+    refused = inventory.new_exit_refusals(session, rows)
+    return AccountPage(
+        counts=counts,
         items=[
             AccountSummary.from_account(
                 a,
@@ -396,6 +423,7 @@ def list_accounts(
                 sale=sales_by_phone.get(a.phone),
                 clearing=clears.get(a.phone),
                 owed_sign_out=owed.get(a.phone),
+                new_exit_refused=refused.get(a.phone),
             )
             for a in rows
         ],
@@ -432,6 +460,10 @@ def export_accounts_csv(
     sold_to: Annotated[list[str] | None, Query()] = None,
     sold_by: Annotated[list[str] | None, Query()] = None,
     sale_status: Annotated[list[str] | None, Query()] = None,
+    sold_quoted: Annotated[list[str] | None, Query()] = None,
+    sold_price: Annotated[list[str] | None, Query()] = None,
+    sold_window: Annotated[list[str] | None, Query()] = None,
+    worth: Annotated[list[str] | None, Query()] = None,
     imported_from: str | None = None,
     imported_to: str | None = None,
     registered_from: str | None = None,
@@ -484,6 +516,10 @@ def export_accounts_csv(
         registered_to,
         sold_from,
         sold_until,
+        sold_quoted=sold_quoted,
+        sold_price=sold_price,
+        sold_window=sold_window,
+        worth=worth,
     )
     rows, _total = inventory.list_accounts(session, flt, page=1, page_size=200, sort=sort)
     # Everything matching, not one page: 200 is the API's page cap, so walk the pages.
@@ -525,10 +561,22 @@ def export_accounts_csv(
             # spreadsheet that cannot answer a question the screen just taught the operator
             # to ask.
             "reg_outcome",
-            "import_id",
+            "batch_id",
+            # The table's own *Note*, *Buyer*, *Quoted*, *Paid* and *Sold*. In cents, as the
+            # Sales page's file has them; empty for a number that is not sold.
+            "note",
+            "sold_to",
+            "sold_at",
+            "quoted_cents",
+            "paid_cents",
         ]
     )
+    names = dict(session.execute(select(Buyer.key, Buyer.display_name)).all())
+    sales: dict[str, Any] = {}
+    for start in range(0, len(rows), 500):
+        sales.update(_sales_for(session, rows[start : start + 500]))
     for account in rows:
+        sale = sales.get(account.phone)
         writer.writerow(
             [
                 account.phone if reveal else mask(account.phone),
@@ -550,13 +598,23 @@ def export_accounts_csv(
                 account.imported_at.isoformat(),
                 account.register_time.isoformat() if account.register_time else "",
                 account.reg_outcome or "",
-                account.import_id or "",
+                batch_id(account.import_id) if account.import_id else "",
+                safe(account.notes or ""),
+                safe(names.get(sale.buyer_key, sale.buyer_key)) if sale else "",
+                sale.sold_at.isoformat() if sale else "",
+                (sale.quoted_price_cents if sale.quoted_price_cents is not None else "")
+                if sale
+                else "",
+                # A price nobody stated is not a price of nothing.
+                ("" if sale.price_source == "unstated" and not sale.net_cents else sale.net_cents)
+                if sale
+                else "",
             ]
         )
-    buffer.seek(0)
+    # The mark at the start is how Excel knows that the file is UTF-8.
     return StreamingResponse(
-        iter([buffer.getvalue()]),
-        media_type="text/csv",
+        iter(["\ufeff" + buffer.getvalue()]),
+        media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": attachment("inventory.csv")},
     )
 
@@ -592,6 +650,10 @@ def account_facets(
     sold_to: Annotated[list[str] | None, Query()] = None,
     sold_by: Annotated[list[str] | None, Query()] = None,
     sale_status: Annotated[list[str] | None, Query()] = None,
+    sold_quoted: Annotated[list[str] | None, Query()] = None,
+    sold_price: Annotated[list[str] | None, Query()] = None,
+    sold_window: Annotated[list[str] | None, Query()] = None,
+    worth: Annotated[list[str] | None, Query()] = None,
     imported_from: str | None = None,
     imported_to: str | None = None,
     registered_from: str | None = None,
@@ -633,6 +695,10 @@ def account_facets(
         registered_to,
         sold_from,
         sold_until,
+        sold_quoted=sold_quoted,
+        sold_price=sold_price,
+        sold_window=sold_window,
+        worth=worth,
     )
     return AccountFacetsOut.model_validate(inventory.facets(session, flt))
 
@@ -869,6 +935,7 @@ def get_account(
         hand_sale_offer_id=held.id if held is not None else None,
         sale=_sales_for(session, [account], any_state=True).get(account.phone),
         clearing=scrubbing.open_clears_for(session, [account]).get(account.phone),
+        new_exit_refused=inventory.new_exit_refusals(session, [account]).get(account.phone),
     )
     proxy = (
         ProxyOut(
@@ -1049,6 +1116,9 @@ def account_readiness(
     """
     account = inventory.get_account(session, phone)
     report = readiness.for_account(session, account)
+    if (why := readiness.for_sale(account)) is not None:
+        report.checks.insert(0, readiness.Check("for_sale", "For sale", False, why))
+        report.best_buyer = report.best_price_cents = None
     blocker = report.blocker
     return ReadinessOut(
         phone_masked=mask(account.phone),
@@ -1193,9 +1263,8 @@ def clear_exit(
     """Stop dialling this account through anything.
 
     A real thing to want — an exit that no longer exists is worse than none — and a dangerous
-    one: the account is then reached from this machine's own address, which is not the address
-    Telegram registered it from. Nothing is verified afterwards, on purpose: a sign-in from
-    here is the very thing the exit exists to avoid.
+    one: without an exit nothing dials the account (**D99**), so it is not checked, not read a
+    login code for and not sold until it has another. Nothing is verified afterwards, on purpose.
     """
     from ...services import proxies as proxy_service
 
@@ -1215,7 +1284,7 @@ def clear_exit(
         phone=account.phone,
         proxy=None,
         verify_task_id=None,
-        detail="no exit — this account would be dialled from this machine's own address",
+        detail="no exit — nothing dials this account until it has one",
     )
 
 

@@ -17,6 +17,8 @@ dial is refused at the gateway and nothing verifies.
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -24,7 +26,15 @@ from sqlalchemy.orm import Session
 from ..config import get_settings
 from ..domain.states import Availability, Liveness, RunState
 from ..infra.db import iso_millis, utcnow
-from ..infra.models import Account, Buyer, BuyerCountryPrice, SellerAccount, SellRun, SettingRow
+from ..infra.models import (
+    Account,
+    AuditEvent,
+    Buyer,
+    BuyerCountryPrice,
+    SellerAccount,
+    SellRun,
+    SettingRow,
+)
 from . import proxy_provider
 
 #: When this installation first had a Telegram account and a proxy account connected together:
@@ -48,9 +58,10 @@ def setup_done_at(session: Session, *, done_now: bool) -> str | None:
     row = session.get(SettingRow, SETUP_DONE_KEY)
     if row is not None:
         return _recorded(row)
-    if not done_now:
+    finished = utcnow() if done_now else _finished_before_there_was_a_record(session)
+    if finished is None:
         return None
-    at = iso_millis(utcnow())
+    at = iso_millis(finished)
     try:
         with session.begin_nested():
             session.add(SettingRow(key=SETUP_DONE_KEY, value={"at": at}, updated_by="onboarding"))
@@ -58,6 +69,22 @@ def setup_done_at(session: Session, *, done_now: bool) -> str | None:
         row = session.get(SettingRow, SETUP_DONE_KEY)
         return _recorded(row) if row is not None else at
     return at
+
+
+def _finished_before_there_was_a_record(session: Session) -> datetime | None:
+    """When both connections had been in once, by the audit trail.
+
+    For an installation older than the record whose Telegram account is signed out on the day it
+    updates: nothing was written down, so the journey took its Inventory away until it was back.
+    """
+    first = dict(
+        session.execute(
+            select(AuditEvent.action, func.min(AuditEvent.at))
+            .where(AuditEvent.action.in_(("seller.connected", "proxy_provider.connected")))
+            .group_by(AuditEvent.action)
+        ).all()
+    )
+    return max(first.values()) if len(first) == 2 else None
 
 
 def _recorded(row: SettingRow) -> str:

@@ -9,6 +9,7 @@
  */
 
 import type { ActiveImport, ImportBatch, ImportPreview, Prescan } from "../../api/client";
+import { needsALook } from "./scanWords.ts";
 
 const thousands = (n: number) => n.toLocaleString("en-US");
 
@@ -72,6 +73,37 @@ export function prescansToGiveUp(
     ids.push(one.id);
   }
   return ids;
+}
+
+/**
+ * Ask for a pre-scan of each folder, in the order typed. `null` when *Stop* was pressed meanwhile:
+ * what had been asked for is given up, the request still on its way with it, and no more is asked.
+ * *Stop* gave up only what was on screen, and nothing is on screen until the last folder has been
+ * asked about: pressed before that it did nothing, and the pre-scans then appeared (`todo.md` §50).
+ */
+export async function startEach<T extends { id: string }>(
+  inputs: readonly string[],
+  by: {
+    start: (input: string) => Promise<T>;
+    giveUp: (id: string) => Promise<unknown>;
+    wanted: () => boolean;
+    onError: (error: unknown) => string;
+  },
+): Promise<{ input: string; id: string | null; error: string | null; raw?: unknown }[] | null> {
+  const started: { input: string; id: string | null; error: string | null; raw?: unknown }[] = [];
+  for (const input of inputs) {
+    try {
+      const { id } = await by.start(input);
+      started.push({ input, id, error: null });
+    } catch (error) {
+      started.push({ input, id: null, error: by.onError(error), raw: error });
+    }
+    if (!by.wanted()) {
+      for (const one of started) if (one.id !== null) await by.giveUp(one.id).catch(() => undefined);
+      return null;
+    }
+  }
+  return started;
 }
 
 /** How many times a pre-scan that could not be asked about is asked about again. */
@@ -284,7 +316,8 @@ export type BatchRow = {
   preview: Pick<
     ImportPreview,
     "found" | "new" | "duplicates" | "orphans" | "incomplete" | "unreadable" | "proxy_failing"
-  > | null;
+  > &
+    Partial<Pick<ImportPreview, "two_numbers">> | null;
   error?: string | null;
 };
 
@@ -302,7 +335,7 @@ export function batchTotals(rows: readonly BatchRow[]) {
     found: sum((preview) => preview.found),
     new: sum((preview) => preview.new),
     duplicates: sum((preview) => preview.duplicates),
-    attention: sum((preview) => preview.orphans + preview.incomplete + preview.unreadable),
+    attention: sum(needsALook),
   };
 }
 

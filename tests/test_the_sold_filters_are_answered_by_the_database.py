@@ -256,9 +256,10 @@ def test_more_sold_numbers_match_than_one_question_can_name():
         _rows, total = inventory.list_accounts(session, verified, page_size=50)
         facets = inventory.facets(session, verified)
     assert total == 1089
-    # The panel counts each Sold choice with the other Sold choices left out (the dates
-    # stay), so that a choice not yet made still shows what making it would keep.
-    assert {o["value"]: o["count"] for o in facets["sold_to"]} == {"lion": 1100}
+    # Each Sold menu is counted under the other Sold choices and not under its own, so that a
+    # choice not yet made shows what making it would keep. It counted 1,100 for the buyer until
+    # 2026-12-26, over a list of 1,089.
+    assert {o["value"]: o["count"] for o in facets["sold_to"]} == {"lion": 1089}
     assert {o["value"]: o["count"] for o in facets["sale_status"]} == {
         "verified": 1089,
         "waiting": 11,

@@ -298,3 +298,53 @@ test("a group whose rows are all among those left out says so", () => {
   assert.match(emptyGroupSaid(38_000, 39_000), /^None of these 38,000 is among the rows shown/);
   assert.doesNotMatch(emptyGroupSaid(38_000, 39_000), /spreadsheet/);
 });
+
+/* --------------------------------------------------------------- Stop, and Watch */
+
+import { readFileSync } from "node:fs";
+import { startEach } from "./manyFolders.ts";
+
+test("Stop pressed while the folders are being asked about gives up what was asked, and asks no more", async () => {
+  const asked = [];
+  const givenUp = [];
+  let wanted = true;
+  const started = await startEach(["a", "b", "c"], {
+    start: async (input) => {
+      asked.push(input);
+      if (input === "b") wanted = false; // pressed while this request is on its way
+      return { id: `id-${input}` };
+    },
+    giveUp: async (id) => void givenUp.push(id),
+    wanted: () => wanted,
+    onError: () => assert.fail("nothing was refused"),
+  });
+  assert.equal(started, null, "nobody is waiting for the answer any more");
+  assert.deepEqual(asked, ["a", "b"]);
+  assert.deepEqual(givenUp, ["id-a", "id-b"]);
+});
+
+test("each folder is asked about in the order typed, and one refused keeps its place", async () => {
+  const started = await startEach(["a", "b"], {
+    start: async (input) => {
+      if (input === "a") throw new Error("no such folder");
+      return { id: "id-b" };
+    },
+    giveUp: async () => assert.fail("nothing to give up"),
+    wanted: () => true,
+    onError: (error) => error.message,
+  });
+  assert.deepEqual(
+    started.map(({ input, id, error }) => ({ input, id, error })),
+    [
+      { input: "a", id: null, error: "no such folder" },
+      { input: "b", id: "id-b", error: null },
+    ],
+  );
+});
+
+test("Watch gives the folder box back as it was typed", () => {
+  const hook = readFileSync(new URL("./useImportRun.ts", import.meta.url), "utf8");
+  const track = hook.slice(hook.indexOf("const track = useCallback"), hook.indexOf("const cancel = useMutation"));
+  assert.match(track, /typedBefore\.current \?\?= path;/);
+  assert.match(hook, /setPath\(typedBefore\.current \?\? ""\);/);
+});

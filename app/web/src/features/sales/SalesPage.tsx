@@ -16,7 +16,7 @@
  * Until it closes, a paid figure is a promise rather than a balance.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { api, type SaleRow } from "../../api/client";
@@ -71,6 +71,8 @@ import {
   textareaClass,
   useTicker,
 } from "../../components/ui";
+import { useBuyerName } from "../../api/useBuyerName";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 const RANGES = [
@@ -256,12 +258,7 @@ export function SalesPage() {
   const quiet = accounts.filter((row) => !byAccount.some((entry) => entry.phone === row.phone));
   const buyers = useQuery({ queryKey: ["buyers", false], queryFn: () => api.buyers() });
 
-  /** A buyer's own name for its key, falling back to the key while the list is loading or
-   *  when a sale names a buyer that has since been removed. */
-  const buyerName = useCallback(
-    (key: string) => buyers.data?.find((b) => b.key === key)?.display_name ?? key,
-    [buyers.data],
-  );
+  const buyerName = useBuyerName();
 
   // Already narrowed by the server, and by the same definitions the tiles are counted with
   // (`_status_clause` serves both) — which is what stops the tile and the table disagreeing.
@@ -400,7 +397,7 @@ export function SalesPage() {
       // sales 20 hours apart both read "1d ago", and a row cannot be matched against the
       // buyer's own chat without a clock. Three facts, two lines, one column.
       render: (row) => (
-        <Tooltip tip={new Date(row.sold_at).toLocaleString()}>
+        <Tooltip tip={momentLabel(row.sold_at)}>
           <span
             className="flex flex-col leading-tight"
           >

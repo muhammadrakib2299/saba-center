@@ -85,7 +85,7 @@ import { useLoginCode, type LoginCodeReader } from "./useLoginCode";
 import { SIGN_OUT_ENDS, SIGN_OUT_TIP, salePriceCents } from "./accountWords";
 import { notMoved, notReleased } from "./bulkAnswer";
 import { Tooltip } from "../../components/tooltip";
-import { shortReason } from "../../components/format";
+import { shortReason, momentLabel } from "../../components/format";
 
 export function ManualSellDrawer({
   account,
@@ -829,7 +829,7 @@ function saidElsewhere(warning: string, preview: ManualSalePreview): boolean {
 
 /** What stands between this account and a sale, before the number is handed to anyone.
  *
- *  The same seven checks, in the same words, as the readiness panel in the account drawer and
+ *  The same checks, in the same words, as the readiness panel in the account drawer and
  *  the blocker rows in the import report — one vocabulary for one question, so an operator
  *  who has read "exit not working" once does not have to learn it again here.
  *
@@ -849,6 +849,7 @@ const WHAT_NOW: Record<string, string> = {
   // leave the exit alone, which is what a person reaches for when a dial has missed.
   flood: "Nothing to do — the app asks again once the wait is over. Leave its exit as it is.",
   alive: "Verify it — that alone makes it sellable.",
+  stale: "Verify it again. A run passes over it until then.",
   credentials: "The pair arrived incomplete; nothing here fixes it",
   twofa:
     "Check the sidecar under Files for the password, or reset it from the account drawer — Telegram removes it after seven days and the account comes back on its own.",
@@ -984,7 +985,7 @@ function possessionNote({
       body: (
         <>
           Another device is signed in, and Telegram lets this session sign it out only from{" "}
-          {new Date(result.too_young_until).toLocaleString()}.{" "}
+          {momentLabel(result.too_young_until)}.{" "}
           {sharedAllowed
             ? "You can still hand it over; the buyer will wait a day before it verifies."
             : "Hand it over after that, or the buyer will refuse and wait a day."}

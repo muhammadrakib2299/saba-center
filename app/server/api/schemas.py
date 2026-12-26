@@ -20,10 +20,12 @@ from pydantic import (
     Field,
     PlainSerializer,
     StrictBool,
+    computed_field,
     field_validator,
     model_validator,
 )
 
+from ..domain.batches import batch_id
 from ..domain.phones import country_name, dial_code_for, mask
 from ..infra.db import iso_millis
 
@@ -124,6 +126,10 @@ class AccountSummary(BaseModel):
     """A Telegram client can be built for it — the sidecar carried an ``api_id`` and an
     ``api_hash``. False is a row nothing can dial (§258): the screens stop offering *Verify*,
     *Fresh exit* and the other Telegram acts on it rather than queueing one to fail."""
+    new_exit_refused: str | None = None
+    """Why a new exit would be refused, in the refusal's own words; null when one would be given.
+    An account that works keeps its exit (**D175**), and the list offered *Try a fresh exit* and
+    *Change proxy* for it all the same (``inventory.new_exit_refusals``)."""
     is_stale: bool
     ready: bool = False
     """Derived server-side from the seven readiness checks. ``sellable`` says the account is
@@ -256,8 +262,10 @@ class AccountSummary(BaseModel):
         sale: Any = None,
         clearing: str | None = None,
         owed_sign_out: tuple[int, str] | None = None,
+        new_exit_refused: str | None = None,
     ) -> AccountSummary:
         return cls(
+            new_exit_refused=new_exit_refused,
             owed_sign_out_offer_id=owed_sign_out[0] if owed_sign_out else None,
             owed_sign_out_to=owed_sign_out[1] if owed_sign_out else None,
             notes=account.notes,
@@ -453,6 +461,12 @@ class SecretOut(BaseModel):
     value: str
 
 
+class AccountPage(Page[AccountSummary]):
+    counts: AccountStats | None = None
+    """``GET /accounts/stats`` of the same moment as the rows, with ``with_counts``: the page
+    holds one against the other, and of two moments they disagree while the stock moves."""
+
+
 class AccountStats(BaseModel):
     total: int
     by_availability: dict[str, int]
@@ -480,7 +494,7 @@ class AccountStats(BaseModel):
     sellers_ready: int = 0
     """Connected Telegram accounts that could carry an offer right now — `seller_choices` for
     the `offers` role. Zero means every `ready` account below is ready for nobody: readiness
-    asks seven questions about the account and none about whether the app can speak."""
+    asks about the account and never whether the app can speak."""
     open_quarantine: int
     imports: int
 
@@ -510,6 +524,16 @@ class AccountFacetsOut(BaseModel):
     sold_to: list[FacetOptionOut] = Field(default_factory=list)
     sold_by: list[FacetOptionOut] = Field(default_factory=list)
     sale_status: list[FacetOptionOut] = Field(default_factory=list)
+    sold_quoted: list[FacetOptionOut] = Field(default_factory=list)
+    sold_price: list[FacetOptionOut] = Field(default_factory=list)
+    sold_window: list[FacetOptionOut] = Field(default_factory=list)
+    worth: list[FacetOptionOut] = Field(default_factory=list)
+    ready_count: int = 0
+    """Of the whole list, like the four below: the page under the table is one part of it."""
+    worth_cents: int = 0
+    worth_stale_count: int = 0
+    quoted_cents: int = 0
+    paid_cents: int = 0
     fresh_count: int = 0
     stale_count: int = 0
     with_notes_count: int = 0
@@ -764,7 +788,8 @@ class ImportPreviewItemOut(BaseModel):
     stem: str
     phone_masked: str
     status: str
-    """new · duplicate · reimport · resolves_orphan · orphan · unreadable · incomplete · legacy"""
+    """new · duplicate · reimport · resolves_orphan · orphan · two_numbers · unreadable ·
+    incomplete · legacy"""
     detail: str
     country_iso: str | None = None
     country_name: str | None = None
@@ -826,6 +851,8 @@ class ImportPreviewOut(BaseModel):
     orphans: int
     unreadable: int
     incomplete: int = 0
+    two_numbers: int = 0
+    """Pairs whose file name says one number and whose ``.json`` another: held aside."""
     proxy_failing: int = 0
     twofa_held: int = 0
     """New pairs that arrive with their cloud password — sellable as they are."""
@@ -937,10 +964,19 @@ class ImportScanOut(BaseModel):
     never signed in (§240). **Its own count over the admitted rows, not a subset of `rejected`**:
     it is known at admission, `rejected` is known at dial time, and a wall session that verifies
     alive belongs to the first and not the second."""
+    shared: int = 0
+    """Accounts another device is signed in to as well, by their last check. A buyer may refuse
+    such a number (**B7b**), and somebody may be using it."""
     stopped: int = 0
     """Dials withdrawn by *Stop importing* before they ran (``POST /imports/{id}/stop``) —
     neither checked nor waiting, and also under ``outcomes.stopped``. *Scan again* asks for
     them."""
+    twofa_waiting: int = 0
+    """In Inventory's *2FA Waiting* tab, by that tab's own rule (**D81**)."""
+    twofa_reset: int = 0
+    """Of those, the numbers whose seven-day reset is running or will be asked for. The others
+    wait for a password: saved at the wall, or never dialled since the registrator called them
+    protected."""
     availability: dict[str, int] = Field(default_factory=dict)
     """Where the imported accounts ended up — the admission verdict, not the raw outcomes."""
     readiness: ReadinessSummaryOut | None = None
@@ -1048,6 +1084,12 @@ class ImportSummary(BaseModel):
     """Where the accounts this import added are on their way to the hub (H-36, D235). Null
     when it has nothing to send: it added none, they came from the hub, or sending is off."""
 
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def batch_id(self) -> int:
+        """The ID a person reads: five digits, never another batch's (**D270**)."""
+        return batch_id(self.id)
+
 
 class ActiveImportOut(BaseModel):
     """An import whose run row has no ``finished_at`` yet — what the Imports page uses to
@@ -1087,6 +1129,12 @@ class ImportReportOut(BaseModel):
     """running · completed · failed — drives the report modal's headline."""
     error: str | None = None
     """Sanitized fatal-failure message, when ``status == "failed"``."""
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def batch_id(self) -> int:
+        """The ID a person reads: five digits, never another batch's (**D270**)."""
+        return batch_id(self.import_id)
 
 
 class QuarantineResolveIn(BaseModel):
@@ -3968,6 +4016,9 @@ class RecoveryKeyOut(BaseModel):
     """Where that could not be done, by path: a backup folder that could not be reached (a
     second disk, unplugged), or a key file that could not be read or written. What is there
     still opens with the key before."""
+    old_row_wiped: bool = True
+    """Whether the database file was rebuilt so that the row the key before opens is not in it.
+    Not when another writer held it: the next new key, or time, does it."""
     made_at: Utc
     """When it was made: what the dialog sends back to say it is saved, and what its file and
     printout say, to the minute."""

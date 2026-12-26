@@ -6,6 +6,9 @@
  *  - errors are RFC 9457 problem documents, so the UI switches on `code`, never on text.
  */
 
+import { pcTime } from "../components/format";
+import { sendInParts } from "./inParts";
+
 export type Problem = {
   type: string;
   title: string;
@@ -17,8 +20,13 @@ export type Problem = {
 };
 
 export class ApiError extends Error {
-  constructor(readonly problem: Problem) {
-    super(problem.detail || problem.title);
+  readonly problem: Problem;
+
+  /** The server writes its times in UTC; here they are this PC's, for every screen at once. */
+  constructor(problem: Problem) {
+    const said = problem.detail ? { ...problem, detail: pcTime(problem.detail) } : problem;
+    super(said.detail || said.title);
+    this.problem = said;
   }
   get code() {
     return this.problem.code;
@@ -193,7 +201,13 @@ export const api = {
    *  copy an update kept of the database, named in `backups_left` when it could not be (D241),
    *  which `isAnUpdateCopy` tells apart. */
   newRecoveryKey: (password: string) =>
-    request<{ recovery_key: string; backups_rewrapped: number; backups_left: string[]; made_at: string }>(
+    request<{
+      recovery_key: string;
+      backups_rewrapped: number;
+      backups_left: string[];
+      old_row_wiped?: boolean;
+      made_at: string;
+    }>(
       "/auth/vault/recovery-key",
       {
         method: "POST",
@@ -269,7 +283,9 @@ export const api = {
   backups: () => request<BackupFile[]>("/backups"),
   onboarding: () => request<Onboarding>("/onboarding"),
 
-  accounts: (params: AccountQuery) => request<Page<AccountSummary>>(`/accounts${qs(params)}`),
+  /** `with_counts`: `accountStats` with the rows, read in the same moment. */
+  accounts: (params: AccountQuery & { with_counts?: boolean }) =>
+    request<Page<AccountSummary> & { counts?: AccountStats | null }>(`/accounts${qs(params)}`),
   accountFacets: (params: AccountQuery) => request<AccountFacets>(`/accounts/facets${qs(params)}`),
   accountsExportUrl: (params: AccountQuery & { reveal?: boolean }) =>
     `${BASE}/accounts/export.csv${qs(params)}`,
@@ -357,7 +373,7 @@ export const api = {
    *  account is pointed at and the transport it speaks, or a saved proxy's id — and by
    *  `provider_exit`, as the proxy account each account's own exit is composed from. The
    *  server refuses either with nothing named rather than reading an empty box as *clear them
-   *  all*, or guessing a provider. */
+   *  all*, or guessing a provider. More numbers than a request takes go in parts (`sendInParts`). */
   bulk: (
     action: BulkActionKind,
     phones: string[],
@@ -365,16 +381,18 @@ export const api = {
     until?: string | null,
     exit?: ExitTarget | ProviderTarget,
   ) =>
-    request<BulkResult>("/accounts/bulk", {
-      method: "POST",
-      body: JSON.stringify({
-        action,
-        phones,
-        reason,
-        until: until ?? null,
-        ...(exit ?? {}),
+    sendInParts(phones, (part) =>
+      request<BulkResult>("/accounts/bulk", {
+        method: "POST",
+        body: JSON.stringify({
+          action,
+          phones: part,
+          reason,
+          until: until ?? null,
+          ...(exit ?? {}),
+        }),
       }),
-    }),
+    ),
 
   /** *Release* of numbers a buyer may be signed in to, once a person has read the buyer's chat
    *  and answered that the buyer does not have them. The server keeps that word on the trail;
@@ -382,10 +400,12 @@ export const api = {
    *  release with a date, and takes the same word. The move has no default: left out, a person's
    *  *Waiting* would be sent as a release. */
   releaseFromABuyer: (phones: string[], move: "release" | "waiting") =>
-    request<BulkResult>("/accounts/bulk", {
-      method: "POST",
-      body: JSON.stringify({ action: move, phones, buyer_does_not_have_it: true }),
-    }),
+    sendInParts(phones, (part) =>
+      request<BulkResult>("/accounts/bulk", {
+        method: "POST",
+        body: JSON.stringify({ action: move, phones: part, buyer_does_not_have_it: true }),
+      }),
+    ),
 
   /** *Change proxy → From a proxy account*, before it is pressed: every proxy account exits can
    *  be composed from — connected or not, usable or why not — and what moving these accounts
@@ -595,7 +615,7 @@ export const api = {
   importScan: (id: number) => request<ImportScan>(`/imports/${id}/scan`),
   accountReadiness: (phone: string) => request<Readiness>(`/accounts/${phone}/readiness`),
   importRescan: (id: number) =>
-    request<{ verify_queued: number; proxy_check: number }>(`/imports/${id}/rescan`, {
+    request<ImportRescan>(`/imports/${id}/rescan`, {
       method: "POST",
     }),
   /** *Stop importing*: the copy at the next pair, and every dial of the health scan not yet
@@ -608,7 +628,7 @@ export const api = {
    *  unplugged drive comes back as `import.folder_missing`, which is an answer rather than a
    *  failure — see the Source cell on the Imports history. */
   openImportFolder: (id: number) =>
-    request<{ import_id: number; path: string; opened: boolean }>(`/imports/${id}/open-folder`, {
+    request<{ import_id: number; path: string }>(`/imports/${id}/open-folder`, {
       method: "POST",
     }),
   task: (id: number) => request<Task>(`/tasks/${id}`),
@@ -2100,6 +2120,12 @@ export type AccountQuery = {
   sold_by?: string[];
   /** Multi-select sale status (`verified` · `waiting` · `refused` · `blocked` · `unsigned_out`). */
   sale_status?: string[];
+  /** Multi-select worth: a price tier (`tier_high` …) or the key of the buyer that pays it. */
+  worth?: string[];
+  /** Multi-select quote, paid price and buyer window (Sold tab), by the menu's own values. */
+  sold_quoted?: string[];
+  sold_price?: string[];
+  sold_window?: string[];
   imported_from?: string;
   imported_to?: string;
   registered_from?: string;
@@ -2134,6 +2160,16 @@ export type AccountFacets = {
   sold_to: FacetOption[];
   sold_by: FacetOption[];
   sale_status: FacetOption[];
+  sold_quoted: FacetOption[];
+  sold_price: FacetOption[];
+  sold_window: FacetOption[];
+  worth: FacetOption[];
+  /** Of the whole list under these filters, not of one page of it. */
+  ready_count: number;
+  worth_cents: number;
+  worth_stale_count: number;
+  quoted_cents: number;
+  paid_cents: number;
   fresh_count: number;
   stale_count: number;
   with_notes_count: number;
@@ -2179,6 +2215,9 @@ export type AccountSummary = {
   /** A Telegram client can be built for it — the sidecar carried an api_id and api_hash. False
    *  is a row nothing can dial, and the screens stop offering the acts that dial it (§258). */
   dialable: boolean;
+  /** Why the server would refuse this number a new exit, in its own words; `null` when it would
+   *  give one. *Try a fresh exit* and *Change proxy* are offered by it (`refuse_dial`). */
+  new_exit_refused: string | null;
   is_stale: boolean;
   /** Server-derived: the seven readiness checks. sellable = in the pool; ready = sellable now. */
   ready: boolean;
@@ -2651,7 +2690,16 @@ export type ProxyCode =
 export type ImportPreviewItem = {
   stem: string;
   phone_masked: string;
-  status: "new" | "duplicate" | "reimport" | "resolves_orphan" | "orphan" | "unreadable" | "incomplete" | "legacy";
+  status:
+    | "new"
+    | "duplicate"
+    | "reimport"
+    | "resolves_orphan"
+    | "orphan"
+    | "two_numbers"
+    | "unreadable"
+    | "incomplete"
+    | "legacy";
   detail: string;
   country_iso: string | null;
   country_name: string | null;
@@ -2679,6 +2727,13 @@ export type ImportPreviewItem = {
   twofa_state: "held" | "protected" | "wall" | "timer" | "reregister" | null;
 };
 
+/** What *Scan again* queued. An account still waiting for its check is not asked twice. */
+export type ImportRescan = {
+  verify_queued: number;
+  already_queued: number;
+  proxy_check: number;
+};
+
 export type ImportPreview = {
   source_path: string;
   found: number;
@@ -2689,6 +2744,8 @@ export type ImportPreview = {
   unreadable: number;
   /** Readable sidecars too thin to dial — they would be quarantined, not imported. */
   incomplete: number;
+  /** Pairs whose file name says one number and whose `.json` another — held aside. */
+  two_numbers: number;
   /** Pairs whose exit did not answer, or rejected our credentials, when probed. */
   proxy_failing: number;
   /** New pairs that arrive with their cloud password. */
@@ -2816,10 +2873,16 @@ export type ImportScan = {
   /** Pairs the registrator saved at the cloud-password wall — never signed in (§240). Inside
    *  `rejected` once Telegram has answered; named so the verdict can say so. */
   twofa_wall: number;
+  /** Accounts another device is signed in to as well, by their last check. */
+  shared: number;
   /** Dials withdrawn by *Stop importing* before they ran — neither checked nor waiting. */
   stopped: number;
   /** Where the imported accounts ended up — the verdict, not the raw verify outcomes. */
   availability: Record<string, number>;
+  /** In Inventory's *2FA Waiting* tab, by that tab's own rule. */
+  twofa_waiting: number;
+  /** Of those, the ones whose seven-day reset is running or will be asked for. */
+  twofa_reset: number;
   readiness: ReadinessSummary | null;
   /** True when the operator imported with verify_after=false — nothing was queued. */
   verification_skipped: boolean;
@@ -2966,6 +3029,8 @@ export type DeliveryFolder = {
 
 export type ImportSummary = {
   id: number;
+  /** The ID a person reads (D270); `components/batchId.ts` makes the same one where only the row's number is known. */
+  batch_id: number;
   source_path: string;
   started_at: string;
   finished_at: string | null;
@@ -3009,6 +3074,8 @@ export type HubUpload = {
 
 export type ImportReport = {
   import_id: number;
+  /** The ID a person reads (D270). */
+  batch_id: number;
   source_path: string;
   found: number;
   imported: number;

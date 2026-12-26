@@ -52,6 +52,7 @@ import {
   setChecklistHidden,
   useOnboarding,
 } from "../onboarding/GettingStarted";
+import { checklistShown } from "../onboarding/setupGate";
 import { Tooltip } from "../../components/tooltip";
 import { shownHere } from "../account/onAServer";
 import { useOnAServer } from "../account/session";
@@ -98,7 +99,7 @@ export function DashboardPage() {
     setParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params.get("checklist")]);
-  const showChecklist = !!onboarding.data && !hidden && (!onboarding.data.complete || asked);
+  const showChecklist = checklistShown(onboarding.data, { hidden, asked });
 
   /* Which account this screen is about.
    *

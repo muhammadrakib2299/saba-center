@@ -53,7 +53,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..domain.phones import mask
-from ..infra.db import session_scope, utcnow
+from ..infra.db import in_parts, session_scope, utcnow
 from ..infra.logging import get_logger
 from ..infra.models import (
     Account,
@@ -437,7 +437,11 @@ def poll(session: Session, cursor: Cursor) -> list[dict]:
     marks = _sale_marks(session)
     changed = [sid for sid, state in marks.items() if cursor.sale_marks.get(sid) != state]
     if changed:
-        rows = {row.id: row for row in session.scalars(select(Sale).where(Sale.id.in_(changed)))}
+        rows = {
+            row.id: row
+            for part in in_parts(changed)
+            for row in session.scalars(select(Sale).where(Sale.id.in_(part)))
+        }
         for sid in changed:
             row = rows.get(sid)
             if row is None or sid not in cursor.sale_marks:

@@ -23,7 +23,8 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, type PriceMove } from "../../api/client";
 import type { LiveState } from "../../api/live";
-import { Bars, SERIES } from "../../components/charts";
+import { Bars } from "../../components/charts";
+import { seriesColor } from "../../components/seriesColor";
 import { countryName } from "../../components/countries";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
@@ -42,6 +43,7 @@ import {
   useArrivals,
   useTicker,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 const WINDOWS = [
@@ -137,7 +139,7 @@ export function PricePulse({
         .map((buyer, index) => ({
           key: buyer.key,
           label: buyer.display_name,
-          color: SERIES[index % SERIES.length],
+          color: seriesColor(index),
         })),
     [buyers.data],
   );
@@ -199,7 +201,7 @@ export function PricePulse({
       (history.data?.series ?? []).map((row, index) => ({
         key: row.buyer,
         label: row.display_name,
-        color: laneColor.get(row.buyer) ?? SERIES[(lanes.length + index) % SERIES.length],
+        color: laneColor.get(row.buyer) ?? seriesColor(lanes.length + index),
         points: row.points.map((point) => ({ t: Date.parse(point.at), value: point.price_cents })),
       })),
     [history.data, laneColor, lanes.length],
@@ -309,7 +311,7 @@ export function PricePulse({
               const delta = move.to_cents - move.from_cents;
               return (
                 <li key={moveKey(move)} className={arrived(moveKey(move)) ? "rise" : undefined}>
-                  <Tooltip tip={`Trace ${move.country_name ?? move.country_iso.toUpperCase()} — read from the ${move.source} at ${new Date(move.at).toLocaleString()}`}>
+                  <Tooltip tip={`Trace ${move.country_name ?? move.country_iso.toUpperCase()} — read from the ${move.source} at ${momentLabel(move.at)}`}>
                     <button
                       type="button"
                       onClick={() => onCountry(move.country_iso)}
@@ -422,7 +424,7 @@ export function PricePulse({
                     {row.current_cents !== null ? money(row.current_cents) : "—"}
                   </span>
                   {row.change_cents ? (
-                    <Tooltip tip={row.changed_at ? `last moved ${new Date(row.changed_at).toLocaleString()}` : undefined}>
+                    <Tooltip tip={row.changed_at ? `last moved ${momentLabel(row.changed_at)}` : undefined}>
                       <span
                         className={cx("font-mono tabular-nums", row.change_cents > 0 ? "text-good" : "text-bad")}
                       >

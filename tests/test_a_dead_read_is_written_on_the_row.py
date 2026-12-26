@@ -78,3 +78,18 @@ async def test_a_network_failure_changes_nothing(env) -> None:
     assert refused.value.http_status == 503
     assert "proxy refused" in str(refused.value)
     assert _row(env).authorized is True
+
+
+async def test_a_banned_account_is_told_so_and_not_to_reconnect(env) -> None:
+    """Every end but a password was written *Signed out: reconnect this account*, and a banned
+    account cannot be reconnected."""
+    _connect(env)
+    env["gw"].sellers[PHONE].outcome = VerifyOutcome.BANNED
+
+    with pytest.raises(ConflictError):
+        await sellers.list_dialogs(PHONE)
+
+    row = _row(env)
+    assert row.authorized is False
+    assert "banned" in (row.last_error or "").lower()
+    assert "reconnect" not in (row.last_error or "").lower()

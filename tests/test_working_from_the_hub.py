@@ -23,10 +23,10 @@ from sqlalchemy import select
 
 from app.hub.sealing import MasterKey, b64, bundle, encrypt_file, seal, x25519_public_raw
 from app.server.config import get_settings
-from app.server.domain.states import AccountDisposition, Availability, TaskState
+from app.server.domain.states import AccountDisposition, Availability, OfferState, TaskState
 from app.server.infra import delivery_key, hub_client
 from app.server.infra.db import session_scope
-from app.server.infra.models import Account, HubLease, HubOutboxEvent, Task
+from app.server.infra.models import Account, Buyer, HubLease, HubOutboxEvent, Offer, Task
 from app.server.schema import ensure_schema
 from app.server.services import app_settings, hub_mode
 
@@ -480,6 +480,39 @@ def test_an_account_held_when_its_lease_ended_is_sold_here_again_when_the_hub_gr
     assert "hub.hold_lifted" in [event["type"] for event in hub.events]
     turn()
     assert hub.completed == [(second.lease_id, second.fencing, "done")]
+
+
+def test_a_number_a_buyer_may_have_does_not_go_on_sale_with_a_new_lease(hub: FakeHub) -> None:
+    """The lease ended while the number was being offered, and its code had gone to that buyer.
+    Granted here again it went on sale with nobody asked (``todo.md`` §53, 21; **D98**)."""
+    turn()
+    with session_scope() as session:
+        account = in_stock(Availability.OFFERED)
+        buyer = Buyer(key="first", display_name="First Buyer", bot_handle="first_bot", active=True)
+        session.add_all([account, buyer])
+        session.flush()
+        session.add(
+            Offer(
+                account_id=account.id,
+                account_phone=PHONE,
+                buyer_id=buyer.id,
+                state=OfferState.NEEDS_ATTENTION,
+                dry_run=False,
+            )
+        )
+    (first,) = leases()
+    hub.lost.add(first.lease_id)
+    hub.leases[first.lease_id]["state"] = "expired"
+    turn()
+    finished(TaskState.DONE)
+    for _again in range(2):  # and the next turn does not lift it either
+        turn()
+        with session_scope() as session:
+            account = session.scalar(select(Account).where(Account.phone == PHONE))
+            assert account.availability is Availability.HELD
+            assert "First Buyer may have this number" in (account.held_reason or "")
+            assert not (account.held_reason or "").startswith(hub_mode.HUB_HOLD)
+    assert "hub.hold_lifted" not in [event["type"] for event in hub.events]
 
 
 def test_a_hold_a_person_put_on_it_is_not_the_hubs_to_lift(hub: FakeHub) -> None:

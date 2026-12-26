@@ -17,7 +17,7 @@ import { ICON } from "../../components/icons";
 import { BLOCKER_SENTENCE } from "../../components/readiness";
 import { Button, Callout, ErrorState, Progress, cx, money } from "../../components/ui";
 import { Exits } from "./Exits";
-import { scanCaption } from "./scanWords";
+import { scanCaption, sharedSaid } from "./scanWords";
 import { Outcome, VERDICT_COLOR, VERDICT_LABEL, VERDICT_ORDER, VERDICT_TONE } from "./vocabulary";
 
 export { scanCaption };
@@ -27,9 +27,7 @@ export function HealthScan({
   fallbackTotal,
   onRescan,
   rescanPending,
-  onOpenAccounts,
-  onOpenTwofaWaiting,
-  onOpenWall,
+  onOpenPart,
   error,
   onRetry,
 }: {
@@ -41,12 +39,8 @@ export function HealthScan({
   fallbackTotal: number;
   onRescan: () => void;
   rescanPending: boolean;
-  /** Open Inventory filtered to this import. Absent where there is nowhere to go. */
-  onOpenAccounts?: () => void;
-  /** Inventory's 2FA Waiting tab, for the numbers the scan found a cloud password on. */
-  onOpenTwofaWaiting?: () => void;
-  /** Inventory filtered to the cloud-password-wall sessions (`?twofa_wall=true`). */
-  onOpenWall?: () => void;
+  /** Inventory on this batch's accounts: all of them, or the part named (`ImportsPage`). */
+  onOpenPart?: (part?: string) => void;
 }) {
   const outcomes = scan?.outcomes ?? {};
   /* `verification_skipped` is a CLI state, not a dead one.
@@ -88,16 +82,13 @@ export function HealthScan({
           </Callout>
         ) : (
           <>
-            <Progress
-              value={scan?.checked ?? 0}
-              max={scan?.total ?? fallbackTotal}
-              tone={scan?.done ? "good" : "accent"}
-            />
-            {/* The same numbers twice would be noise, so the bar above counts *progress* and
-                the one below is the composition of the answer — which is the thing an
-                operator is actually here to read. */}
+            {/* How far it has come, while it runs; then what it found, alone. At the end this was a
+                second full bar, saying *all of them* over the one that says of what. */}
+            {!scan?.done && (
+              <Progress value={scan?.checked ?? 0} max={scan?.total ?? fallbackTotal} tone="accent" />
+            )}
             {(scan?.checked ?? 0) > 0 && (
-              <div className="mt-2">
+              <div className={cx(!scan?.done && "mt-2")}>
                 <MiniStack
                   parts={VERDICT_ORDER.filter((key) => (outcomes[key] ?? 0) > 0).map((key) => ({
                     label: VERDICT_LABEL[key],
@@ -108,7 +99,8 @@ export function HealthScan({
               </div>
             )}
             <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-sm">
-              {VERDICT_ORDER.map((key) => (
+              {/* Only what there is: ten counters, most of them 0, hid the one that was not. */}
+              {VERDICT_ORDER.filter((key) => (outcomes[key] ?? 0) > 0).map((key) => (
                 <Outcome
                   key={key}
                   label={VERDICT_LABEL[key]}
@@ -141,6 +133,19 @@ export function HealthScan({
           </Callout>
         )}
 
+        {/* Nothing on this page said it, and eleven of the first fourteen had one. */}
+        {sharedSaid(scan) && (
+          <Callout tone="warn" compact className="mt-2.5">
+            {sharedSaid(scan)}
+          </Callout>
+        )}
+        {(outcomes.no_exit ?? 0) > 0 && (scan?.retrying ?? 0) === 0 && (
+          <Callout tone="warn" compact className="mt-2.5">
+            {outcomes.no_exit} with no exit — connect a proxy account on Connects → Proxy, then Scan
+            again gives them one
+          </Callout>
+        )}
+
         {/* Withdrawn by *Stop importing* before they were dialled. Not a verdict and not a
             wait: the rows sit unverified, and the one thing worth saying is how to ask. */}
         {(scan?.stopped ?? 0) > 0 && (
@@ -153,15 +158,16 @@ export function HealthScan({
             this very panel — the scan bucketed by the dial's own verdict, and the dial says
             alive — so the number sat in *Active* with a pill, no reset ever started, and
             a buyer found it mid-sale. The row is parked in 2FA Waiting with the reset queued
-            now (D84), and the one fact worth saying here is that nothing needs clicking. */}
-        {(outcomes.needs_2fa ?? 0) > 0 && (
+            now (D84), and the one fact worth saying here is that nothing needs clicking. Said
+            while the scan runs: at its end the batch's own card says it, over this panel. */}
+        {running && (outcomes.needs_2fa ?? 0) > 0 && (
           <Callout
             tone="info"
             compact
             className="mt-2.5"
             action={
-              onOpenTwofaWaiting && (
-                <Button size="sm" variant="ghost" onClick={onOpenTwofaWaiting}>
+              onOpenPart && (
+                <Button size="sm" variant="ghost" onClick={() => onOpenPart("twofa")}>
                   Open 2FA Waiting
                   <Icon.ChevronRight size={12} {...ICON} />
                 </Button>
@@ -183,8 +189,8 @@ export function HealthScan({
             compact
             className="mt-2.5"
             action={
-              onOpenWall && (
-                <Button size="sm" variant="ghost" onClick={onOpenWall}>
+              onOpenPart && (
+                <Button size="sm" variant="ghost" onClick={() => onOpenPart("wall")}>
                   See these
                   <Icon.ChevronRight size={12} {...ICON} />
                 </Button>
@@ -196,7 +202,7 @@ export function HealthScan({
         )}
 
         {scan?.readiness && (
-          <AdmissionVerdict scan={scan} onOpenAccounts={onOpenAccounts} />
+          <AdmissionVerdict scan={scan} />
         )}
       </div>
     </section>
@@ -211,13 +217,7 @@ export function HealthScan({
  * the *first* one it fails, because counting them all would report the same 31 accounts under
  * four headings and hide that one fix clears them.
  */
-function AdmissionVerdict({
-  scan,
-  onOpenAccounts,
-}: {
-  scan: ImportScan;
-  onOpenAccounts?: () => void;
-}) {
+function AdmissionVerdict({ scan }: { scan: ImportScan }) {
   const r = scan.readiness;
   if (!r) return null;
   const blockers = Object.entries(r.blockers).sort((a, b) => b[1] - a[1]);
@@ -244,12 +244,6 @@ function AdmissionVerdict({
             the panel's word for thirty-five numbers Telegram had just verified (§243). */}
         {(r.set_aside ?? 0) > 0 && (
           <span className="text-faint">· {r.set_aside} set aside — dead, banned or parked</span>
-        )}
-        {onOpenAccounts && (
-          <Button size="sm" variant="link" className="ml-auto" onClick={onOpenAccounts}>
-            Open these accounts
-            <Icon.ChevronRight size={12} {...ICON} />
-          </Button>
         )}
       </div>
 

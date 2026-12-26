@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from ...domain.batches import batch_id
 from ...domain.errors import ConflictError, ImportPathError, NotFoundError, ValidationError
 from ...domain.phones import mask
 from ...domain.states import (
@@ -34,7 +35,7 @@ from ...domain.states import (
     TaskState,
 )
 from ...infra import hub_staff
-from ...infra.db import session_scope, utcnow
+from ...infra.db import in_parts, session_scope, utcnow
 from ...infra.logging import get_logger
 from ...infra.models import (
     Account,
@@ -138,6 +139,7 @@ def _preview_out(report) -> ImportPreviewOut:
         orphans=report.orphans,
         unreadable=report.unreadable,
         incomplete=report.incomplete,
+        two_numbers=report.two_numbers,
         proxy_failing=report.proxy_failing,
         twofa_held=report.twofa_held,
         twofa_protected=report.twofa_protected,
@@ -1335,9 +1337,17 @@ def open_import_folder(
             code="import.folder_missing",
             details={"path": run.source_path or ""},
         )
-    importing.reveal_in_file_manager(path)
+    try:
+        importing.reveal_in_file_manager(path)
+    except OSError as exc:
+        # As the log folder's button says it (`open_log_folder`): why, and where it is.
+        raise ConflictError(
+            f"The delivery folder could not be shown ({exc.strerror or exc}). It is at {path}.",
+            code="import.folder_not_shown",
+            details={"path": str(path)},
+        ) from exc
     log.info("import.folder_opened", import_id=import_id, actor=actor)
-    return {"import_id": import_id, "path": str(path), "opened": True}
+    return {"import_id": import_id, "path": str(path)}
 
 
 @router.get("/imports/folders", response_model=list[DeliveryFolderOut])
@@ -1755,7 +1765,7 @@ def import_report_csv(
     return StreamingResponse(
         iter([buffer.getvalue()]),
         media_type="text/csv",
-        headers={"Content-Disposition": attachment(f"import-{import_id}-report.csv")},
+        headers={"Content-Disposition": attachment(f"batch-{batch_id(import_id)}-report.csv")},
     )
 
 
@@ -1867,16 +1877,11 @@ def list_dead_tasks(
         .where(Task.state == TaskState.DEAD, Task.acknowledged_at.is_(None))
         .order_by(Task.updated_at.desc(), Task.id.desc())
     ).all()
-    account_ids = {task.account_id for task in rows if task.account_id}
-    phones_by_account = (
-        dict(
-            session.execute(
-                select(Account.id, Account.phone).where(Account.id.in_(account_ids))
-            ).all()
+    phones_by_account: dict[int, str] = {}
+    for part in in_parts({task.account_id for task in rows if task.account_id}):
+        phones_by_account |= dict(
+            session.execute(select(Account.id, Account.phone).where(Account.id.in_(part))).all()
         )
-        if account_ids
-        else {}
-    )
     out: list[DeadTaskOut] = []
     for task in rows:
         payload = task.payload or {}

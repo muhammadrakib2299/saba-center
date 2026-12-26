@@ -160,6 +160,7 @@ def _prove_password(
         user,
         given,
         token=request.state.principal.token,
+        kept_token=request.cookies.get(KEPT_COOKIE),
         client_ip=client_ip(request),
         user_agent=user_agent(request),
     )
@@ -667,8 +668,8 @@ def logout(
     kept_sign_ins.forget(session, request.cookies.get(KEPT_COOKIE), reason="logout")
     # *Start over* on the gate is a logout with no session to end: what it is actually
     # throwing away is the half-finished sign-in behind the pending cookie. Deleting the
-    # cookie alone left the proven-password record standing in memory for its full five
-    # minutes.
+    # cookie alone left the proven-password record standing in memory for its full half
+    # hour (`auth.PENDING_LOGIN_TTL`).
     auth.discard_pending_login(request.cookies.get(PENDING_COOKIE))
     response.delete_cookie(SESSION_COOKIE, path="/api")
     response.delete_cookie(PENDING_COOKIE, path="/api")
@@ -750,6 +751,7 @@ def new_recovery_key(
         recovery_key=made.key,
         backups_rewrapped=made.backups.rewrapped,
         backups_left=list(made.backups.left),
+        old_row_wiped=made.old_row_wiped,
         made_at=made.made_at,
     )
 
@@ -826,7 +828,8 @@ def unlock_screen(
     """The PIN — or the account password, for a PIN nobody remembers.
 
     No ``require_principal``: this is one of the three routes a covered screen may reach, and
-    the token in the cookie is what it acts on. Five wrong tries of either kind end it.
+    the token in the cookie is what it acts on. Five wrong tries of either kind end it, and
+    the sign-in this window was asked to keep.
     """
     _guard_csrf(request)
     auth.unlock_screen(
@@ -834,6 +837,7 @@ def unlock_screen(
         request.cookies.get(SESSION_COOKIE),
         pin=payload.pin,
         password=payload.password,
+        kept_token=request.cookies.get(KEPT_COOKIE),
     )
     return _state(session, request, token=request.cookies.get(SESSION_COOKIE))
 

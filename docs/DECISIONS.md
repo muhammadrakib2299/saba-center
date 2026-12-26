@@ -3,7 +3,7 @@
 The short version of *why*, for whoever maintains this in two years. Each entry: the decision,
 the reason, what it costs, what would overturn it.
 
-All **Accepted**, D1–D266 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
+All **Accepted**, D1–D271 (newest last). P0–P7 are shipped and the automated path has sold: **17 accounts**
 offered, handed over, signed out and settled by live runs against real buyers on 2026-09-01–02,
 worth **$8.20** (counted from `data/app.db` in §130; the earlier "23 · $15.30" was not), and the
 operator's ledger held 1,054 sales by 2026-10-20 (SESSION.md). 94 migrations, schema head
@@ -6879,6 +6879,10 @@ hub (the one after).*
     with this include closes it without a box and writes the mark, but into the `LOCALAPPDATA`
     of the account that was elevated, which is this Windows user's own only when this user is
     the administrator who said yes; an older one ends it as electron-builder does, with no mark.
+    And only if the open copy's server was still running and that account has a data folder.
+    Where PowerShell may not run, both looks are `tasklist`'s: by the program's name, for the
+    account that asks. So a copy another Windows user runs is not found by the elevated
+    uninstaller and is not closed, and a second backend of the same user counts as this one's.
     Since D241 the installer installs for all users only over a copy for all users when the
     person chooses that again, or with `/allusers`. Closing the app from the first, unelevated
     copy of the installer, before it asks for elevation, would change electron-builder's
@@ -6963,7 +6967,10 @@ hub (the one after).*
     `cli.main` among it), is masked on its way there by the bundle's entry point, which sets
     `sys.excepthook` and `threading.excepthook` before the app is imported (second pass: only
     uvicorn's lines had been, though the app's log masked the same failure and the dialog shows
-    those lines). Two things reach it unmasked, and say so: faulthandler's dump of a crash,
+    those lines). So are, since 2026-12-26, the two things Python reports there by itself: an
+    error while an object is cleaned up (`sys.unraisablehook`), and a log line that could not be
+    written (`logging.Handler.handleError`), whose raw arguments are no longer printed at all.
+    Two things reach it unmasked, and say so: faulthandler's dump of a crash,
     which the runtime writes itself and which names files, lines and functions, not what they
     held; and a traceback from before the app could be loaded, when there is nothing to mask
     with, which is about the code.
@@ -6987,7 +6994,8 @@ hub (the one after).*
     own folder, the argument `/imports/{id}/open-folder` makes. A folder it cannot show is a
     sentence the toast shows, `logs.folder_not_shown`, with Windows' reason and the path, and its
     answer is the path alone (second pass: that was an unhandled 500, and an `opened` that could
-    only be true). The startup dialogs name the same folder. The data folder keeps its old name, *TG Sell Automations* (D116).
+    only be true). The startup dialogs name the same folder. The data folder keeps its old name,
+    *TG Sell Automations* (D116).
 - **The start is run by a test, not only read** (install review, second pass). Starting the
   server, the wait, the question and what each answer does, and a second start's bringing a
   window forward were in `main.cjs`, where tests matched its text. They are
@@ -7147,9 +7155,10 @@ hub (the one after).*
   pinned Saba MoBeLa Desktop showed a second button. It takes its own `appId` now, the same way,
   on Windows and before its one-copy lock, held equal to its `package.json` by
   `client-desktop/test/window.test.cjs`.
-- **Cost.** Run from its source, the developer tools are allowed but no key opens them. Cookie encryption has no way back: a copy from an
-  earlier installer run over this one, or this one with the fuse off again, reads the encrypted
-  cookies as none, and the kept sign-in is asked for anew.
+- **Cost.** Run from its source, the developer tools are allowed but no key opens them. Cookie
+  encryption has no way back: a copy from an earlier installer run over this one, or this one
+  with the fuse off again, reads the encrypted cookies as none, and the kept sign-in is asked
+  for anew.
 - **Left as it was.** The asar's integrity check at start
   (`EnableEmbeddedAsarIntegrityValidation`) waits for code signing (H-60), as the clients'
   program's does: without a signature, whoever can change the asar can change its hash too.
@@ -7260,8 +7269,11 @@ hub (the one after).*
     table before it was kept when a later migration failed. The next start's copy, made again
     over the clean one, held it, and that start stopped on *table already exists*. The copy is
     written beside the one before and put in its place once whole, so a copy that cannot be
-    made leaves the one before where it was. A half-written `.part` a stopped start left is
-    swept.
+    made leaves the one before where it was. The one before is moved aside whole and overwritten
+    after (2026-12-26): it was overwritten first, and one a database browser held open was then
+    destroyed, not deleted and not replaced. Held open it is left as it is, and the start says so
+    (`schema.copy_in_use`). A half-written `.part` a stopped start left is swept, by the next
+    copy or by a start a day later.
     A copy that cannot be made stops the update, changing nothing (`schema.no_copy`). A new
     database has nothing to copy, and a server none of its own: its release copies the
     database first (`deploy/release.sh`). A failed migration's log line names the copy.
@@ -7318,7 +7330,8 @@ hub (the one after).*
     downgrade whose migrations are the same still works. Builds before this one have no
     refusal: 0.2.1 installed over data a later build migrated still stops as it did.
   - The copy is the database as plain as `app.db` is, in the same folder, guarded as it is.
-    What is deleted after it is taken stays in it until it goes, two weeks at the most, as it
+    What is deleted after it is taken stays in it until it goes, at the first start once two
+    weeks have passed, as it
     does in the backups for as long as they are kept.
 
 ### D242 — The tag build proves what it ships, from main; a tag, the app and the installer say one version
@@ -7506,7 +7519,10 @@ hub (the one after).*
   with it unticked, and the bell says *No Telegram account is connected* or *No proxy account is
   connected*, each pointing at Connects.
 - **An installation set up before this** is recorded at its first answer with both in. One
-  with a connection missing when it updates meets the journey once more, until it is back.
+  with a connection missing when it updates is recorded from the audit trail, at the day the
+  second of the two was first connected (2026-12-26; until then it met the journey once more).
+- **Hide does not hide a lost connection** (2026-12-26). Whoever had put the checklist away was
+  told by the bell alone. And a browser that has seen the setup finished opens on a failed read.
 - **My account from the journey, and no gate that cannot be reached** (S11). D114 kept *My
   account* open while setting up. Since D118 the journey stands in place of the shell, and its
   top bar offered help and sign out only, so a person held on a step had no way to their PIN or
@@ -7664,8 +7680,10 @@ hub (the one after).*
   too, not *Copy* alone. The file says what it is, when it was made, to keep it offline and away
   from the PC it opens, and, if the file itself is on that PC, to move it off and delete it
   there. It used to say only *Keep it away from the PC it opens*, from that very PC's Downloads
-  folder. After a download a line names the file and says to move it to a USB stick. *Print* says whether a print window opened (`beforeprint`), since one
-  that never opened looked the same as one that did. Whether the installed window prints from a
+  folder. After a download a line names the file and says to move it to a USB stick. *Print*
+  says when the browser refused to print (no `beforeprint`), since that looked the same as a
+  printout. It cannot say more: `beforeprint` comes without a print window too, so the line asks
+  the person to check the paper. Whether the installed window prints from a
   hidden frame is for the manual check in `docs/DESKTOP_BUILD.md`; if it does not, printing from
   the desktop shell itself is the desktop lane's.
 - **Saved is said of one key, the one on screen** (the second review of the vault work). The
@@ -7786,7 +7804,8 @@ hub (the one after).*
     copy a sign-in makes leaves behind, and those were still in the file in most runs. `VACUUM`
     writes the whole file anew. It is bounded to two seconds of waiting for the database, and
     a failure is logged and never stands between the person and the key; the database is a few
-    megabytes and a new key is a rare act.
+    megabytes and a new key is a rare act. Since 2026-12-26 the answer says whether it ran
+    (`old_row_wiped`), and the dialog says when it did not.
   - *And the copy an update keeps* (D241's `data\app.pre-<revision>.db`; added when the two
     lanes of the review met, 2026-11-25). It is the whole database as it was, the vault's row in
     it under the recovery key of that day: left alone, it kept opening with the old key after a
@@ -8776,3 +8795,114 @@ only ever be the reason why the first did nothing, and the sell dialog listed tw
 **Costs.** *Let runs sell, and let me settle by hand* can no longer be chosen on the page. Nobody had it:
 all four of the owner's buyers had both on.
 **Reconsider if** a buyer comes that a run should hand numbers to and a person should settle.
+
+### D267 — *Ready* means that a run would take it, and that includes the age of its last check (2026-12-26)
+
+*The owner's word: "start the Ready accounts that every run skips". Amends nothing; completes **D175** and the
+readiness checks.*
+
+A run passes over a number whose last check is older than *Re-check accounts older than* (seven days). The page
+called it *ready*, counted it in *Ready to sell now*, and nothing checks it by itself (**D175**), so it stood there,
+green, until somebody guessed.
+
+**Decided.**
+- **The age is a check of its own** (`stale`, after `alive`), with its own words: *check too old*, *verify it again*.
+  It is asked only of a number that signed in, so a dead one is told that and not its age.
+- **One figure.** The page and the run read the same setting, and a test holds the two answers against each other.
+- **Nothing is checked by itself.** The words say what to press. Dialling the stock to keep it green is what
+  **D175** stopped.
+- **A number that is not for sale is told that first** in the side panel (`for_sale`), with no best price beside it.
+
+**Costs.** The *ready* count falls when a week has passed with no check. It was not true before.
+**Reconsider if** the week proves too short for stock that does not move.
+
+### D268 — The Inventory list is counted, sorted and added up whole, by the server (2026-12-26)
+
+The page did half of it: *Worth*, *Account*, *Buyer*, *Verified* and *Window* were filtered and sorted among the
+fifty rows in hand, and *ready* and *Worth* at the bottom were of those fifty. Past one page the answers were wrong,
+and *No row matches* stood over a list with nine matches on page 3.
+
+**Decided.**
+- **What the table says of the list is asked of the list.** Filters, orders, menu counts and the two sums at the
+  bottom come from the server (`services/inventory_facts.py`); each menu counts under every filter but its own.
+- **An order of asking, said once.** A sale is *verified*, then *refused*, then *blocked*, then *waiting*, for the
+  row, the filter and the count (`status_of`).
+- **What the page still does alone says so.** *Buyer said* is free text; its heading reads *(this page)* when there
+  is more than one.
+- **A link opens where its rows are.** With any filter in it a link opens on *All*, and so does Ctrl+K; only a plain
+  link opens on *Active*. A tab keeps the filters that mean something on it and drops the rest.
+- **An old address still works**: `col.<key>` is read as the filter it became.
+
+**Costs.** Each new column needs its filter, order and count on the server. `GET /accounts/facets` does more.
+**Reconsider if** the facets answer becomes slow on the real stock (§50 has its timings).
+
+### D269 — An import takes a pair under one number, gives it an exit, and does what its pre-scan said (2026-12-26)
+
+*From the first import on the owner's PC (`todo.md` §52). Completes **D99** and **B1**; changes neither.*
+
+A file's name was the account's number, and nobody asked the `.json`. An account without a proxy was taken in and
+then never dialled (**D99**), so it waited for ever. The pre-scan and the import each had their own rules, and
+three folders in seven were counted differently.
+
+**Decided.**
+- **The name and the `.json` must agree.** When they name two numbers the pair is held aside under the one in the
+  `.json` (`collision`), and the pre-scan says so before anything is copied (`two_numbers`). Windows' own marks of a
+  copy, ` (1)` and ` - Copy`, are not digits of a number. A name with no number takes the one in the `.json`.
+- **A session is held once.** Where a file's name is all that says whose a session is (one with no `.json`, or a pair
+  whose two files name two numbers), its key is held against every session in the folder, and against the stock under
+  each number the name holds. A copy is not taken in, and its row says of which session it is one. A whole pair is
+  taken before a lone file, so what is left out is the copy, whichever comes first by name.
+- **An account that arrives without an exit is given one** from a connected proxy account, the default first, in the
+  number's own country, before its first dial. With none connected it waits, and the page says what to connect.
+- **The pre-scan asks the import's own functions**, so that what it promises is what happens.
+- **What was not read is said**: too deep, or could not be opened. Unrelated files are one line.
+- **An unpacked archive goes after half an hour** if no import took it (`tidy_unpacked`): it holds sessions anybody at
+  the PC can read. The archive itself stays.
+
+**Costs.** A pair whose name was mistyped is no longer taken in by itself: a person has to look. The exit an account is
+given uses the owner's traffic, as any other exit does. An account keeps no mark of its key, so two copies are not
+seen: one that comes on another day under a name with nothing of the number in it, and two whole pairs with one key
+that each name a number of their own (`todo.md` §56.3).
+**Reconsider if** a registrator is found whose file names are a serial number that looks like a phone number.
+
+### D270 — A batch has a Batch ID of five digits, and the Imports page says each thing once (2026-12-26)
+
+*The owner's words, over a picture of the page: "in first column rename keep Batch ID and the batch id always unique
+and 5 digit of numeric value", and "lots of columns, merge, keep the important ones".*
+
+Imports were `#1` and `#2`, in eight places. The history had nine columns, and four of them said the same thing twice.
+Over a batch of 50 the page read *41 admitted · 30 sellable now · 5 cloud password · 9 refused*: two of the four are
+inside the first, and six accounts were in none. The owner held the 30 against Inventory's 34, which is every batch.
+
+**Decided.**
+- **The Batch ID is `10000` + the import's row number** (`domain/batches.py`, and `components/batchId.ts` for the page;
+  a test holds the two together). No import is ever deleted, so no number is given twice and nothing has to keep it so.
+  There is no column and no migration, and every import taken before has its ID. Links keep the row number
+  (`?import=2`).
+- **It is the one name**, on every screen, in the inventory CSV (`batch_id`, where `import_id` was), in the report's
+  file name (`batch-10002-report.csv`) and in the note a batch goes to the hub with.
+- **Figures that stand side by side are parts of one total** (`batchWords.ts`): *for sale · in 2FA Waiting · not proved
+  yet · held · sold · set aside · dead*. What the others leave over is *set aside*, so they are always the whole.
+- **One card says what a batch came to**, over the folder box, at the end of an import and at the head of its report. It was a
+  banner, four tiles and a second banner, and each counted something a little different.
+- **Columns:** the history 9 → 5, one folder's pre-scan 6 → 3, several folders' 9 → 5, the report 4 → 3, the deliveries
+  6 → 4. What left the history is in its column menu.
+- **Four steps.** The review is the pre-scan's answer, and its button is at the top, over the list.
+- **An empty folder is no batch.** Of several folders, those with no account file in them are said and left out.
+
+**Costs.** Whoever reads the inventory CSV by the name `import_id` has to change it. From the 90,000th import an ID has
+six digits.
+**Reconsider if** imports are ever deleted, or two installations' batches are put in one list: each counts from 10001.
+
+### D271 — A check of the exits has a lane of its own (2026-12-26)
+
+*Completes **D74** and **D264**.*
+
+*Check exits* on 40,000 exits is eighty tasks of 500. They were in *Housekeeping*, one wide, so every hourly pass (2FA
+dates, retries, clean-up) stood behind the last of them.
+
+**Decided.** The lane `exits`, one wide (`lane_exits_width`), for `check_proxies` alone. It dials the exits themselves and
+writes each one's own row, so nothing in another lane waits for it or is written over by it. A backup still waits for it, as for
+every lane.
+**Costs.** One more connection to the database at the same time.
+**Reconsider if** the check is ever made to change which exit an account has.

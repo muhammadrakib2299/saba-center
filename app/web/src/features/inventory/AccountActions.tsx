@@ -30,6 +30,8 @@ import {
   type ProxyRow,
   type Task,
 } from "../../api/client";
+import { batches } from "../../api/inParts";
+import { pcTime } from "../../components/format";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -48,6 +50,7 @@ import {
   selectClass,
   timeLabel,
 } from "../../components/ui";
+import { bulkSaid } from "./bulkAnswer";
 import { preselectedProvider } from "./exitProviders";
 import type { useLoginCode } from "./useLoginCode";
 import { Tooltip } from "../../components/tooltip";
@@ -135,13 +138,15 @@ export function ActionRow({
       <Button
         size="sm"
         onClick={() => setExitOpen(true)}
-        disabled={sold || offered || noCredentials}
+        disabled={sold || offered || noCredentials || !!account.new_exit_refused}
         title={
           noCredentials
             ? "No API credentials in its sidecar"
             : offered
               ? "Being offered to a buyer right now"
-              : "A different exit, verified through afterwards"
+              : account.new_exit_refused
+                ? pcTime(account.new_exit_refused)
+                : "A different exit, verified through afterwards"
         }
       >
         <Icon.Refresh size={12} {...ICON} />
@@ -292,7 +297,7 @@ export function ExitRow({
               · {account.proxy.health}
             </span>
             {account.availability !== "sold" && (
-              <Tooltip tip="Stop dialling through anything — from this machine's own address.">
+              <Tooltip tip="Take its exit off. Nothing dials it until it has another.">
                 <button
                   type="button"
                   className="text-xs text-faint hover:text-ink hover:underline"
@@ -304,13 +309,13 @@ export function ExitRow({
             )}
           </span>
         ) : (
-          <span className="text-warn">none — it would dial from this machine</span>
+          <span className="text-warn">none — nothing dials it until it has one</span>
         )}
       </Row>
       {confirming && (
         <ConfirmDialog
           tone="danger"
-          title="Dial this account from this machine?"
+          title="Leave this account without an exit?"
           confirmLabel="Clear the exit"
           loading={clearExit.isPending}
           onCancel={() => setConfirming(false)}
@@ -321,13 +326,10 @@ export function ExitRow({
           body={
             <div className="space-y-2">
               <p>
-                <span className="font-mono text-ink">+{phone}</span> would be reached from this
-                machine&apos;s own address, which is not the address Telegram registered it from.
+                <span className="font-mono text-ink">+{phone}</span> is dialled only through an exit of
+                its own. Without one it is not checked, its login code is not read and it is not sold.
               </p>
-              <p className="text-muted">
-                Nothing is verified afterwards on purpose — a sign-in from here is the very thing
-                an exit exists to avoid.
-              </p>
+              <p className="text-muted">Change proxy gives it another exit.</p>
             </div>
           }
         />
@@ -484,7 +486,7 @@ export function ChangeExitDialog({
     mutationFn: () =>
       runIfInventoryActionable({ canBulkAct: canSubmit }, () =>
         mode === "provider" && providerKey
-          ? moveInChunks(phones, providerKey)
+          ? api.bulk("provider_exit", phones, undefined, null, { provider: providerKey })
           : many
             ? api.bulk("set_exit", phones, undefined, null, target ?? undefined)
             : api.setAccountExit(phones[0], target as ExitTarget),
@@ -492,6 +494,10 @@ export function ChangeExitDialog({
     onSuccess: (result) => {
       onSaved();
       if ("detail" in result) toast.success("Exit set", result.detail);
+      else if (result.changed === 0) {
+        const said = bulkSaid(result, "moved", null);
+        toast.error(said.title, said.body);
+      }
       else if (mode === "provider")
         toast.success(
           `${result.changed} account${result.changed === 1 ? " is" : "s are"} moving to ${provider?.name ?? "the proxy account"}`,
@@ -632,18 +638,6 @@ export function ChangeExitDialog({
   );
 }
 
-/** The most phones one request takes (`BulkAction.phones`, `ExitProvidersRequest.phones`). A
- *  move is the one bulk act asked for over *lots* of stock at once — a whole tab of kookeey rows —
- *  so it goes in batches of this size rather than meeting the cap as a 422. */
-const REQUEST_CAP = 500;
-
-function batches(phones: string[]): string[][] {
-  const out: string[][] = [];
-  for (let start = 0; start < phones.length; start += REQUEST_CAP)
-    out.push(phones.slice(start, start + REQUEST_CAP));
-  return out;
-}
-
 /** The preview over any number of phones: each batch asked, the answers added up. */
 async function previewInChunks(phones: string[]): Promise<ExitProvidersPreview> {
   const parts = await Promise.all(batches(phones).map((part) => api.exitProviders(part)));
@@ -663,17 +657,6 @@ async function previewInChunks(phones: string[]): Promise<ExitProvidersPreview> 
     }
   }
   return { providers: [...providers.values()], on };
-}
-
-/** The move over any number of phones, one batch after another; the answers added up. */
-async function moveInChunks(phones: string[], provider: ExitProviderKey): Promise<BulkResult> {
-  const total: BulkResult = { action: "provider_exit", changed: 0, skipped: [] };
-  for (const part of batches(phones)) {
-    const result = await api.bulk("provider_exit", part, undefined, null, { provider });
-    total.changed += result.changed;
-    total.skipped.push(...result.skipped);
-  }
-  return total;
 }
 
 /** The provider's name as the operator knows it. */

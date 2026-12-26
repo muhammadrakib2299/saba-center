@@ -178,9 +178,11 @@ test("and it says plainly what nothing here can reach: a copy taken off before",
   // and the data key it gives opens today's data as well (D127's limit).
   for (const place of ["this PC", "this site"]) {
     const last = whatTheOldKeyStillOpens({ backups_rewrapped: 5, backups_left: [] }, place).at(-1);
+    // A server's backups are not carried off on a USB stick.
+    const such = place === "this PC" ? ", such as the backup folder on a USB stick," : "";
     assert.equal(
       last,
-      `A copy taken off ${place} before now, such as the backup folder on a USB stick, still opens with the old key, and what it opens would open today's data too. If the old key was seen, delete those copies.`,
+      `A copy taken off ${place} before now${such} still opens with the old key, and what it opens would open today's data too. If the old key was seen, delete those copies.`,
     );
   }
 });
@@ -271,7 +273,7 @@ test("the gate's two answers to an unsaved key are said of the key it names", ()
   const screen = gate.split("function UnsavedKeyScreen(")[1].split("\nfunction ")[0];
   assert.match(screen, /mutationFn: \(\) => api\.recoveryKeySaved\(madeAt/);
   assert.match(screen, /mutationFn: \(\) => api\.newRecoveryKey\(password\)/);
-  assert.match(screen, /onMade\(\{ key: answer\.recovery_key, madeAt: answer\.made_at \}\)/);
+  assert.match(screen, /onMade\(\{\s+key: answer\.recovery_key,\s+madeAt: answer\.made_at,/);
   // *I saved that one* cannot be pressed while a new key is being made.
   assert.match(screen, /disabled=\{make\.isPending\}/);
 });
@@ -348,6 +350,8 @@ test("an update's copy that could not be rewrapped is said apart, with what to d
   assert.equal(isAnUpdateCopy(copy), true);
   assert.equal(isAnUpdateCopy("/srv/data/app.pre-a1b2c3.db"), true);
   assert.equal(isAnUpdateCopy("the copy kept before the last update"), true);
+  // What a start stopped half way leaves (the security audit of 2026-12-26).
+  assert.equal(isAnUpdateCopy("D:\\data\\app.pre-a1b2c3.before.db.part"), true);
   assert.equal(isAnUpdateCopy("E:\\backups"), false);
   assert.match(lines[1], /^Not reached, so still opening with the old key: E:\\backups\. /);
   assert.doesNotMatch(lines[1], /app\.pre-/);
@@ -355,4 +359,29 @@ test("an update's copy that could not be rewrapped is said apart, with what to d
   assert.match(lines[2], /app\.pre-a1b2c3\.db/);
   assert.match(lines[2], /delete it\.$/);
   assert.doesNotMatch(lines[2], /once it is back/);
+});
+
+test("a database file that still holds the old row is said, with what to do", () => {
+  const lines = (more) => whatTheOldKeyStillOpens({ backups_rewrapped: 0, backups_left: [], ...more }, "this PC").join(" ");
+  assert.doesNotMatch(lines({ old_row_wiped: true }), /busy/);
+  assert.doesNotMatch(lines({}), /busy/, "an older server says nothing of it");
+  assert.match(lines({ old_row_wiped: false }), /database was busy/);
+  assert.match(lines({ old_row_wiped: false }), /Make a new key again/);
+});
+
+test("a key made at the gate says what the old one still opens, as the dialog does", () => {
+  const gate = readFileSync(new URL("./Gate.tsx", import.meta.url), "utf8");
+  assert.match(gate, /oldKey: whatTheOldKeyStillOpens\(answer, place\)/);
+  assert.match(gate, /oldKey\.map\(/);
+});
+
+test("after Print the screen claims only what the page can know", () => {
+  assert.doesNotMatch(afterPrint(true), /^Printed\. /);
+  assert.match(afterPrint(true), /Check the paper/);
+});
+
+test("backups nothing could be done with are not a folder that comes back", () => {
+  const said = whatTheOldKeyStillOpens({ backups_left: ["the backup folder"] }, "this PC").join(" ");
+  assert.doesNotMatch(said, /once it is back/);
+  assert.match(said, /The backups here could not be brought under the new key/);
 });

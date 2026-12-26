@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 
 from ...config import get_settings
+from ...domain.phones import mask
 from ...infra.logging import get_logger
 from ...services import safety
 from .gateway import (
@@ -137,6 +138,13 @@ async def _close_quietly(client) -> None:
     """Disconnect a client whose work is over, and never let that hide why it is over."""
     with contextlib.suppress(Exception):
         await asyncio.wait_for(client.disconnect(), timeout=CLOSE_DEADLINE_S)
+    # A line that dropped leaves its reason in a future of Telethon's own, for a caller that
+    # waits on ``client.disconnected``. Nobody here does: the drop was read where it happened.
+    # Looked at once, it is not reported as *never retrieved* when it is thrown away.
+    with contextlib.suppress(Exception):
+        lost = client._sender._disconnected
+        if lost.done() and not lost.cancelled():
+            lost.exception()
 
 
 #: What a session stopped at the cloud-password step says about itself. One sentence, because
@@ -1333,7 +1341,9 @@ class TelethonSellerSession:
 
     def __init__(self, client, phone: str = "") -> None:
         self._client = client
-        self._phone = phone or "this account"
+        # Only ever said, in an error that goes onto a row, into the log and onto the screen: the
+        # operator's own number is shown there as everywhere else, with its middle left out.
+        self._phone = mask(phone) if phone else "this account"
 
     async def _answer(
         self, awaitable, what: str, *, deadline: bool = True, seconds: float | None = None

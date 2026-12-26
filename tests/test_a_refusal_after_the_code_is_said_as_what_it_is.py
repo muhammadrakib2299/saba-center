@@ -114,3 +114,20 @@ def test_the_refusal_and_the_sign_in_screens_foot_name_the_switch_in_one_sentenc
     found = re.search(r'export const ACCESS_SWITCH =\s*"([^"]+)";', source)
     assert found is not None
     assert auth.NOT_SWITCHED_ON.endswith(" " + found.group(1))
+
+
+def test_a_no_before_the_code_is_said_in_the_sign_in_servers_words(fake, monkeypatch) -> None:
+    """The website reads the switch only once the code is proven, so a *no* before it is about
+    something else, and this app's sentence about the switch would send the person to the wrong
+    place (``todo.md`` §27)."""
+
+    def refused(**_):
+        raise auth.gateway.CenterRefusal(403, "FORBIDDEN", "This address may not sign in.")
+
+    monkeypatch.setattr(auth.gateway, "sign_in", refused)
+
+    answer = _sign_in(_client(), None)
+
+    assert answer.status_code == 403
+    assert answer.json()["code"] == "auth.center_refused"
+    assert answer.json()["detail"] == "This address may not sign in."

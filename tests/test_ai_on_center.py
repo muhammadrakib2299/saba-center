@@ -445,6 +445,7 @@ class FakeAnthropic:
 
 
 def test_claude_runs_a_lookup_and_answers_with_fallbacks_on() -> None:
+    pytest.importorskip("anthropic")  # the server has it, a PC need not
     use = SimpleNamespace(type="tool_use", id="tu_1", name="stock", input={})
     client = FakeAnthropic(
         _claude_turn("tool_use", SimpleNamespace(type="thinking", thinking=""), use),
@@ -474,6 +475,7 @@ def test_claude_runs_a_lookup_and_answers_with_fallbacks_on() -> None:
 
 
 def test_claude_is_told_to_answer_once_its_lookups_are_spent() -> None:
+    pytest.importorskip("anthropic")  # the server has it, a PC need not
     use = SimpleNamespace(type="tool_use", id="tu_1", name="stock", input={})
     again = SimpleNamespace(type="tool_use", id="tu_2", name="stock", input={})
     client = FakeAnthropic(
@@ -497,6 +499,7 @@ def test_claude_is_told_to_answer_once_its_lookups_are_spent() -> None:
 
 
 def test_a_claude_refusal_is_said_not_shown_as_an_answer() -> None:
+    pytest.importorskip("anthropic")  # the server has it, a PC need not
     client = FakeAnthropic(_claude_turn("refusal"))
     answer = Claude("k", "m", client=client).run(
         system="S",
@@ -556,6 +559,7 @@ def test_gemini_runs_a_lookup_and_answers() -> None:
 
 
 def test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel() -> None:
+    pytest.importorskip("anthropic")  # the server has it, a PC need not
     import threading
     import time
 

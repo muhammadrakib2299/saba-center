@@ -25,18 +25,8 @@ import type { ReactNode } from "react";
 import { useRef, useState } from "react";
 
 import { cx, money, screenOpening, useWidth } from "./ui";
+import { seriesColor } from "./seriesColor";
 import { Tooltip } from "./tooltip";
-
-/** The series palette. Flat tokens, ordered so neighbouring series stay distinguishable
- *  for the common kinds of colour blindness. */
-export const SERIES = [
-  "var(--c-accent)",
-  "var(--c-good)",
-  "var(--c-warn)",
-  "var(--c-info)",
-  "var(--c-bad)",
-  "var(--c-neutral)",
-];
 
 export type Point = {
   label: string;
@@ -475,7 +465,7 @@ export function HBars({
                    figure still shows as a sliver; it used to apply to zero as well, so a
                    country with *no buyer* drew the same sliver as one paying a cent. */
                 width: point.value > 0 ? `${Math.max(2, (point.value / max) * 100)}%` : "0%",
-                background: colorFor?.(point, index) ?? SERIES[index % SERIES.length],
+                background: colorFor?.(point, index) ?? seriesColor(index),
                 animationDelay: redraw.animate ? `${Math.min(index * 40, 320)}ms` : undefined,
               }}
             />
@@ -571,7 +561,7 @@ export function Donut({
                   key={point.label}
                   r={radius}
                   fill="none"
-                  stroke={colorFor?.(point, index) ?? SERIES[index % SERIES.length]}
+                  stroke={colorFor?.(point, index) ?? seriesColor(index)}
                   strokeWidth={hover === index ? thickness + 4 : thickness}
                   strokeDasharray={`${dash} ${circumference - dash}`}
                   strokeDashoffset={-start}
@@ -614,7 +604,7 @@ export function Donut({
             >
             <span
               className="h-2 w-2 shrink-0 rounded-sm"
-              style={{ background: colorFor?.(point, index) ?? SERIES[index % SERIES.length] }}
+              style={{ background: colorFor?.(point, index) ?? seriesColor(index) }}
             />
             <span className="min-w-0 flex-1 truncate capitalize text-muted">
               {point.label.replace(/_/g, " ")}
@@ -759,7 +749,7 @@ export function MiniStack({
             className={redraw.animate ? "grow-x h-full" : "h-full"}
             style={{
               width: `${(part.value / total) * 100}%`,
-              background: part.color ?? SERIES[index % SERIES.length],
+              background: part.color ?? seriesColor(index),
               animationDelay: redraw.animate ? `${index * 60}ms` : undefined,
             }}
           />

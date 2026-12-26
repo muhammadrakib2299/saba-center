@@ -39,6 +39,7 @@ import {
   money,
   problemOf,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Tooltip } from "../../components/tooltip";
 
 type Sort = "price" | "country" | "read";
@@ -235,7 +236,7 @@ export function BuyerPriceList({
                   <span className="flex shrink-0 flex-col items-end gap-0.5">
                     <span className="flex items-baseline gap-1.5">
                       {move && (
-                        <Tooltip tip={`was ${money(move.from_cents)} · moved ${new Date(move.at).toLocaleString()}`}>
+                        <Tooltip tip={`was ${money(move.from_cents)} · moved ${momentLabel(move.at)}`}>
                           <span
                             className={cx(
                               "font-mono text-xs tabular-nums",

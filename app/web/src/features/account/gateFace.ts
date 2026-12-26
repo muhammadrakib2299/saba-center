@@ -182,11 +182,11 @@ export const ACCESS_SWITCH =
  * screen wants which account this is, what comes after the password, and, on a PC with no
  * vault yet, that this sign-in makes one and shows its recovery key once.
  */
-export function signinHelp(initialised: boolean): string {
+export function signinHelp(initialised: boolean, place = "this PC"): string {
   const account =
     "Use the email and password of your sabamobela.com account. The code from your authenticator comes next.";
   if (initialised) return account;
-  return `${account} This first sign-in on this PC makes its vault, and shows its recovery key once, to save.`;
+  return `${account} This first sign-in on ${place} makes its vault, and shows its recovery key once, to save.`;
 }
 
 /** The `?` on *Sign in with Saba MoBeLa* (D210, SI6): where it goes, what to press there, and
@@ -198,11 +198,13 @@ export const BROWSER_HELP =
  * The line under *Keep me signed in* (D208; the sign-in review's SI7). It said *Next time, your
  * PIN opens the app* on every PC, and on a new one there is no PIN yet: it is chosen after the
  * sign-in, on a screen that did not say it was also this. `initialised` is whether this PC has a
- * vault, which its first sign-in makes; the browser face appears only once one does.
+ * vault, which its first sign-in makes; the browser face appears only once one does. A vault is
+ * the PC's and a PIN is a person's: somebody new on a PC with a vault has none either, and was
+ * told about theirs.
  */
 export function keepNote(initialised: boolean): string {
   return initialised
-    ? "Next time, your PIN opens the app, without signing in again"
+    ? "Next time, a PIN opens the app instead of your password and code"
     : "Next time, the PIN you choose next opens the app";
 }
 

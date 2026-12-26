@@ -9,6 +9,14 @@
 
 type Entry = { close: () => void; release: () => void };
 
+/** What a layer does with an Escape: close, if it may at that moment, and otherwise take the key
+ *  and do nothing, so that nothing under it closes in its place. */
+export function layerFor(mayDismiss: () => boolean, close: () => void): () => void {
+  return () => {
+    if (mayDismiss()) close();
+  };
+}
+
 export class OverlayStack {
   private entries: Entry[] = [];
 

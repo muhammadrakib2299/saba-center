@@ -255,13 +255,13 @@ test("an error now and then is waited through, and a 200 after it opens the app"
   assert.ok(clock.now() >= 20_400);
 });
 
-test("a server whose last answer, at two minutes, was an error is said as that, not as silent", async () => {
+test("errors that began only just before the two minutes are said as that, and can be waited out", async () => {
   const clock = aClock();
   const health = async () => (clock.now() < STARTUP_TIMEOUT_MS - 5_000 ? null : 502);
 
   const ending = await waitForServer({ ending: () => null, health, ...clock });
 
-  assert.deepEqual(ending, { kind: "unhealthy", status: 502 });
+  assert.deepEqual(ending, { kind: "unhealthy", status: 502, lately: true });
   assert.equal(clock.now(), STARTUP_TIMEOUT_MS);
 });
 

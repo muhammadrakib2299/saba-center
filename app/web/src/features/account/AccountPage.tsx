@@ -48,6 +48,7 @@ import {
   problemOf,
   useTicker,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { Avatar } from "./Avatar";
 import { LoginEventsTable, REASON_LABEL, deviceOf } from "./LoginEventsTable";
 import { ROLE_LABEL, ROLE_TONE, useCan } from "./session";
@@ -448,7 +449,7 @@ function ProfileTab({ user, editHere, manageAt }: { user: User; editHere: boolea
             </Row>
           )}
           <Row label="Member since">
-            <Tooltip tip={new Date(user.created_at).toLocaleString()}><span>{dayLabel(user.created_at)}</span></Tooltip>
+            <Tooltip tip={momentLabel(user.created_at)}><span>{dayLabel(user.created_at)}</span></Tooltip>
           </Row>
           <Row label="Last sign-in">
             {user.last_login_at ? (

@@ -8,6 +8,7 @@ of the check can so use the app's own dial, PySocks and all, and reach no host.
 from __future__ import annotations
 
 import contextlib
+import os
 import socket
 import struct
 import threading
@@ -103,7 +104,10 @@ class AnExit:
             return
         if self.behaves == "resets":
             conn.recv(256)  # read first: Windows drops an unread *connected* with the reset
-            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh", 1, 0))
+            # Two shorts on Windows and two ints everywhere else. With the wrong size Linux
+            # refuses the call, this thread ends, and the line is silent and not reset.
+            linger = struct.pack("hh" if os.name == "nt" else "ii", 1, 0)
+            conn.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
             conn.close()
             return
         asked = conn.recv(256)

@@ -771,6 +771,9 @@ class NewRecoveryKey:
     made_at: datetime
     """When it was made: what the dialog showing it sends back to say it is saved, and what
     its file and printout say (:func:`recovery_key_saved`)."""
+    old_row_wiped: bool = True
+    """Whether the database file was rebuilt without the retired key's row
+    (:func:`_wipe_the_old_row`)."""
 
 
 def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
@@ -834,22 +837,29 @@ def replace_recovery_key(session: Session, user: User) -> NewRecoveryKey:
     # row, and a row that then failed to commit would leave them under a key nobody was shown.
     session.commit()
     backups = _rewrap_the_backups(row.value, before)
-    audit.record(
-        session,
-        action="vault.backup_keys_rewrapped",
-        actor=user.username,
-        entity_type="vault",
-        entity_id="local",
-        after={
-            "rewrapped": backups.rewrapped,
-            "left": list(backups.left),
-            # Another installation's key files in these folders, left as they were.
-            **({"not_ours": list(backups.not_ours)} if backups.not_ours else {}),
-        },
-    )
-    session.commit()
-    _wipe_the_old_row()
-    return NewRecoveryKey(key=recovery_key, backups=backups, made_at=made_at)
+    # From here on nothing may cost the person their key: it is in the row and in every key file,
+    # and this answer is the one place it is ever shown. A *database is locked* on the line about
+    # the backups was a 500, and the vault's only recovery key was gone (``todo.md`` §27).
+    try:
+        audit.record(
+            session,
+            action="vault.backup_keys_rewrapped",
+            actor=user.username,
+            entity_type="vault",
+            entity_id="local",
+            after={
+                "rewrapped": backups.rewrapped,
+                "left": list(backups.left),
+                # Another installation's key files in these folders, left as they were.
+                **({"not_ours": list(backups.not_ours)} if backups.not_ours else {}),
+            },
+        )
+        session.commit()
+    except Exception as exc:
+        session.rollback()
+        log.error("vault.backup_keys_not_recorded", reason=type(exc).__name__)
+    wiped = _wipe_the_old_row()
+    return NewRecoveryKey(key=recovery_key, backups=backups, made_at=made_at, old_row_wiped=wiped)
 
 
 def _rewrap_the_backups(wrapped: dict, before: dict) -> backup.Rewrapped:
@@ -883,7 +893,7 @@ def _rewrap_the_backups(wrapped: dict, before: dict) -> backup.Rewrapped:
     return dataclasses.replace(backups, left=(*backups.left, *copies_left))
 
 
-def _wipe_the_old_row() -> None:
+def _wipe_the_old_row() -> bool:
     """Rebuild the database file, so the vault's row as it stood before is not in it (A3).
 
     SQLite leaves a row it rewrites in the file's free space, and the vault's row is rewritten
@@ -891,10 +901,16 @@ def _wipe_the_old_row() -> None:
     halves from before, were still there to be read out of the file with the right tool, and
     with the old key they open as any key file does. ``secure_delete`` would clear only what the
     new key's own write freed; ``VACUUM`` writes the whole file anew, and the checkpoint that
-    follows takes the old pages out of the write-ahead log too. Best effort, and bounded: a
-    writer that holds the database longer than two seconds, or a reader still on the old pages,
-    leaves it for SQLite's own checkpoints to finish, and it is logged. The database is small
-    and the new key is a rare act; the person waits a moment, never a failure.
+    follows copies it into place, over the old pages. Best effort, and bounded: a writer that
+    holds the database longer than two seconds, or a read that began before and still needs
+    the old pages, leaves it for SQLite's own checkpoints to finish, and it is logged. The
+    database is small and the new key is a rare act; the person waits a moment, never a
+    failure.
+
+    ``False`` when the old pages may still be in the file, which the screen then says: the old
+    key opens nothing the app uses, but the row it opened is there for the right tool. A read
+    that held the checkpoint up was logged and answered ``True`` (the security audit of
+    2026-12-26): the rebuilt file was in the log beside it, and the old one still in place.
     """
     try:
         with get_engine().connect() as connection:
@@ -909,9 +925,10 @@ def _wipe_the_old_row() -> None:
                 connection.exec_driver_sql(f"PRAGMA busy_timeout={int(waited or 0)}")
     except Exception as exc:
         log.warning("vault.old_row_not_wiped", reason=type(exc).__name__)
-        return
+        return False
     if busy:
-        log.info("vault.old_row_wiped_wal_kept")
+        log.warning("vault.old_row_not_wiped", reason="a read still held the old pages")
+    return not busy
 
 
 def _unsaved_from_now(session: Session) -> datetime:
@@ -952,6 +969,29 @@ def recovery_key_unsaved(session: Session) -> datetime | None:
 
 #: The code of a *saved* said of a key that is no longer the newest.
 KEY_REPLACED = "vault.recovery_key_replaced"
+
+
+def _the_key_is_in_hand(session: Session, user: User, *, made_at: datetime | None) -> None:
+    """The recovery key has just opened the vault, so whoever typed it has it: nothing is asked
+    about it any more (**D244**). The next screen told them it was *not marked saved, and is not
+    shown again*, and offered to make another in its place (``todo.md`` §27).
+
+    **Said of the key that was typed**, which is the one made at ``made_at``: what
+    :func:`recovery_key_unsaved` answered before the key was checked. Checking takes a moment,
+    and a new key made in another window in that moment is one nobody has said is saved (the
+    security audit of 2026-12-26). Read afresh, or this session answers what it read before."""
+    row = session.get(SettingRow, UNSAVED_KEY, populate_existing=True)
+    if row is None or recovery_key_unsaved(session) != made_at:
+        return
+    session.delete(row)
+    audit.record(
+        session,
+        action="vault.recovery_key_saved",
+        actor=user.username,
+        entity_type="vault",
+        entity_id="local",
+        note="the recovery key opened the vault, so it is kept somewhere",
+    )
 
 
 def recovery_key_saved(session: Session, user: User, made_at: datetime) -> bool:
@@ -1118,6 +1158,7 @@ def unlock_with_any(session: Session, secret: str) -> None:
             entity_id="local",
             after={"attempt": _failed_attempts},
         )
+        session.commit()  # the caller ends in an error, and its transaction with it
         raise
     _failed_attempts = 0
     secret_box.unlock(dek)
@@ -1332,6 +1373,7 @@ def prove_password_again(
     password: str,
     *,
     token: str | None,
+    kept_token: str | None = None,
     client_ip: str = "",
     user_agent: str = "",
 ) -> None:
@@ -1351,7 +1393,9 @@ def prove_password_again(
     person with a PIN, the screen is locked, as when they step away: the PIN brings them back,
     and five wrong PINs end it. Anywhere else the session ends, and on a PC this installation's
     copy of the vault's key goes with it, as after five wrong PINs (D218): *Sign in with Saba
-    MoBeLa* must not buy the tries back with one click.
+    MoBeLa* must not buy the tries back with one click. Nor must this window's kept sign-in
+    (``kept_token``, D208), which asks for the password alone and counts its own tries: the last
+    session takes it along, and with a second window open it stayed (``todo.md`` §27).
     """
     identifier = (user.email or user.username or "").strip()
     key = f"id:{identifier.lower()}"
@@ -1395,6 +1439,7 @@ def prove_password_again(
         raise AuthError("Too many wrong passwords. The screen is locked: your PIN opens it.")
     if on_a_pc:
         installation_vault.forget(session, reason="password_tries_exhausted")
+    kept_sign_ins.forget(session, kept_token, reason="password_tries_exhausted")
     logout(session, token, reason="password_tries_exhausted")
     session.commit()
     raise AuthError("Too many wrong passwords. Sign in again.")
@@ -1510,6 +1555,7 @@ def login(
             user=user,
             identifier=identifier,
             refusal=refusal,
+            code_sent=bool(code),
             ip=client_ip,
             user_agent=user_agent,
         )
@@ -1765,11 +1811,16 @@ def _refused_by_center(
     user: User | None,
     identifier: str,
     refusal: gateway.CenterRefusal,
+    code_sent: bool,
     ip: str,
     user_agent: str,
 ) -> None:
     """Saba Center said no. Written down, counted where it is a guess, and raised in words."""
     reason, counts = _REFUSALS.get(refusal.code, ("center_refused", False))
+    if reason == "not_switched_on" and not code_sent:
+        # The website reads the switch only once the code is proven (SI2): before it, a plain
+        # *no* is about something else, and is said in the website's own words.
+        reason = "center_refused"
     if refusal.code == "VALIDATION_FAILED" and refusal.field_reason is None:
         reason, counts = "center_refused", False
     if gateway.installation_revoked(refusal):
@@ -1966,6 +2017,7 @@ def open_vault_for_login(
         _pending_logins.pop(pending_id or "", None)
         raise AuthError("This account is no longer available.")
 
+    asked_about = recovery_key_unsaved(session)  # before the check: see `_the_key_is_in_hand`
     try:
         if secret_box.unlocked:
             # Somebody else opened it between the two screens. The answer is still checked —
@@ -1973,6 +2025,7 @@ def open_vault_for_login(
             # stopped mattering is a form that lies. Verified without side effects.
             if vault_keys.open_with_previous_password(session, user, passphrase) is None:
                 _verify_passphrase(session, passphrase)
+                _the_key_is_in_hand(session, user, made_at=asked_about)
         else:
             dek = vault_keys.open_with_previous_password(session, user, passphrase)
             if dek is not None:
@@ -1986,6 +2039,7 @@ def open_vault_for_login(
                     entity_type="vault",
                     entity_id="local",
                 )
+                _the_key_is_in_hand(session, user, made_at=asked_about)
     except LockedError as refused:
         # Counted against the name, as a wrong key on the old single form was. The pending
         # stays: the person is on the vault screen and retypes it there.
@@ -2006,7 +2060,8 @@ def open_vault_for_login(
         # Opened this once by another answer; from now on the password does (D112).
         vault_keys.write(session, user, prepared=pending.prepared)
     if pending.tokens is not None:
-        center.keep(user, pending.tokens)
+        # They have waited with the sign-in, for up to thirty minutes, and one lasts ten.
+        center.keep(user, pending.tokens, given_at=pending.created_at)
     token = _complete_login(
         session,
         user,
@@ -3053,7 +3108,14 @@ def lock_screen(session: Session, token: str | None) -> None:
     )
 
 
-def unlock_screen(session: Session, token: str | None, pin: str = "", password: str = "") -> None:
+def unlock_screen(
+    session: Session,
+    token: str | None,
+    pin: str = "",
+    password: str = "",
+    *,
+    kept_token: str | None = None,
+) -> None:
     """The PIN — or the account password, which is the way back when the PIN is forgotten.
 
     The password is **not** a weaker door. Anyone holding it can open a session of their own
@@ -3063,6 +3125,12 @@ def unlock_screen(session: Session, token: str | None, pin: str = "", password: 
 
     Nothing here touches the vault: the process held its key throughout, which is the whole
     difference between this and ``lock_vault``.
+
+    **A wrong try is committed before it is refused.** The refusal is an error, and an error
+    takes the request's transaction back: the row that says somebody tried, and at the fifth
+    everything the fifth takes, were written and undone in one breath, and only the session
+    in memory went (the security audit of 2026-12-26). ``kept_token`` is this window's kept
+    sign-in (D208), which goes at the fifth as it does in :func:`prove_password_again`.
     """
     entry = _tokens.get(token or "")
     if entry is None or entry.user_id is None:
@@ -3109,10 +3177,14 @@ def unlock_screen(session: Session, token: str | None, pin: str = "", password: 
         # This PC's copy of the vault's key goes too (D218): without it a sign-in through the
         # browser is refused until a password opens the vault on the form, so five wrong tries
         # cannot be bought back again and again with one click on *Allow* -- as five wrong
-        # tries end a kept sign-in for good (D208).
+        # tries end a kept sign-in for good (D208). And this window's own kept sign-in, which
+        # asks for the same PIN and counts five tries of its own.
         installation_vault.forget(session, reason="screen_pin_exhausted")
+        kept_sign_ins.forget(session, kept_token, reason="screen_pin_exhausted")
         logout(session, token, reason="screen_pin_exhausted")
+        session.commit()
         raise AuthError("Too many wrong tries. Sign in again with your password.")
+    session.commit()
     what = "That password did not match." if given_password else "That PIN did not match."
     raise AuthError(
         f"{what} {left} {'try' if left == 1 else 'tries'} left before this session ends."

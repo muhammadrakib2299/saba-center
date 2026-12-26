@@ -17,6 +17,7 @@
  * 2026-11-18). They promise it only when `retry_at` says it is true.
  */
 
+import { momentLabel } from "../../components/format.ts";
 import { countdown } from "./accountWords.ts";
 
 export type StuckRow = {
@@ -30,6 +31,17 @@ export type StuckWords = {
   tone: "warn" | "info";
   tip: string;
 };
+
+/** An account in stock with no exit: nothing dials it, so *never proved* named the wrong thing to
+ *  mend. `null` for one that has an exit, and for a sold or set-aside one, which needs none. */
+export function noExitWords(row: { proxy_id: number | null; availability: string }): StuckWords | null {
+  if (row.proxy_id !== null || row.availability === "sold" || row.availability === "quarantined") return null;
+  return {
+    text: "no exit",
+    tone: "warn",
+    tip: "It has no exit, and nothing dials it until it has one. Change proxy, in its menu, gives it one.",
+  };
+}
 
 /** The switch, as App settings → Workers names it. */
 const SWITCH = "Fix stuck accounts automatically";
@@ -49,7 +61,7 @@ export function stuckWords(row: StuckRow, now: number = Date.now()): StuckWords 
         text: "Telegram wait",
         tone: "info",
         tip:
-          `Telegram asked this number to wait until ${until.toLocaleString()}. Its exit is fine and is not changed. ` +
+          `Telegram asked this number to wait until ${momentLabel(until)}. Its exit is fine and is not changed. ` +
           (mending
             ? "The app asks again by itself after that."
             : `Use Verify now once the wait is over — ${SWITCH} is off, so nothing asks again unasked.`),
@@ -88,7 +100,7 @@ export function stuckWords(row: StuckRow, now: number = Date.now()): StuckWords 
     text: `unreachable · retry in ${left}`,
     tone: "warn",
     tip:
-      `The app asks Telegram again by itself after ${new Date(row.retry_at as string).toLocaleString()} — ` +
+      `The app asks Telegram again by itself after ${momentLabel(row.retry_at)} — ` +
       `${WHAT_IT_TRIES}. Nothing to do here.`,
   };
 }

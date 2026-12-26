@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { bytes, duration } from "./format.ts";
+import { readFileSync, readdirSync } from "node:fs";
+
+import { bytes, dayLabel, duration, momentLabel, pcTime, timeLabel } from "./format.ts";
 
 test("bytes", () => {
   assert.equal(bytes(null), "—");
@@ -41,4 +43,44 @@ test("shortReason stops at the first sentence, but not inside a price", async ()
   assert.equal(shortReason("6 task(s) failed past their retries. Latest: conversation_scan"), "6 task(s) failed past their retries");
   assert.equal(shortReason("No fresh list from BOT - STAR. Routing refuses a price older than the window"), "No fresh list from BOT - STAR");
   assert.equal(shortReason("4 sale(s) worth $3.05 are inside the window"), "4 sale(s) worth $3.05 are inside the window");
+});
+
+/* `todo.md` §53, 16: one moment was written in three ways, one of them in UTC. */
+test("a moment is the day and the time this PC shows, in one way", () => {
+  const at = new Date(2026, 11, 26, 9, 5).toISOString();
+  assert.equal(momentLabel(at), "26 Dec 2026, 09:05");
+  assert.equal(momentLabel(at), `${dayLabel(at)}, ${timeLabel(at)}`);
+  assert.equal(momentLabel(null), "—");
+  assert.equal(momentLabel("not a date"), "—");
+});
+
+test("a time the server wrote in UTC is said in this PC's time", () => {
+  const here = (iso) => momentLabel(iso);
+  const now = Date.parse("2026-12-26T12:00:00Z");
+  assert.equal(
+    pcTime("this session can sign it out from 2026-12-27 14:05 UTC", now),
+    `this session can sign it out from ${here("2026-12-27T14:05:00Z")}`,
+  );
+  assert.equal(pcTime("cleared 2026-12-20 08:00Z", now), `cleared ${here("2026-12-20T08:00:00Z")}`);
+  assert.equal(
+    pcTime("Telegram asked this number to wait until 26 Dec 21:40 UTC. That is not the exit's fault", now),
+    `Telegram asked this number to wait until ${here("2026-12-26T21:40:00Z")}. That is not the exit's fault`,
+  );
+  // The short form has no year: it is the nearest one.
+  assert.equal(pcTime("until 02 Jan 03:00Z", now), `until ${here("2027-01-02T03:00:00Z")}`);
+  assert.equal(pcTime("nothing to say", now), "nothing to say");
+  assert.equal(pcTime("at 14:05 UTC", now), "at 14:05 UTC", "no day, so nothing to work it out from");
+});
+
+test("no screen writes a date in a way of its own", () => {
+  const src = new URL("../", import.meta.url);
+  const own = [];
+  for (const name of readdirSync(src, { recursive: true })) {
+    const path = String(name).replaceAll("\\", "/");
+    if (!/\.tsx?$/.test(path)) continue;
+    const text = readFileSync(new URL(path, src), "utf8");
+    for (const [found] of text.matchAll(/(?:new Date\([^;\n]*?\)|\b(?:then|until|when|date))\.toLocaleString\((?:"en-GB")?\)/g))
+      own.push(`${path}: ${found}`);
+  }
+  assert.deepEqual(own, []);
 });

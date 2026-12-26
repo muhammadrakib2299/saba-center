@@ -64,6 +64,7 @@ POST /api/v1/imports {source_path}  → 202, import row created
              session without sidecar  → quarantine(orphan_session)      [F2]
              sidecar without session  → quarantine(orphan_sidecar)      [F1]
              unparsable JSON          → quarantine(bad_sidecar)
+             name and .json disagree  → quarantine(collision)          [D269]
  3. dedupe   phone already held?      → SKIP, count as duplicate         [B1]
              **unless it is filed dead or banned** (Telegram's own session
              verdict, D69) — then the fresh pair is **re-imported**: copied
@@ -86,6 +87,8 @@ POST /api/v1/imports {source_path}  → 202, import row created
              they use none, since an
              empty scope is not "check them all" · optionally one conversation_scan
              per account that verification then proves sellable       (Workflow I)
+             an account that came without an exit is given one from a connected
+             proxy account first, or it is not dialled                    [D99, D269]
  9. admit    Telegram's answer decides: alive/2FA stay, dead/banned leave inventory
              with their pair kept in quarantine, unreachable waits          [D41]
         ▼   events: import.progress per pair
@@ -924,8 +927,8 @@ selection (`POST /accounts/exits:providers`). `services/provider_exits.py`.
 
   Clear it                                 DELETE /accounts/{phone}/exit
         └─ its own button and its own confirmation: an empty box is not a clear.
-           Nothing is verified afterwards — a sign-in from this machine is the
-           very thing an exit exists to avoid
+           Nothing is verified afterwards, and nothing dials the account until
+           it has another exit
 
   An account with no exit                  (D99, review T2)
         └─ nothing dials it: build_credential refuses (`account.no_exit`), and

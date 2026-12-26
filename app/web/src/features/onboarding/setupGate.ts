@@ -63,10 +63,52 @@ export function setupState(
  *  (the setup review's S11), so on a PC the app waits instead. Not on a server, where the setup
  *  holds nothing shut (D197). Not for a temporary password either: that is refused this read
  *  like every other but the account's, and the shell takes the person to My account to choose a
- *  new one. */
+ *  new one. And not where this browser has seen the setup finished: finished once is finished
+ *  (D243), and one failed read held a working app at *Setup not checked*. */
 export function waitsForSetup(
   state: SetupState | null,
-  { onAServer, mustChangePassword }: { onAServer: boolean; mustChangePassword: boolean },
+  {
+    onAServer,
+    mustChangePassword,
+    finishedHere = false,
+  }: { onAServer: boolean; mustChangePassword: boolean; finishedHere?: boolean },
 ): boolean {
-  return state === null && !onAServer && !mustChangePassword;
+  return state === null && !onAServer && !mustChangePassword && !finishedHere;
+}
+
+const FINISHED_KEY = "tgsell.setup.finished";
+
+/** Whether this browser has had an answer that says the setup was finished. */
+export function finishedHere(): boolean {
+  try {
+    return localStorage.getItem(FINISHED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** Keeps that answer. The server's own record is the one that counts; this is for the day it
+ *  cannot be asked. */
+export function rememberFinished(onboarding: Onboarding | undefined): void {
+  if (!onboarding?.setup_done_at) return;
+  try {
+    localStorage.setItem(FINISHED_KEY, "1");
+  } catch {
+    // A browser that keeps nothing is asked again.
+  }
+}
+
+/** Whether the Dashboard draws the getting-started checklist.
+ *
+ *  *Hide* puts away the steps still to be done. It does not put away a connection that was in
+ *  and is lost: D243 keeps the app open then, because the checklist and the bell report it. */
+export function checklistShown(
+  onboarding: Onboarding | undefined,
+  { hidden, asked }: { hidden: boolean; asked: boolean },
+): boolean {
+  if (!onboarding) return false;
+  if (onboarding.complete) return asked && !hidden;
+  const state = setupState(onboarding);
+  const lost = Boolean(onboarding.setup_done_at) && !(state?.telegram && state.proxy);
+  return lost || !hidden;
 }

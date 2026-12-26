@@ -178,3 +178,13 @@ def test_an_app_that_is_starting_or_too_busy_to_answer_is_not_called_another_pro
     assert 'if "%HEALTH_HTTP%"=="200" goto :eof' in whose, "it answered after all"
     assert whose.index('=="000"') < whose.index('set "NOT_OURS=1"')
     assert "--max-time" in whose, "a program that never answers must not hold the start"
+
+
+def test_no_question_to_the_health_route_waits_for_ever() -> None:
+    """A program that takes the connection and never answers held the first question, and the
+    start with it: only the second had a limit."""
+    lines = START_BAT.read_text(encoding="utf-8").splitlines()
+    asked = [line for line in lines if "curl.exe" in line and "/api/v1/health" in line]
+    assert len(asked) >= 4
+    for line in asked:
+        assert "--max-time" in line, line

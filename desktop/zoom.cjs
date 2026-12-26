@@ -32,7 +32,8 @@ function zoomFor(input, level) {
   if (input.key === "-" || input.key === "_" || input.code === "NumpadSubtract") {
     return Math.max(SMALLEST, level - STEP);
   }
-  if (input.key === "0" || input.code === "Digit0" || input.code === "Numpad0") return 0;
+  // The number pad's 0 is `key` "0" with NumLock on. Off, it is Insert, and Ctrl+Insert is Copy.
+  if (input.key === "0" || input.code === "Digit0") return 0;
   return null;
 }
 

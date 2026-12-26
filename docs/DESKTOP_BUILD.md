@@ -100,9 +100,10 @@ do not put it in a shared folder or cloud-synced location.
 console holds what never reaches the app's log: a part of the app that could not be loaded, a
 traceback from before the log was set up. A start that does not finish says why in a sentence
 (a part missing or blocked, which on a new install is most often an antivirus; the service
-stopping while it started; no answer within two minutes), with the console's last lines, and
-offers *Open log folder*, *Try again* and *Close*; when the service is still running after two
-minutes, *Keep waiting* comes first. What it said is written down in `desktop.log` beside them,
+stopping while it started; a service that answers with an error, which points to `app.jsonl`; no
+answer within two minutes), with the console's last lines, and offers *Open log folder*, *Try
+again* and *Close*; when the service is still running after two minutes without an answer, or
+its errors had only just begun, *Keep waiting* comes first. What it said is written down in `desktop.log` beside them,
 for a start that left nothing else: a service blocked before it ran, or one that never answered.
 Those files are what support asks for: App settings → Site Settings → Diagnostics shows the data
 folder and the log folder, each to copy, and opens the log folder with `app.jsonl` chosen.
@@ -120,8 +121,11 @@ over an open copy says that background work stops, and that Cancel leaves the ap
 installs nothing; on OK it closes it, and writes the same file if the service was still
 running. Not an install for all users, which the installer makes only over a copy for all users
 when that is chosen again, or with `/allusers`: there Windows' elevated installer closes the
-open copy without the box, through that copy's own uninstaller, and the file goes into the data
-folder of the account that was elevated, which may not be this Windows user's (**D238**).
+open copy without the box, through that copy's own uninstaller, and the file, written only if
+the service was running and that folder exists, goes into the data folder of the account that
+was elevated, which may not be this Windows user's (**D238**). Where PowerShell may not run,
+that uninstaller sees only its own account's programs, and does not close a copy another
+Windows user has open.
 
 The service holds `serve.lock` in that folder while it runs, so a second one cannot start on
 the same data. The lock is the system's and goes with the process however it ends, so the file
@@ -130,7 +134,7 @@ a stopped service leaves behind never keeps the next start from running (**D238*
 **An update keeps a copy of the database before it changes it** (**D241**). The first start
 after an update that brings new migrations writes `data\app.pre-<revision>.db`, the database as
 it was, named for the revision it was at, and only then migrates. One copy is kept at a time;
-the next such update replaces it, and it goes two weeks after it was taken, overwritten first as
+the next such update replaces it, and it goes at the first start once two weeks have passed, overwritten first as
 the backups' plaintext copies are: it is the database as plain as `app.db`, with what was deleted
 since. If a migration fails, that copy is the data from before it, and the log names it
 (`schema.upgrade_failed`). It holds the vault as it was, so a new recovery key is put on it too
@@ -156,9 +160,9 @@ its exact title and passes over one made by `Saba Center.exe`.
 **The window reaches only the app** (**D240**). It has no menu, so nothing appears on Alt and
 there is no *Reload*, and the developer tools cannot be opened on its pages (`devTools` is off
 in the installed app). Ctrl+Plus, Ctrl+Minus and Ctrl+0 still zoom the page, which the window
-does itself. A debugger cannot attach from outside either: Chromium's `--remote-debugging-port`
-and `--remote-debugging-pipe`, which no fuse covers, are taken off the installed app's command
-line as it starts. A page goes only to the app's own address, by a link or by a redirect:
+does itself. Chromium's `--remote-debugging-port` and `--remote-debugging-pipe`, which no fuse
+covers, are taken off the installed app's command line as it starts, so that a debugger should
+find nothing to attach to: read from Electron's sources, not yet tried on a Windows build. A page goes only to the app's own address, by a link or by a redirect:
 somebody else's site opens in the person's own browser, and so does Help's *API reference*,
 which is center.sabamobela.com's: a browser not signed in there is asked to sign in, and taken
 on to the reference after. A page may write to the clipboard, as every copy button does, and is
@@ -276,7 +280,8 @@ folder has been moved aside, so the first run is a first run:
 3. **Download** it. A Save dialog opens, the file is `saba-center-recovery-key.txt` and says
    what it is and to keep it offline, and the line under the key says to move it off the PC.
 4. **Print** it. The print window opens, and the printout is the key and its four lines, with
-   nothing of the app. If no print window opens, the line under the key says so (D244).
+   nothing of the app. Look at the paper: the line under the key only knows when the browser
+   refused to print, not that a page came out (D244).
 5. Close the window before *Continue*: the question is *Your recovery key has not been saved*,
    with Cancel first. Choose *Exit*. Open the app again and sign in:
    *Recovery key not saved* comes before the PIN. *Make a new recovery key*, with the password,

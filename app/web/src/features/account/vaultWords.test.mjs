@@ -31,14 +31,14 @@ test("Lock the vault? says a password opens it again, not a key nobody types any
   // Nobody has typed a vault key to get in since D112: a first-time owner read that locking needs
   // a key they know only as the recovery key, and may never lock, or lock and think they are stuck.
   assert.doesNotMatch(dialog, /vault key/i);
-  assert.match(dialog, /The next sign-in with a password opens it again\./);
+  assert.match(dialog, /An owner's next sign-in with their password opens it again\./);
   assert.match(dialog, /<strong>Everyone<\/strong> is signed out/);
 });
 
 test("on a PC it says what else the lock ends: the kept sign-ins and signing in through the browser", () => {
   const dialog = withoutComments(lockDialog());
   assert.match(dialog, /Anyone kept signed in on this PC signs in in full next time/);
-  assert.match(dialog, /signing in\s+through the browser works again only after a sign-in with a password/);
+  assert.match(dialog, /<em>Sign in with Saba MoBeLa<\/em> works again only after a sign-in with a password/);
   // A server keeps neither (D208 and D210 are a PC's), so it is not told either.
   assert.match(dialog, /\{onAServer \? null : \(/);
 });
@@ -76,10 +76,10 @@ test("My account's card, its dialog and the activity rows say recovery key", () 
   assert.match(card, /title="Your new recovery key"/);
 
   const activity = read("../activity/ActivityPage.tsx");
-  assert.match(activity, /"vault\.unlock_failed": "Wrong recovery key"/);
+  assert.match(activity, /"vault\.unlock_failed": "Wrong recovery key or previous password"/);
   assert.match(activity, /"vault\.recovery_key_replaced": "New recovery key made"/);
   assert.match(activity, /"vault\.recovery_key_saved": "Recovery key said saved"/);
-  assert.match(read("./LoginEventsTable.tsx"), /bad_passphrase: "wrong recovery key"/);
+  assert.match(read("./LoginEventsTable.tsx"), /bad_passphrase: "wrong recovery key or previous password"/);
 });
 
 test("the backup panels say what opens a backup: the recovery key or an owner's password", () => {
@@ -114,4 +114,11 @@ test("every screen that asks for the password again draws the session after a re
     }
   }
   assert.match(read("./LoginEventsTable.tsx"), /password_tries_exhausted: "too many wrong passwords"/);
+});
+
+test("Lock the vault says who opens it again, and names the button as it is drawn", () => {
+  const app = read("../../App.tsx");
+  assert.doesNotMatch(app, /The next sign-in with a password opens it again/);
+  assert.match(app, /An owner's next sign-in with their password opens it again/);
+  assert.match(app, /Sign in with Saba MoBeLa/);
 });

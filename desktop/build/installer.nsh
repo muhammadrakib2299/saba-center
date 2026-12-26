@@ -40,7 +40,9 @@ Var sabaCenterServerRan
 ; resources\backend (desktop/main.cjs). Looked for before anything is closed, since afterwards
 ; nothing is running either way. 0 when it is, as electron-builder's FIND_PROCESS says it, with
 ; the same two ways of looking: PowerShell where it may run, and otherwise tasklist, for this
-; Windows user's processes.
+; Windows user's processes. tasklist knows the program's name and not its folder, so there another
+; copy's server of this user counts as this one's, and the mark is written once too often: an
+; attempt is given back that was not owed, and nothing is lost.
 !macro sabaCenterServerIsRunning _RETURN
   ${if} $IsPowerShellAvailable == 0
     nsExec::Exec `"$PowerShellPath" -C "if ((Get-CimInstance -ClassName Win32_Process | ? {$$_.Path -and $$_.Path -ieq '$INSTDIR\resources\backend\tgsell-backend.exe'}).Count -gt 0) { exit 0 } else { exit 1 }"`

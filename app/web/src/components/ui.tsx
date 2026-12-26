@@ -39,12 +39,15 @@ import { buttonLook, type ButtonVariant } from "./buttonLook";
 import { countryName, isoLabel } from "./countries";
 import { cx } from "./cx";
 import { writeClipboard, type ClipboardWriter } from "./clipboard";
-import { OverlayStack } from "./overlayStack";
+import { outsidePress } from "./outsidePress";
+import { OverlayStack, layerFor } from "./overlayStack";
 import { Flag } from "./flag";
+import { momentLabel } from "./format";
 import * as Icon from "./icons";
 import { ICON } from "./icons";
 import { MarkLoader } from "./motion";
 import { Tooltip } from "./tooltip";
+import { nextThumb, type Thumb } from "./segmentThumb";
 
 export { cx };
 
@@ -1110,6 +1113,14 @@ function spacedNumber(phone: string, dial?: string | null): string {
   return `+${code} ${phone.slice(code.length)}`;
 }
 
+/** The copy button that waits inside a line of a table and shows under the mouse. At its usual
+ *  28px it held the line that tall while nobody could see it: with one in each of the *Number*
+ *  cell's two lines, a row of Inventory was 69px high (`todo.md` §53, 19). A finger still gets
+ *  the whole size. */
+export const COPY_IN_A_LINE =
+  "opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100";
+export const COPY_IN_A_LINE_SIZE = "h-5! w-5! pointer-coarse:h-7! pointer-coarse:w-7!";
+
 export function PhoneCell({
   phone,
   masked,
@@ -1155,8 +1166,8 @@ export function PhoneCell({
         </button>
       </Tooltip>
       {copy && (
-        <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
-          <CopyButton value={`+${phone}`} label="Copy the full number" />
+        <span className={COPY_IN_A_LINE}>
+          <CopyButton value={`+${phone}`} label="Copy the full number" className={COPY_IN_A_LINE_SIZE} />
         </span>
       )}
     </span>
@@ -1251,23 +1262,7 @@ export function CountryCell({
   );
 }
 
-/** `02 Sept 2026` — the day a row happened, unambiguous about the month.
- *
- *  Lived in `features/imports/vocabulary` until the Sales table wanted the same two-line
- *  timestamp; a shared date formatter belongs beside `RelativeTime`, not in a feature folder
- *  another feature has to reach into. */
-export function dayLabel(value: string): string {
-  return new Date(value).toLocaleDateString("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-}
-
-/** `13:59` — 24-hour, because a sale at 01:12 and one at 13:12 are different sales. */
-export function timeLabel(value: string): string {
-  return new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-}
+export { dayLabel, momentLabel, pcTime, timeLabel } from "./format";
 
 export function RelativeTime({ value }: { value: string | null }) {
   if (!value) return <span className="text-faint">never</span>;
@@ -1285,7 +1280,7 @@ export function RelativeTime({ value }: { value: string | null }) {
   const label = span === null ? "just now" : ahead ? `in ${span}` : `${span} ago`;
   // One phrase: a value that wraps (a `Row`, a table cell) breaks around it, never inside it.
   return (
-    <Tooltip tip={then.toLocaleString()}>
+    <Tooltip tip={momentLabel(then)}>
       <span className="whitespace-nowrap">{label}</span>
     </Tooltip>
   );
@@ -1974,12 +1969,15 @@ export function Segmented<T extends string>({
   // arrows move the choice, which is what a segmented control is — not a row of toggles.
   const buttons = useRef(new Map<T, HTMLButtonElement>());
   const group = useRef<HTMLDivElement | null>(null);
+  /** Somebody chose, and the pill has not moved for it yet. */
+  const pressed = useRef(false);
   const current = options.some((option) => option.value === value) ? value : options[0]?.value;
   const onKey = (event: React.KeyboardEvent, index: number) => {
     const next = arrowTo(event.key, index, options.length, "both");
     if (next === null) return;
     event.preventDefault();
     const option = options[next];
+    pressed.current = true;
     onChange(option.value);
     buttons.current.get(option.value)?.focus();
   };
@@ -1990,9 +1988,11 @@ export function Segmented<T extends string>({
      a difference the eye cannot find. It is a solid accent pill now, and one pill: it is drawn
      once, under the buttons, and **slides** to the segment chosen, so the move itself says where
      you went. Measured off the open button after every render that could move it — a count
-     changing its width, the window resizing — and placed without a transition the first time,
-     so a page does not open on a pill sliding in from the left edge. */
-  const [thumb, setThumb] = useState<{ left: number; width: number; moved: boolean } | null>(null);
+     changing its width, the window resizing — and placed without a transition unless a person
+     moved it (`segmentThumb.ts`), so a page does not open on a pill sliding in from the left
+     edge, nor a dialog on one gliding after its answers. */
+  const [thumb, setThumb] = useState<Thumb | null>(null);
+  const placed = useRef<Thumb | null>(null);
   /* The pill marks the open segment, and only an open one. When the value is none of these — a
      filter this bar has no tab for (the Dashboard's 2FA slice, `?ready=true`, a tab whose count
      fell to 0) — nothing is drawn: measured off `current`, which falls back to the first option
@@ -2003,25 +2003,31 @@ export function Segmented<T extends string>({
   const place = useCallback(() => {
     const button = open.current !== undefined ? buttons.current.get(open.current) : undefined;
     if (!button || !group.current) {
+      placed.current = null;
       setThumb(null);
       return;
     }
-    const left = button.offsetLeft;
-    const width = button.offsetWidth;
-    // The same place is the same state, so an unchanged measure re-renders nothing.
-    setThumb((was) =>
-      was && was.left === left && was.width === width ? was : { left, width, moved: was !== null },
-    );
+    const to = { left: button.offsetLeft, width: button.offsetWidth };
+    const next = nextThumb(placed.current, to, pressed.current);
+    if (next === placed.current) return;
+    // Used up by the move it caused, and not before: on a page that keeps its choice in the
+    // address bar the move comes a render or two after the press.
+    pressed.current = false;
+    placed.current = next;
+    setThumb(next);
   }, []);
   // After every render: the choice, or a count beside it, may have moved the open button.
   useLayoutEffect(place);
-  // And when the group itself changes size without a render here — the window, a font.
+  // And when something changes size without a render here: the window, or a font arriving, which
+  // widens the buttons and leaves a group already as wide as its box the size it was.
+  const names = options.map((option) => option.value).join("|");
   useEffect(() => {
     if (typeof ResizeObserver === "undefined" || !group.current) return;
     const observer = new ResizeObserver(place);
     observer.observe(group.current);
+    for (const button of buttons.current.values()) observer.observe(button);
     return () => observer.disconnect();
-  }, [place]);
+  }, [place, names]);
 
   return (
     <div
@@ -2036,7 +2042,7 @@ export function Segmented<T extends string>({
           aria-hidden
           className={cx(
             "absolute top-0.5 bottom-0.5 rounded-control bg-accent",
-            thumb.moved && "transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)]",
+            thumb.slides && "transition-[transform,width] duration-[220ms] ease-[cubic-bezier(0.2,0,0,1)]",
           )}
           style={{ left: 0, width: thumb.width, transform: `translateX(${thumb.left}px)` }}
         />
@@ -2054,7 +2060,10 @@ export function Segmented<T extends string>({
               role="radio"
               aria-checked={active}
               tabIndex={option.value === current ? 0 : -1}
-              onClick={() => onChange(option.value)}
+              onClick={() => {
+                pressed.current = option.value !== value;
+                onChange(option.value);
+              }}
               onKeyDown={(event) => onKey(event, index)}
               className={cx(
                 "press motion-fast relative z-[1] inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-control text-sm font-medium",
@@ -2732,6 +2741,12 @@ const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), ' +
   'textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+/** For the backdrop of a panel or a dialog: what closes it on a click outside (`outsidePress`). */
+export function useOutsidePress(close: () => void) {
+  const began = useRef(false);
+  return outsidePress(began, close);
+}
+
 function useDismiss(onClose: () => void, dismissible = true) {
   const box = useRef<HTMLDivElement | null>(null);
 
@@ -2763,11 +2778,7 @@ function useDismiss(onClose: () => void, dismissible = true) {
 
   useEffect(() => {
     const node = box.current;
-    // One that may not be dismissed still takes the Escape, so nothing under it closes either,
-    // and does nothing with it.
-    const layer = () => {
-      if (dismissibleRef.current) closeRef.current();
-    };
+    const layer = layerFor(() => dismissibleRef.current, () => closeRef.current());
     const release = overlays.push(layer);
 
     const inside = () =>
@@ -2860,6 +2871,7 @@ export function Modal({
   tone?: "danger";
 }) {
   const box = useDismiss(onClose, dismissible);
+  const outside = useOutsidePress(onClose);
   // 480 / 640 / 800 / 960 / 96 vw. Below that width a dialog is simply the window's width.
   const max = {
     sm: "max-w-[480px]",
@@ -2872,7 +2884,7 @@ export function Modal({
   return createPortal(
     <div
       className="scrim-in fixed inset-0 z-50 flex items-center justify-center bg-scrim p-2 sm:p-4"
-      onClick={dismissible ? onClose : undefined}
+      {...(dismissible ? outside : {})}
     >
       <div
         ref={box}
@@ -2972,9 +2984,10 @@ export function Drawer({
   onTab?: (next: string) => void;
 }) {
   const box = useDismiss(onClose);
+  const outside = useOutsidePress(onClose);
   const max = { sm: "max-w-[480px]", md: "max-w-[640px]", lg: "max-w-[800px]" }[width];
   return createPortal(
-    <div className="scrim-in fixed inset-0 z-40 flex justify-end bg-scrim" onClick={onClose}>
+    <div className="scrim-in fixed inset-0 z-40 flex justify-end bg-scrim" {...outside}>
       <aside
         ref={box}
         role="dialog"

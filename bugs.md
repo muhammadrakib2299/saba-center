@@ -5544,6 +5544,7 @@ day. Nine defects, each found on that PC or in what was built to mend the one be
   not offer *Check center again* (`features/profile/fromCenterLead.ts`, six tests beside it).
 - **OPEN, small — a program on the port that speaks no HTTP** is still taken for the app
   starting, and the first question to the health route has no time limit (`todo.md` §41).
+  *2026-12-26:* both questions have five seconds now, so the window no longer hangs on such a program.
 - **OPEN, by its nature — a window opened by a `start.bat` older than today's** still reads the
   new file from the old place, once. Nothing in the new file can reach back into it.
 - **NOT OURS, seen again —** `tests/test_stored_paths_follow_the_renamed_data_folder.py::
@@ -5754,6 +5755,8 @@ The two high ones are fixed, the other two are open.**
   passed, and the process was gone before the next one or two ended, with nothing in Windows' event
   log. Run again, and in both full runs, it did not happen. If the app ever closes by itself when that
   page is opened, look here first: the version can be read without the query (`sys.getwindowsversion`).
+  **RESOLVED 2026-12-26,** without waiting for it to be seen again: nothing asks that query now
+  (`tests/test_the_windows_version_is_read_without_a_query.py`).
 - **OPEN, low — a set-aside number whose own sale still owes a sign-out, and has no exit, can only be
   released by hand.** Left from the review above; a decision, not a slip.
 
@@ -5931,6 +5934,7 @@ edited nothing). Each was reproduced by a test that failed first, then mended; w
 - **OPEN, low — an unfinished pre-scan is one for everybody.** Two tabs, or two operators, who ask
   about the same folder share it, and *Stop* in one ends the other's row. *Stop* pressed while the
   page is still sending its start requests is not acted on.
+  *2026-12-26:* the second half is mended (`manyFolders.startEach`); the shared reading is left on purpose.
 - **RESOLVED — comments that said more than is true,** mended in place: who writes alone during an
   import, and the check of every exit being *the hourly job*, which is switched off as a schedule.
 
@@ -5943,9 +5947,12 @@ edited nothing). Each was reproduced by a test that failed first, then mended; w
   disagree. It mends itself at the next answer that agrees. With a small stock that is seconds, and
   with 40,000 accounts being scanned it is most of the time. The rule is older than this work
   (`inventorySnapshot.js`). The likely mend is one answer that carries both, read in one transaction.
+  **RESOLVED 2026-12-26,** that way: `tests/test_the_stock_and_its_counts_are_of_one_moment.py`.
 - **OPEN, low — a queue whose folders have gone *completes* with nothing.** Seen when the files of
   ten queued folders were deleted under it: each import ended *completed*, 0 found, and History
   shows ten quiet rows. An import that finds none where its pre-scan found thousands could say so.
+  **RESOLVED 2026-12-26:** a folder that has gone fails its import and is named
+  (`tests/test_an_import_whose_folder_has_gone_says_so.py`).
 - **NOT OURS — the live run of 40,000 made-up pairs was cut short at 5,598.** The PC's own daily
   clean-up (`C:\clean_temp.bat`, started at 19:52 and not by this work) empties the temp folder,
   and the made-up deliveries, the scratch copy and its database were in it. 1,070 pairs of the second
@@ -5977,10 +5984,14 @@ same day, at the owner's word; the other two are open.
   data folder,** when it is run with the app closed. It opens the database with `mode=ro`, which did
   that in the first version of `export_books.py`, where the test saw it. Here it is inferred, not
   run. Nothing is lost by it.
-- **OPEN, medium — a test fails on `dev` since the Electron update was merged (#167).**
+  **RESOLVED 2026-12-26:** it was seen to leave them, and leaves nothing now
+  (`tests/test_the_vault_key_check_leaves_nothing_behind.py`).
+- **RESOLVED 2026-12-26, medium — a test fails on `dev` since the Electron update was merged (#167).**
   `tests/test_the_installer_is_built_the_same_way_twice.py::test_an_install_script_is_allowed_at_the_version_the_lock_installs`:
   the lock installs `electron` 45.8.1 and the list of allowed install scripts names 45.5.0. It fails
-  the same way on a clean copy of `240d3312`, so a merge to `main` would stop at it.
+  the same way on a clean copy of `240d3312`, so a merge to `main` would stop at it. *Fix:* the list names 45.8.1.
+  Looked at first, as the pin asks: npm's registry gives the same dependencies as for 45.5.0, no script of its
+  own, and the checksum the lock has.
 
 ## 2026-12-26 — the Inventory page: a number a buyer may have went back on sale, and two wrong counts
 
@@ -6039,9 +6050,16 @@ the real React (23 tests; of the first thirteen, nine failed on the rules as the
 - **RESOLVED, low — with the network off, a note stood in a grey box and was never sent.** *Cause:* react-query
   holds a request back while the browser says there is no network, and the server is on this PC. *Fix:*
   `networkMode: "always"` for every request of the page (`api/queryDefaults.ts`).
-- **OPEN, medium — four tests fail on GitHub, and a merge to `main` stops at them.** Read from the pipeline of
+- **RESOLVED 2026-12-26 here, medium — four tests fail on GitHub, and a merge to `main` stops at them.** The first two
+  were a lock another test had left (mended that evening). The third: the made-up exit asked Linux for a reset in
+  Windows' form, was refused, and stayed silent (`tests/an_exit.py`); shown on Linux, both ways. The fourth is
+  the Electron list. **GitHub itself has not run them again:** it does so for `main` only. Read from the pipeline of
   pull request #174 (run `51891969951`, `a02d2120`), the same four on Python 3.12 and 3.14; 3,748 passed and 16
-  were skipped. Not looked into yet, except the last, which has been open since #167 (2026-12-25):
+  were skipped.
+  *That night:* pull request #175 (run `51958744671`, `2e10106b`) was `dev` as it stood before the last two of the four were
+  mended, and it failed at those two only, on both Pythons; 3,799 passed and 16 were skipped. Their mend is in the commit
+  after it, so **the next merge to `main` is the first that can pass**.
+  The last had been open since #167 (2026-12-25):
   - `tests/test_a_dead_read_is_written_on_the_row.py::test_a_dead_session_is_written_down_and_the_reconnect_is_not_refused`
   - `tests/test_a_dead_read_is_written_on_the_row.py::test_a_network_failure_changes_nothing`
   - `tests/test_an_exit_is_healthy_only_when_telegram_answers_through_it.py::test_an_exit_that_only_opens_a_connection_is_not[resets-the connection broke]`
@@ -6092,6 +6110,206 @@ read in the owner's own Telegram, the rest in `data/logs/app.jsonl`. `app.db` wa
   after `test_a_price_pass_gives_back_an_account_it_could_not_ask.py`, in one process: *in use by something else*. The
   second replaced the whole `close` with one that only fails, so the account's lock was never given back. The app's own
   `close` gives it back when it fails. *Fix:* the test calls the real one first, and checks the lock.
-- **OPEN, low — one *database is locked* gave 22 lines of `jobs.due_failed` in one second** (2026-12-25 16:41). The
-  next minute was fine. The pass goes on with a session that is already broken (`todo.md` §52, 10).
+- **RESOLVED 2026-12-26, low — one *database is locked* gave 22 lines of `jobs.due_failed` in one second** (2026-12-25
+  16:41). The next minute was fine. *Cause:* the pass went on with a session that was already broken. *Fix:* it
+  ends there, and the worker's loop says it once.
 - **NOT OURS — the proxy provider refused five times because the PC's clock was wrong.** It has been put right.
+
+## 2026-12-26, night -- the rest of the Inventory page (`todo.md` §53)
+
+Found on a copy of the app with made-up accounts, listed that morning, and mended one after another. Each has a test
+that failed first. The page was opened again afterwards on the demo copy (`scripts/serve_demo.py`).
+
+- **RESOLVED, high -- *Ready* for a number that every run skips.** Last checked over a week ago it was green and
+  counted. *Fix:* the age is one of the checks (**D267**).
+- **RESOLVED, high -- a number the hub had taken went back on sale with nobody asked.** Its lease ended while it was
+  being offered, and the new lease put it on sale; the buyer may have had its login code. *Fix:* the open offer is
+  asked first. Read before, run now, in a test; the hub is closed.
+- **RESOLVED, medium -- only the page in hand was counted, sorted and filtered** (**D268**).
+- **RESOLVED, medium -- a link opened on *Active* and hid what it was for**; a tab kept filters that mean nothing on
+  it; a tab clicked while a search was being typed was undone.
+- **RESOLVED, medium -- more than 500 ticked rows: refused whole, and nothing done.** *Fix:* sent in parts.
+- **RESOLVED, medium -- the side panel said *ready* for a held number, and *never verified* after a check had passed.**
+- **RESOLVED, medium -- a wait kept its first date.** Telegram's new one was thrown away, and a refused number still
+  said on which day it would be sellable.
+- **RESOLVED, medium -- the search** found nothing for a first and last name together or a number with 00 before it,
+  and took `%`, `_` and the digits inside a word for something else.
+- **RESOLVED, medium -- a sale paid after the buyer had said *wait* stood under *Blocked by buyer*,** and *Paid* was
+  sorted without its corrections.
+- **RESOLVED, low -- *Try a fresh exit* and *Change proxy* were offered for numbers that work,** which are always
+  refused (**D175**), and the answer was a green tick over *0 accounts queued*.
+- **RESOLVED, low -- choosing text with the mouse closed the side panel** when the button was let go past its edge.
+- **RESOLVED, low -- Enter on a button opened a table row** after *j*, and a second click on a heading did nothing.
+- **RESOLVED, low -- words that were not so:** *no buyer wants it* when the prices were only old, *never proved* and
+  *it would dial from this machine* for an account that nothing dials, a buyer's internal name, three ways to write
+  one moment and one of them in UTC.
+- **RESOLVED, low -- the CSV** had no note, buyer, price or date, left the *Worth* filter out, and did not say that
+  it is UTF-8.
+- **RESOLVED, low -- a row was 69 px high** for two copy buttons that nobody could see, and the fixed cells stayed
+  white under the mouse.
+- **RESOLVED, low -- a test of this very work was green by mistake.** Its made-up buyer had no script, so the run
+  stopped for that reason and not for the one asked about. The command that ran it ended in `| tail`, whose exit
+  code is always 0, and that 0 was taken for the test's.
+
+## 2026-12-26, night -- what the first import showed (`todo.md` §52)
+
+Found by following the owner's first import in the log and trying the same on made-up accounts. The reasons are **D269**.
+
+- **RESOLVED, high -- one account could be taken in twice, under two numbers.** `<number> (1).session`, Windows' own
+  copy, was an account with one digit more. *Cause:* the number was every digit in the name, and the `.json` was not
+  asked. *Fix:* marks of a copy are dropped, and a pair that names two numbers is held aside.
+- **RESOLVED, high -- an account that arrived without a proxy was never dialled.** Its check said `no_exit` and nothing
+  followed. *Fix:* the import gives it one from a connected proxy account.
+- **RESOLVED, medium -- a `.zip` that was pre-scanned and not imported stayed unpacked**, its sessions readable. *Fix:* the
+  job `tidy_unpacked` removes it after half an hour, unless it is being read or an import waits for it.
+- **RESOLVED, medium -- proxies read wrongly:** a password with `:` in it was cut, `%3A` in an address was kept as written,
+  *no proxy* written as six nulls sent the pair to quarantine, and an exit with no address was kept.
+- **RESOLVED, medium -- the pre-scan and the import counted differently**: one number in two folders, a dead session sent
+  again, a `.json` that came late.
+- **RESOLVED, medium -- folders more than four down, or that could not be opened, were skipped in silence.**
+- **RESOLVED, medium -- *Scan again* pressed three times queued three checks for every account.** *Fix:* what is queued
+  already is counted, and not queued again.
+- **RESOLVED, low -- a session that could not be read stayed in quarantine** after a good pair for its number had come, and
+  the same half pair sent three times was three rows and three copies.
+- **RESOLVED, low -- a pair whose name holds no number was held aside** although its `.json` has it.
+- **RESOLVED, low -- 3,000 unrelated files were 3,000 warnings.**
+- **RESOLVED, low -- the two halves of one pair in two folders were counted as two taken in.** Found while mending.
+- **RESOLVED, low -- *Future exception was never retrieved* in the log** for a line that dropped while it opened. *Cause:*
+  Telethon keeps the reason for whoever waits on the line, and nobody does. *Fix:* it is looked at once on closing.
+- **RESOLVED, low -- words that were not so:** *your own IP* for an account nothing dials, *right before the hand-over* for
+  what an hourly pass does, and nothing at all about accounts another device is signed in to.
+- **OPEN, the owner's -- the hourly pass signs other devices out** with nobody watching, and *Clear all data* does it
+  whatever the setting says (§52, 1).
+- **RESOLVED the same night, high -- a lone `.session` with no `.json`, copied under another name that looks like a number.**
+  It was written here as open and low, and was neither: see *what two reviews found* below.
+
+## 2026-12-26, night -- what the reviews of 24 and 25 November had left (`todo.md` §27)
+
+The setup, sign-in, recovery key, window and desktop shell reviews left a list of small points. Each was read again
+first: a few were mended already or are right as they are, and `todo.md` says which. The rest are mended. The ones that mattered:
+
+- **RESOLVED, high -- a new recovery key could be made and never shown.** The key was committed, then the backups were
+  wrapped again and an audit line written. When that second commit failed, the answer was an error and the new key was
+  lost, with the old one no longer valid. *Fix:* the key is always given back, and what failed is said beside it.
+- **RESOLVED, high -- an update could destroy the copy it keeps to go back to.** `schema.py` overwrote the old copy first
+  and then failed to delete it when a program held it open. *Fix:* it is moved aside first.
+- **RESOLVED, medium -- a wait asked for by Telegram was filed as one buyer's error,** and the price pass asked the next buyer
+  through the same account. *Fix:* the pass ends, the wait is written on the account, and the worker waits it out.
+- **RESOLVED, medium -- five wrong passwords forgot this PC's sign-in, but not with a second window open.**
+- **RESOLVED, medium -- a sign-in that stood at the vault step for half an hour went on with keys that had run out.**
+- **RESOLVED, medium -- the first sync stayed amber for good** for an account whose buyers tell no balance, and each *Try again*
+  read its chats once more.
+- **RESOLVED, medium -- an hourly price pass was held back** by a first sync that was itself waiting for a scan.
+- **RESOLVED, medium -- a finished setup could be drawn again** when the first read failed, or when a connection dropped while
+  *Ready* was on the screen.
+- **RESOLVED, medium -- a banned Telegram account was told to reconnect,** which cannot work. It says *banned* now.
+- **RESOLVED, medium -- a browser tab with the app's address could be taken for the app's own window,** and lost its frame.
+- **RESOLVED, low -- a phone number and raw arguments** could be read on the console of the installed program. Both are masked.
+- **RESOLVED, low -- words:** one key with three names, *Insert* that reset the zoom with NumLock off, a wrong last answer
+  when a start ran out of time, and documents that promised more than is so.
+
+## 2026-12-26, night -- a large stock, and the small ones beside it (`todo.md` §50, §41, §49, §51)
+
+- **RESOLVED, medium -- *Totals do not reconcile* for as long as the stock moved.** The list and its counts were two
+  requests, of two moments. *Fix:* one answer, read in one snapshot.
+- **RESOLVED, medium -- two imports that met the same new exit: one of them lost the account.** *Cause:* find, then make, with
+  nothing between. *Fix:* the second takes the row the first one made.
+- **RESOLVED, medium -- seven more places failed past 32,766 rows,** the number of values one SQLite question takes: the work
+  that gave up, files set aside, numbers a buyer has, the bell, the Sell overview, a first sync's late answers, the live
+  stream. *Fix:* asked in parts.
+- **RESOLVED, medium -- *Check exits* on a large stock held every hourly pass** (**D271**).
+- **RESOLVED, medium -- a queued folder that had been moved or deleted *completed* with nothing.**
+- **RESOLVED, low -- *Stop*, pressed while the page was still asking, was lost,** and *Watch* threw away what was typed in the folder box.
+- **RESOLVED, low -- the log was not JSON Lines.** A library's warning was written as plain text, 1,183 of them in one night, and its
+  numbers were not masked. Every line is JSON now, and masked.
+- **RESOLVED, low -- a window waited for ever** on a program that holds the app's port and says nothing.
+
+## 2026-12-26, night -- the Imports page (`todo.md` §55, D270)
+
+Found while the page was drawn again. The first is what the owner saw.
+
+- **RESOLVED, medium -- the figures of a batch did not add up.** *41 admitted · 30 sellable now · 5 cloud password · 9 refused*
+  over 50: two are inside the first, and six accounts were in none. *Fix:* parts of one total. `batchWords.test.mjs`.
+- **RESOLVED, medium -- a batch had no name of its own.** `#2` was the row's number, in eight places and two files. *Fix:* the
+  Batch ID. `tests/test_a_batch_is_named_by_five_digits_everywhere.py`.
+- **RESOLVED, low -- of several folders, an empty one was offered as an import,** and would have been a batch of nothing.
+- **RESOLVED, low -- the button that imports was under the list,** past the fold on a laptop.
+- **RESOLVED, low -- the *Change proxy…* switcher's highlight lay over two choices** (`todo.md`, AF4). Measured frame by frame: 15 frames
+  off its button. *Cause:* the dialog chooses its tab again as each of two answers comes in, and the highlight slid after it. *Fix:*
+  it slides for a person's press and is simply there for everything else. 0 frames. `segmentThumb.test.mjs`.
+- **RESOLVED, low -- *going to the hub* on every import while the hub is closed.** It *waits for the hub*, and stands in the history only when
+  the hub refused it.
+- **RESOLVED the same day, made by this work -- *1 set aside* opened an empty list.** The account was frozen, and the new link asked for
+  the ones set aside for no reason. Found by pressing every figure of a batch in a browser. *Fix:* the link names every kind
+  the figure counts, and the server counts *2FA Waiting* by the tab's own rule.
+  `tests/test_a_batchs_figure_opens_as_many_accounts_as_it_says.py`.
+- **RESOLVED the same day, made by this work -- *sold* had the colour of *dead*** in the light theme, where the accent is red.
+- **RESOLVED the same day, made by this work -- the page's types did not know `batch_id`,** which the server now sends with a batch and
+  its report. Nothing was wrong on the screen: the page makes the same ID from the row's number. The whole suite found it
+  (`tests/test_the_screens_and_the_server_agree.py`).
+- **RESOLVED -- two older tests still held what had been changed on purpose** (a banned account told to reconnect, a wait filed as a
+  buyer's error). The whole suite found them; the files run by hand had not. Both say the new rule now.
+- **RESOLVED -- the demo copy (`scripts/serve_demo.py`) could not pre-scan.** Its stand-in for the exit check had not followed the
+  real one's arguments.
+
+## 2026-12-26, night -- what two reviews found before the push (`todo.md` §56)
+
+Two readers who had not written it: one read the whole change, one read sign-in, the vault and the log. 19 findings, each tried on
+made-up accounts first. 16 are mended, each with a test that failed first; what is left stands at the end.
+
+**The import and the stock**
+
+- **RESOLVED, high, made by this change -- a copy of a session became a second account and was dialled while the first was open.**
+  `<number>_1.session` beside its pair, with no `.json`, was a number with one digit more. Until this change it had no exit, so
+  nothing dialled it; now it was given one. Telegram revokes a session it sees in use from two places. **D269** said that a
+  session is held once, and nothing did it. *Fix:* the key is asked. `tests/test_a_copy_of_a_session_is_never_a_second_account.py`.
+- **RESOLVED, high, made by this change -- the copy took the pair's place.** `<number> (1).session` comes before
+  `<number>.session` in a list of names, and both are one number now. The copy was taken in and the pair was *already in
+  inventory*: its cloud password and its exit were dropped, and Telegram was asked for a seven-day reset of a password
+  that lay in the folder. *Fix:* whole pairs first.
+- **RESOLVED, medium -- a lone copy of a number in 2FA Waiting took it out of there,** as if it had been registered anew.
+- **RESOLVED, medium -- a pair held aside was closed by another account's session.** Its row went when any good pair came for the
+  number, and its session was nowhere in stock. *Fix:* only the same key closes it.
+- **RESOLVED, medium -- the report promised a 7-day reset to every number in 2FA Waiting,** and *Every account signs in* over
+  accounts nobody had asked. *Fix:* `twofa_reset` counts those a reset is coming for.
+- **RESOLVED, medium, older; found on the way -- numbers no reset can be asked for held up all the others.** The hourly pass takes the 25
+  oldest in 2FA Waiting. Those never proved to sign in, or with no exit, are refused and stay, so 25 of them were every pass. *Fix:* they
+  come last. `tests/test_numbers_no_reset_can_be_asked_for_do_not_hold_up_the_others.py`.
+- **RESOLVED, low -- the chats of an account that the import gave its exit were never read.**
+- **RESOLVED, low -- *Refresh* beside one buyer's prices met Telegram's wait and did not write it on the account.**
+- **RESOLVED, low -- *no longer here* in the history for pairs that wait for a person.** They are *held aside* now.
+- **RESOLVED, low -- one press of a key was taken by two lists** on a page that has two.
+- **RESOLVED, low -- of two proxies for one number in a file, the pre-scan and the refresh took different ones.**
+
+**Sign-in, the vault and the log**
+
+- **RESOLVED, high -- five wrong PINs at a locked screen cost the session and nothing else.** The fifth is to take this PC's copy of the
+  vault's key too, and each is to be written down. Both were done in the request's transaction, and a wrong PIN ends in an
+  error, which takes the transaction back. One click on *Allow* in the browser bought five more, again and again, and no row
+  said that anybody had tried. *Fix:* committed before it is refused, and the window's kept sign-in goes too.
+  `tests/test_what_five_wrong_pins_cost_is_not_taken_back.py`.
+- **RESOLVED, medium -- *the old key's row is gone* was said while it was still in the file.** A read that began before the rebuild holds the
+  old pages in place, and only a writer was asked about. *Fix:* the dialog says so then too.
+- **RESOLVED, medium -- a new recovery key could be kept in plain letters for a day.** A request sent with an `Idempotency-Key` had its
+  answer written down for a repeat, this one among them, and into each backup of that day. The app's own page does not send
+  that header. *Fix:* an answer marked `no-store` is not kept, and the repeat is told that it was done.
+- **RESOLVED, medium -- a copy of the database that a stopped update left (`app.pre-….db.part`) was passed over by a new recovery key**
+  in silence, and still opened with the old one. *Fix:* it is brought under the new key, or named.
+- **RESOLVED, medium -- a phone number was whole in the log** when a letter or `_` stood beside it, or when it was written with spaces.
+  `tests/test_a_number_in_the_log_is_masked_however_it_is_written.py`.
+- **RESOLVED, low -- the old recovery key, typed while a new one was being made, marked the new one as saved.**
+- **RESOLVED, low -- *five minutes* in the security notes for a sign-in that waits half an hour.**
+
+**Left**
+
+- **OPEN, high, the owner's; older, found on the way -- numbers the registrator marked *protected* wait in 2FA Waiting for a reset that nothing
+  starts.** They are not dialled, by the owner's rule of 2026-10-07, and a reset is asked for only where the session has proved
+  itself. Pressing *Check* on each is the way out today. Only the report's words are mended (`todo.md` §56.1).
+- **OPEN, medium, the owner's -- PINs are counted per session.** Four wrong ones, *Sign out*, *Allow* in the browser, four more: the fifth
+  never comes. Each round needs a click in a browser that is signed in at the website, and now leaves its rows. Counted on the
+  person, somebody else's wrong PINs could shut the owner out, so it is a decision first (§56.2).
+- **OPEN, medium; the same before this change -- two whole pairs with one session, each with a `.json` that names a number of its own,** are two
+  accounts, and both can be open at once. Nothing in the names shows it: it needs a mark of the key on each account (§56.3).
+- **OPEN, low -- a folder imported again takes its open quarantine rows along to the newer batch,** and the older one counts them no more.
+- **OPEN, low -- a sign-in given up at the vault step stays signed in at the website** until it runs out. Ending it means asking the
+  server, which is closed.

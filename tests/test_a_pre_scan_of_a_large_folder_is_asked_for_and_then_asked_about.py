@@ -24,6 +24,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 import pytest
+from a_pair import key_of
 from fastapi.testclient import TestClient
 
 from app.server.api.schemas import ImportBatchRequest
@@ -75,9 +76,9 @@ def forge_pair(folder: Path, phone: str, **sidecar) -> None:
     )
     con.execute("CREATE TABLE version (version INTEGER)")
     con.execute("INSERT INTO version VALUES (7)")
-    con.execute(
-        "INSERT INTO sessions VALUES (2, '149.154.167.51', 443, ?, NULL)", (bytes(range(256)),)
-    )
+    # A key of its own for each number, as real sessions have: two files with one key are one
+    # session, and the second of them is not taken in.
+    con.execute("INSERT INTO sessions VALUES (2, '149.154.167.51', 443, ?, NULL)", (key_of(phone),))
     con.commit()
     con.close()
     (folder / f"{phone}.json").write_text(json.dumps({"phone": phone, **SIDECAR, **sidecar}))

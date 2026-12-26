@@ -20,12 +20,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import Select, and_, case, exists, false, func, or_, select
 from sqlalchemy.orm import Session
 
-from ..domain.states import Availability, Capacity, Liveness, TaskState
+from ..domain.states import AccountDisposition, Availability, Capacity, Liveness, TaskState
 from ..infra.db import in_parts
 from ..infra.models import Account, Buyer, BuyerCountryPrice, CountryCapacity, Proxy, Task
 from ..infra.telegram import VerifyOutcome
@@ -150,6 +150,14 @@ def _proxies_of(session: Session, accounts: Iterable[Account]) -> dict[int, Prox
     }
 
 
+def checked_since(now: datetime) -> datetime:
+    """Before this moment a last check is too old to sell on — the run's own rule
+    (``selling.stop_for``), and the same setting."""
+    from . import app_settings
+
+    return now - timedelta(days=int(app_settings.value("verification_stale_days")))
+
+
 def for_account(
     session: Session,
     account: Account,
@@ -159,9 +167,10 @@ def for_account(
     spent: dict[int, set[int]] | None = None,
     clears: dict[str, str] | None = None,
     proxies: dict[int, Proxy] | None = None,
+    since: datetime | None = None,
     now=None,
 ) -> Readiness:
-    """The seven checks for one account, in the order worth fixing them — eight while new
+    """The checks for one account, in the order worth fixing them — one more while new
     stock is cleared automatically (§261).
 
     ``clears`` is :func:`scrubbing.open_clears_for` over the page, taken once by the batch
@@ -177,6 +186,7 @@ def for_account(
     from ..infra.db import utcnow
 
     now = now or utcnow()
+    since = since or checked_since(now)
     prices = _price_index(session) if prices is None else prices
     full = _full_pairs(session, now) if full is None else full
     spent = _spent_index(session, [account]) if spent is None else spent
@@ -204,7 +214,7 @@ def for_account(
     else:
         proxy = session.get(Proxy, account.proxy_id)
     if proxy is None:
-        exit_ok, exit_detail = False, "no exit configured — it would dial from your own IP"
+        exit_ok, exit_detail = False, "no exit — nothing dials it until it has one"
     elif proxy.health == "ok":
         exit_ok, exit_detail = True, f"{proxy.host}:{proxy.port} reachable"
     elif proxy.last_code == NOT_CONNECTED:
@@ -269,6 +279,23 @@ def for_account(
         }[account.liveness]
     report.checks.append(Check("alive", "Signs in", alive, alive_detail))
 
+    # 3a. And was that lately enough? A run passes over a number whose last check is older than
+    #     the setting (`selling.stop_for`), and nothing checks one by itself (**D175**): it was
+    #     green here, and in no run, until somebody guessed (todo.md §53, 3). Only when it is the
+    #     answer: a number that does not sign in is told that, and not how long ago it was asked.
+    if alive and (account.last_verified_at is None or account.last_verified_at < since):
+        days = (now - since).days
+        report.checks.append(
+            Check(
+                "stale",
+                "Last check",
+                False,
+                f"last verified over {days} days ago — verify it again"
+                if account.last_verified_at is not None
+                else "no check is on record — verify it",
+            )
+        )
+
     # 3b. Is anyone else signed in? This is what a refused sale actually looks like.
     #
     # A buyer will not credit an account it cannot take sole possession of, and says so in
@@ -291,9 +318,10 @@ def for_account(
         sessions_ok = True
         sessions_detail = "no other sessions at the last check"
     else:
-        # D57: with the policy on, the other devices are signed out right before the
-        # hand-over, so a shared account is only *not ready* while Telegram would refuse
-        # that — the day after our session was created has not come yet.
+        # D57: with the policy on, the other devices are signed out by the hourly pass, or
+        # right before the hand-over if that comes first. So a shared account is only *not
+        # ready* while Telegram would refuse that — the day after our session was created has
+        # not come yet.
         from . import possession
 
         endable = possession.endable_at(account, now=now)
@@ -304,8 +332,8 @@ def for_account(
         if possession.policy_on() and endable is None:
             sessions_ok = True
             sessions_detail = (
-                f"{others} other {device} signed in — signed out right before the number "
-                "is handed over"
+                f"{others} other {device} signed in — signed out within the hour, or right "
+                "before the number is handed over"
             )
         elif possession.policy_on():
             sessions_ok = possession.shared_allowed()
@@ -472,6 +500,31 @@ def for_account(
     return report
 
 
+def for_sale(account: Account) -> str | None:
+    """Why a number is not for sale at all, or nothing when it is.
+
+    The checks above ask whether a number *could* be sold. For one account's own panel that is not
+    enough: a number that is held passed them all, and the panel said *ready*, with a best price.
+    Selling by hand asks the checks alone, because a held number can be sold by hand.
+    """
+    match account.availability:
+        case Availability.HELD:
+            return "held back — a person has to say what became of it"
+        case Availability.OFFERED:
+            return "a run or a sale by hand has it now"
+        case Availability.SOLD:
+            return "sold"
+        case Availability.LOCKED_2FA:
+            return "waiting for its cloud password to be removed"
+        case Availability.QUARANTINED if account.disposition is AccountDisposition.WAITING:
+            return "waiting, until its date"
+        case Availability.QUARANTINED if account.disposition is not None:
+            return f"filed as {account.disposition.value}"
+        case Availability.QUARANTINED:
+            return "set aside"
+    return None
+
+
 @dataclass
 class ReadinessSummary:
     total: int = 0
@@ -503,6 +556,7 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
     spent = _spent_index(session, judged)
     clears = _clears(session, judged)
     proxies = _proxies_of(session, judged)
+    since = checked_since(now)
     out: dict[int, tuple[bool, str | None]] = {}
     for account in accounts:
         if account.availability is not Availability.SELLABLE:
@@ -516,6 +570,7 @@ def evaluate(session: Session, accounts: list[Account]) -> dict[int, tuple[bool,
             spent=spent,
             clears=clears,
             proxies=proxies,
+            since=since,
             now=now,
         )
         out[account.id] = (report.ready, report.blocker.key if report.blocker else None)
@@ -555,6 +610,7 @@ _SIGNATURE = (
     "waiting",
     "liveness",
     "unreachable",
+    "too_old",
     "others",
     "password",
     "password_held",
@@ -588,6 +644,7 @@ def _signature(now: datetime, *, clearing: bool) -> tuple:
     from .selling import seen_by_a_buyer
 
     held_until = now - RESET_ALLOWED_AFTER
+    since = checked_since(now)
     open_clear = exists().where(
         Task.kind == "scrub_account",
         Task.account_id == Account.id,
@@ -608,6 +665,8 @@ def _signature(now: datetime, *, clearing: bool) -> tuple:
         # 3. alive — the verdict, and whether the last dial reached Telegram.
         Account.liveness,
         func.coalesce(Account.verify_result, "") == VerifyOutcome.UNREACHABLE.value,
+        # 3a. stale — the last check is older than a run accepts (`checked_since`).
+        or_(Account.last_verified_at.is_(None), Account.last_verified_at < since),
         # 3b. other sessions — none known, some that can be signed out now, or some that
         #     Telegram will not let this session end yet (`possession.endable_at`).
         case(
@@ -643,6 +702,7 @@ class _Judge:
         self.now = now
         self.prices = _price_index(session)
         self.full = _full_pairs(session, now)
+        self.since = checked_since(now)
 
     def of(
         self,
@@ -660,6 +720,7 @@ class _Judge:
             spent=spent,
             clears=clears,
             proxies=proxies,
+            since=self.since,
             now=self.now,
         )
         if report.ready:
@@ -817,7 +878,7 @@ def verdicts_of(
 def summarise(
     session: Session, accounts: list[Account] | None = None, *, scope: Scope | None = None
 ) -> ReadinessSummary:
-    """The same seven checks across a set of accounts, counting only the first failure.
+    """The same checks across a set of accounts, counting only the first failure.
 
     Counting every failure would say "28 need verifying, 28 need an exit" about the same 28
     accounts and hide the fact that one fix clears both.
@@ -851,6 +912,7 @@ def summarise(
     spent = _spent_index(session, judged)
     clears = _clears(session, judged)
     proxies = _proxies_of(session, judged)
+    since = checked_since(now)
 
     out = ReadinessSummary(total=len(accounts))
     for account in accounts:
@@ -875,6 +937,7 @@ def summarise(
             spent=spent,
             clears=clears,
             proxies=proxies,
+            since=since,
             now=now,
         )
         if report.ready:

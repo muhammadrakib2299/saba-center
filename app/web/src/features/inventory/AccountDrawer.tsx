@@ -45,6 +45,7 @@ import {
   type AccountSummary,
   type ConversationScan,
 } from "../../api/client";
+import { batchId } from "../../components/batchId";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
@@ -63,16 +64,20 @@ import {
   dayLabel,
   downloadFile,
   money,
+  pcTime,
   problemOf,
   textareaClass,
   timeLabel,
 } from "../../components/ui";
+import { momentLabel } from "../../components/format";
 import { ActionRow, DevicesRow, ExitRow } from "./AccountActions";
 import { accountEventWords } from "./accountEvents";
 import { useLoginCode } from "./useLoginCode";
 import { cursorAtTheEnd, notSaved, showNote, useNoteDraft } from "./useNoteDraft";
 import { FROZEN_STATUS } from "./frozenCopy";
 import { sessionWords } from "./accountWords";
+import { verifyWords } from "./verifyWords";
+import { useBuyerName } from "../../api/useBuyerName";
 import { SourceCell, VerifiedPill, WhenCell, Window, type SaleLike } from "../../components/sale";
 import { Tooltip } from "../../components/tooltip";
 import { shownHere } from "../account/onAServer";
@@ -342,7 +347,7 @@ export function AccountDrawer({
         <div className="space-y-5 p-4">
           {data.held_reason && (
             <Callout tone="warn" compact>
-              Held: {data.held_reason}
+              Held: {pcTime(data.held_reason)}
             </Callout>
           )}
 
@@ -447,7 +452,9 @@ export function AccountDrawer({
                 )}
                 <Row label="Last proved">
                   <RelativeTime value={data.last_verified_at} />
-                  {data.verify_result && <span className="ml-2 text-muted">{data.verify_result}</span>}
+                  {data.verify_result && (
+                    <span className="ml-2 text-muted">{verifyWords(data.verify_result)}</span>
+                  )}
                   {data.is_stale && data.last_verified_at && <span className="ml-2 text-warn">stale</span>}
                 </Row>
               </Section>
@@ -496,7 +503,7 @@ export function AccountDrawer({
                       <RelativeTime value={data.imported_at} />
                       {data.import_id && (
                         <span className="rounded-sm border border-line bg-sunken px-1.5 py-0.5 font-mono text-2xs text-muted">
-                          #{data.import_id}
+                          Batch {batchId(data.import_id)}
                         </span>
                       )}
                     </div>
@@ -544,7 +551,7 @@ export function AccountDrawer({
                           {event.from_state ? `${event.from_state} → ` : ""}
                           {event.to_state ?? ""}
                           {typeof event.detail?.reason === "string" && (
-                            <span className="ml-1.5 text-faint">— {event.detail.reason}</span>
+                            <span className="ml-1.5 text-faint">— {pcTime(event.detail.reason)}</span>
                           )}
                         </span>
                         <span className="ml-auto shrink-0 text-xs text-faint">{event.actor}</span>
@@ -626,7 +633,7 @@ function Avatar({
   const status = !account.photo_at
     ? "Never looked inside — verify to fetch the photo and the chat counts"
     : account.has_photo
-      ? `Profile photo, taken ${new Date(account.photo_at).toLocaleString()}`
+      ? `Profile photo, taken ${momentLabel(account.photo_at)}`
       : "This account has no profile photo";
   const initials = name
     .split(" ")
@@ -1298,9 +1305,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-/** "Can I sell this one?" — the six facts, gathered.
+/** "Can I sell this one?" — the facts, gathered.
  *
- *  They already existed, in six different places: the verify result, the sidecar's API
+ *  They already existed, each in a place of its own: the verify result, the sidecar's API
  *  credentials, the exit's health, the R2 2FA gap, the country, and whether any buyer is
  *  paying for that country today. Reading them one at a time is how a blocker goes unnoticed.
  *  Nothing is dialled here; every line is a fact an earlier step recorded. */
@@ -1309,6 +1316,7 @@ function ReadinessSection({ phone }: { phone: string }) {
     queryKey: ["account-readiness", phone],
     queryFn: () => api.accountReadiness(phone),
   });
+  const buyerName = useBuyerName();
   const data = readiness.data;
   if (!data) return null;
 
@@ -1319,12 +1327,12 @@ function ReadinessSection({ phone }: { phone: string }) {
           size="sm"
           kind="plain"
           dot
-          tone={data.ready ? "good" : "warn"}
-          value={data.ready ? "ready" : "not yet"}
+          tone={data.ready ? "good" : data.blocker === "for_sale" ? "neutral" : "warn"}
+          value={data.ready ? "ready" : data.blocker === "for_sale" ? "not for sale" : "not yet"}
         />
         {data.ready && data.best_buyer && (
           <span className="text-muted">
-            best price {money(data.best_price_cents)} at {data.best_buyer}
+            best price {money(data.best_price_cents)} at {buyerName(data.best_buyer)}
           </span>
         )}
       </div>
@@ -1334,13 +1342,13 @@ function ReadinessSection({ phone }: { phone: string }) {
 }
 
 /**
- * The seven checks, with the passing ones out of the way.
+ * The checks, with the passing ones out of the way.
  *
- * Every one was drawn, every time. On a healthy account that is seven rows of green ticks
+ * Every one was drawn, every time. On a healthy account that is a row of green ticks for each,
  * saying what the `ready` pill directly above them already said, and the one row that
  * matters on an unhealthy one has to be found among them. Failures are listed; passes
  * collapse to a line that can be opened, because the answer to "why is this fine?" is worth
- * having and is not worth seven rows by default.
+ * having and is not worth a row for each check by default.
  */
 function ReadinessChecks({
   checks,
@@ -1359,10 +1367,11 @@ function ReadinessChecks({
       </span>
       <span className="w-[104px] shrink-0 text-muted">{check.label}</span>
       <span className={cx("min-w-0 flex-1", check.ok ? "text-faint" : "text-ink")}>
-        {check.detail}
+        {pcTime(check.detail)}
       </span>
-      {/* The first failure is the one to act on — the rest are often downstream of it. */}
-      {check.key === blocker && (
+      {/* The first failure is the one to act on — the rest are often downstream of it. Not
+          for sale is a state and not a fault: there is nothing to fix about a sold number. */}
+      {check.key === blocker && blocker !== "for_sale" && (
         <span className="shrink-0 text-xs font-semibold text-warn">fix this first</span>
       )}
     </div>
@@ -1426,7 +1435,7 @@ function asMoment(key: string, value: unknown): string | null {
   if (typeof value !== "number" || !TIME_KEY.test(key)) return null;
   if (value < EPOCH_FLOOR || value > EPOCH_CEIL) return null;
   const date = new Date(value * 1000);
-  return Number.isNaN(date.getTime()) ? null : date.toLocaleString("en-GB");
+  return Number.isNaN(date.getTime()) ? null : momentLabel(date);
 }
 
 function fileValue(key: string, value: unknown): ReactNode {

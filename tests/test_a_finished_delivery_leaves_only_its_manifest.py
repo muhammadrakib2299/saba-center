@@ -197,3 +197,32 @@ def test_the_operators_own_folder_is_never_tidied(client, tmp_path):
     assert folder.is_dir()
     assert sorted(p.name for p in folder.iterdir()) == ["19998887776.json", "19998887776.session"]
     assert incoming_deliveries.tidy_staged_source(folder) is False
+
+
+def test_a_folder_explorer_will_not_show_is_said_with_where_it_is(tmp_path, monkeypatch):
+    """It was an unhandled 500, and the answer's ``opened`` could only ever be true."""
+    from app.server.api.routes.imports import open_import_folder
+    from app.server.domain.errors import ConflictError
+    from app.server.schema import ensure_schema
+
+    ensure_schema()
+    with session_scope() as session:
+        run = ImportRun(source_path=str(tmp_path))
+        session.add(run)
+        session.flush()
+        shown = []
+        monkeypatch.setattr(importing, "reveal_in_file_manager", shown.append)
+        assert open_import_folder(run.id, session=session, actor="operator") == {
+            "import_id": run.id,
+            "path": str(tmp_path),
+        }
+        assert shown == [tmp_path]
+
+        def refuses(_path):
+            raise PermissionError(13, "Access is denied")
+
+        monkeypatch.setattr(importing, "reveal_in_file_manager", refuses)
+        with pytest.raises(ConflictError) as said:
+            open_import_folder(run.id, session=session, actor="operator")
+    assert said.value.code == "import.folder_not_shown"
+    assert str(tmp_path) in str(said.value) and "Access is denied" in str(said.value)

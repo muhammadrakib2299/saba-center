@@ -32,6 +32,8 @@ test("the number pad's plus and minus do the same", () => {
 test("Ctrl+0 is the size the page was made for, from the 0 above the letters or the number pad", () => {
   assert.equal(zoomFor(ctrl("0", { code: "Digit0" }), 3), 0);
   assert.equal(zoomFor(ctrl("0", { code: "Numpad0" }), -2), 0);
+  // NumLock off, that key is Insert, and Ctrl+Insert is Copy: the page's, not the zoom's.
+  assert.equal(zoomFor(ctrl("Insert", { code: "Numpad0" }), 2), null);
   // A layout that types another character on that key, as French does.
   assert.equal(zoomFor(ctrl("à", { code: "Digit0" }), 1.5), 0);
 });

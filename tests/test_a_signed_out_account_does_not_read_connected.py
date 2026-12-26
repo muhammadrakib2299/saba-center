@@ -113,7 +113,12 @@ async def test_the_pass_that_meets_it_writes_it_down_once(env, reader: str, outc
 
     row = _row(env)
     assert row.authorized is False, "the card still reads connected"
-    assert "reconnect" in (row.last_error or "").lower()
+    said = (row.last_error or "").lower()
+    if outcome is VerifyOutcome.BANNED:
+        # A ban is not mended by signing in again, so it is never told to (2026-12-26).
+        assert "banned" in said and "reconnect" not in said
+    else:
+        assert "reconnect" in said
     with env["sf"]() as session:
         filed = session.scalars(
             select(AuditEvent).where(AuditEvent.action == "seller.deauthorized")

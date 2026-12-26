@@ -111,6 +111,8 @@ import {
   keyInAnswer,
   savedRefusal,
   unsavedKeyLead,
+  whatTheOldKeyStillOpens,
+  type MadeKey,
   type ShownKey,
 } from "./recoveryKey";
 import {
@@ -185,7 +187,7 @@ export function Gate({ children }: { children: ReactNode }) {
   // The recovery key of a vault the first run just made, held on screen until the person says
   // it is saved — the session has signed in by then, and would otherwise draw the app over it.
   // Or a new one, made at the gate for a key nobody said was saved (`keyReplaces`, D244).
-  const [recoveryKey, setRecoveryKey] = useState<ShownKey | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState<MadeKey | null>(null);
   const [keyReplaces, setKeyReplaces] = useState(false);
   // Whether this person has been asked about an unsaved recovery key since they came in, or let
   // into the app (D244, `gateFace`): asked once each time, and never pulled over the app.
@@ -318,6 +320,7 @@ export function Gate({ children }: { children: ReactNode }) {
         madeAt={recoveryKey.madeAt}
         onAServer={state.on_a_server === true}
         replaces={keyReplaces}
+        oldKey={recoveryKey.oldKey}
         onDone={(next) => {
           // The answer is the session with nothing left to ask: seeded, so the next face draws
           // at once rather than a question about the key that has just been saved.
@@ -394,6 +397,7 @@ export function Gate({ children }: { children: ReactNode }) {
           resetUrl={state.password_reset_url ?? null}
           local={state.local_mode === true ? localFace(state.users_exist) : null}
           initialEmail={ended?.email ?? ""}
+          onBegin={() => setVaultStep(null)}
           notice={
             ended
               ? { text: ended.text, tone: "info" }
@@ -411,11 +415,13 @@ export function Gate({ children }: { children: ReactNode }) {
       return (
         <UnsavedKeyScreen
           madeAt={state.recovery_key_unsaved ?? null}
+          place={thisPlace(state.on_a_server)}
           onMade={(made) => {
             setKeyReplaces(true);
             setRecoveryKey(made);
           }}
           onSaid={(next) => queryClient.setQueryData(["session"], next)}
+          onLater={() => setKeyAsked(true)}
         />
       );
     case "set-pin":
@@ -528,6 +534,7 @@ function SignInScreen({
   local = null,
   initialEmail = "",
   notice = null,
+  onBegin,
 }: {
   onIdentity: (value: string) => void;
   onCreated: (made: ShownKey) => void;
@@ -551,6 +558,8 @@ function SignInScreen({
   local?: LocalFace | null;
   initialEmail?: string;
   notice?: SigninNotice | null;
+  /** A new sign-in has begun: what is said of the last one goes. */
+  onBegin?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [stage, setStage] = useState<"account" | "code">("account");
@@ -590,6 +599,7 @@ function SignInScreen({
 
   const checkPassword = useMutation({
     mutationFn: () => api.login(email.trim(), password, undefined, remember),
+    onMutate: () => onBegin?.(),
     onSuccess: (result: Session) => {
       if (result.code_required) {
         setError(null);
@@ -657,6 +667,9 @@ function SignInScreen({
   // A refusal that is not about the code stands above the cells, as what it is: one no code
   // changes, and a PC set up anew, whose next code signs it in. The rest under them.
   const above = codeProblem?.kind === "final" || codeProblem?.kind === "new-code" ? codeProblem : null;
+  // Nothing a code can change: the keyboard and the first button go to the way that is left. They
+  // stayed on the cells, and each code typed there was one more refused sign-in (SI2).
+  const final = above?.kind === "final";
   const under = codeProblem && !above ? codeProblem.text : null;
 
   if (browser && (viaBrowser.phase === "waiting" || viaBrowser.phase === "claiming")) {
@@ -688,7 +701,7 @@ function SignInScreen({
         {above?.kind === "final" ? (
           <div className="mt-4 space-y-2">
             <GateError error={above.text} />
-            <Button variant="link" size="sm" onClick={useAnother}>
+            <Button variant="primary" autoFocus onClick={useAnother}>
               Use another account
             </Button>
           </div>
@@ -716,13 +729,21 @@ function SignInScreen({
                 setCode(next);
               }}
               onComplete={submitCode}
-              autoFocus
+              autoFocus={!final}
               autoComplete="one-time-code"
               invalid={codeProblem?.cellsInvalid === true}
             />
           </Field>
           <GateError error={under} />
-          <Button variant="primary" size="xl" bar className="mt-2" type="submit" loading={signIn.isPending}>
+          <Button
+            variant={final ? "secondary" : "primary"}
+            size="xl"
+            bar
+            className="mt-2"
+            type="submit"
+            disabled={final && !code}
+            loading={signIn.isPending}
+          >
             Sign in
             <Icon.ArrowRight size={16} {...ICON} />
           </Button>
@@ -731,6 +752,7 @@ function SignInScreen({
     );
   }
 
+  const emailWrong = missingNow?.tone === "bad" && missingNow.field === "email" ? missingNow.text : null;
   return (
     <JourneyFrame
       step="signin"
@@ -741,7 +763,7 @@ function SignInScreen({
         local ? (
           <JourneyHelp tip={local.help} />
         ) : (
-          <JourneyHelp tip={browser ? BROWSER_HELP : signinHelp(initialised)} />
+          <JourneyHelp tip={browser ? BROWSER_HELP : signinHelp(initialised, place)} />
         )
       }
       footer={local ? <span>{local.foot}</span> : <AccessFooter />}
@@ -839,7 +861,7 @@ function SignInScreen({
           checkPassword.mutate();
         }}
       >
-        <Field label="Email address">
+        <Field label="Email address" error={emailWrong}>
           <input
             ref={emailField}
             // Where the first button is the hand-off or the browser, the form does not take the
@@ -943,7 +965,7 @@ function SignInScreen({
         <GateError
           error={
             error ??
-            (missingNow?.tone === "bad" ? missingNow.text : null) ??
+            (missingNow?.tone === "bad" && !emailWrong ? missingNow.text : null) ??
             (repeatNow?.tone === "bad" ? repeatNow.text : null)
           }
         />
@@ -1630,6 +1652,7 @@ export function RecoveryKeyScreen({
   madeAt,
   onAServer = false,
   replaces = false,
+  oldKey = [],
   onDone,
 }: {
   recoveryKey: string;
@@ -1639,6 +1662,8 @@ export function RecoveryKeyScreen({
   onAServer?: boolean;
   /** A new key made at the gate, in place of one nobody said was saved (D244). */
   replaces?: boolean;
+  /** What the key it replaces still opens, in sentences. */
+  oldKey?: string[];
   /** The session the server answered with, or `null` when the session ended meanwhile. */
   onDone: (session: Session | null) => void;
 }) {
@@ -1688,6 +1713,12 @@ export function RecoveryKeyScreen({
             </span>
           ) : null}
         </Callout>
+        {/* What My account's dialog says under a new key: what the old one still opens (A3). */}
+        {oldKey.map((line) => (
+          <p key={line} className="break-words text-sm text-muted">
+            {line}
+          </p>
+        ))}
         <Checkbox
           inputRef={box}
           checked={saved}
@@ -1744,13 +1775,20 @@ export function RecoveryKeyScreen({
  */
 function UnsavedKeyScreen({
   madeAt,
+  place,
   onMade,
   onSaid,
+  onLater,
 }: {
   /** `recovery_key_unsaved`: when the key asked about was made. */
   madeAt: string | null;
-  onMade: (made: ShownKey) => void;
+  /** `thisPlace`'s word: where the old key's copies are. */
+  place: string;
+  onMade: (made: MadeKey) => void;
   onSaid: (session: Session) => void;
+  /** Into the app without an answer. The key may be another owner's, and somebody who came in
+   *  through the browser has no password here to make a new one with; *My account* keeps asking. */
+  onLater: () => void;
 }) {
   const queryClient = useQueryClient();
   const [password, setPassword] = useState("");
@@ -1761,7 +1799,11 @@ function UnsavedKeyScreen({
     onSuccess: (answer) => {
       setPassword("");
       setError(null);
-      onMade({ key: answer.recovery_key, madeAt: answer.made_at });
+      onMade({
+        key: answer.recovery_key,
+        madeAt: answer.made_at,
+        oldKey: whatTheOldKeyStillOpens(answer, place),
+      });
     },
     onError: (err) => {
       setPassword("");
@@ -1845,6 +1887,10 @@ function UnsavedKeyScreen({
           }}
         >
           I saved that one somewhere safe
+        </Button>
+        <span className="mx-1 text-faint">·</span>
+        <Button variant="link" size="sm" disabled={make.isPending || kept.isPending} onClick={onLater}>
+          Not now
         </Button>
       </div>
     </JourneyFrame>

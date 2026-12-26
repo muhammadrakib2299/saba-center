@@ -122,7 +122,8 @@ goto :normal_running_check
 :elevated_restart
 REM The standard-user instance is stepping aside; wait for it to free the port, then fall
 REM through and start a fresh server -- this one with Administrator rights. If it never frees
-REM (operator cancelled something), give up after ~40s and continue anyway.
+REM (operator cancelled something), give up after 40 tries and continue anyway. A question that
+REM runs out of time (28), or is cut off (52, 56), is a server still there: ask again.
 REM
 REM An app that `start.bat local` started says so as it asks for this (`elevated local`): this
 REM window's environment is new, and the word would be lost with the old one (D261).
@@ -130,8 +131,8 @@ if /i "%~2"=="local" set "TGSELL_LOCAL_MODE=always"
 echo.
 echo   Restarting Saba Center as Administrator...
 for /l %%i in (1,1,40) do (
-    curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
-    if errorlevel 1 goto :after_running_check
+    curl.exe -s -f -o nul --max-time 5 http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
+    if errorlevel 1 if not errorlevel 28 goto :after_running_check
     call :sleep_1s
 )
 goto :after_running_check
@@ -651,7 +652,7 @@ REM NOT_OURS is set beside SERVER_UP when what listens is another program (:whos
 REM caller that would act on the port goes to :not_ours first.
 set "SERVER_UP="
 set "NOT_OURS="
-curl.exe -s -f -o nul http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
+curl.exe -s -f -o nul --max-time 5 http://127.0.0.1:%PORT%/api/v1/health >nul 2>&1
 if not errorlevel 1 set "SERVER_UP=1"
 if defined SERVER_UP goto :eof
 call :probe_port

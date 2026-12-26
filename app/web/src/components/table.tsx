@@ -52,6 +52,7 @@ import {
   type FilterChip,
   type SegmentTone,
 } from "./ui";
+import { pressesItself, rowKey } from "./rowKeys";
 import { Tooltip } from "./tooltip";
 
 export type Align = "left" | "right" | "center";
@@ -619,24 +620,29 @@ export function DataTable<T>({
   useEffect(() => {
     if (!keyboard) return;
     const onKey = (event: KeyboardEvent) => {
+      // Used already by what has the focus: ↓ on a row of choices goes to the next choice.
+      if (event.defaultPrevented) return;
       if (isTypingTarget(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
       // These listen on `window`, so they fired straight through an open dialog: Enter in a
       // drawer also opened the row under this table's cursor, and j/k moved a selection
       // nobody could see behind the scrim. A component that listens globally has to ask
       // globally whether it is still the thing being typed at.
       if (anOverlayIsOpen()) return;
-      if (event.key === "j" || event.key === "ArrowDown") {
+      const asked = rowKey(event.key, { target: event.target, cursor, rows: visible.length });
+      if (asked === null) return;
+      if ("open" in asked) {
+        if (!onRowClick) return;
         event.preventDefault();
-        setCursor((current) => Math.min(visible.length - 1, (current ?? -1) + 1));
-      } else if (event.key === "k" || event.key === "ArrowUp") {
-        event.preventDefault();
-        setCursor((current) => Math.max(0, (current ?? 1) - 1));
-      } else if (event.key === "Enter" && cursor !== null && visible[cursor] && onRowClick) {
-        event.preventDefault();
-        onRowClick(visible[cursor]);
-      } else if (event.key === "Escape") {
-        setCursor(null);
+        onRowClick(visible[asked.open]);
+        return;
       }
+      if (asked.move !== null) {
+        event.preventDefault();
+        // The button pressed last still has the focus. Moving on to the rows lets go of it, or the
+        // Enter that means to open a row would press it again.
+        if (pressesItself(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      }
+      setCursor(asked.move);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -1752,6 +1758,9 @@ function ViewMenu<T>({
   numbersAvailable?: boolean;
 }) {
   const hiddenCount = columns.filter((column) => isHidden(column)).length;
+  /** Hidden by the person, which is what the dot is for: a column the table itself starts
+   *  without is nothing they did, and it is in the list all the same. */
+  const hidByHand = columns.some((column) => isHidden(column) && !column.defaultHidden);
   return (
     <Dropdown
       width={250}
@@ -1769,7 +1778,7 @@ function ViewMenu<T>({
           data-tour="table-view"
         >
           <Icon.Columns size={14} {...ICON} />
-          {hiddenCount > 0 && (
+          {hidByHand && (
             <span
               aria-hidden="true"
               className="absolute right-[3px] top-[3px] h-[5px] w-[5px] rounded-full bg-accent"

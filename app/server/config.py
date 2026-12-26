@@ -256,7 +256,11 @@ class Settings(BaseSettings):
     own accounts, and two of them on one account is two clients on one session file."""
 
     lane_maintenance_width: int = 1
-    """Sweeps, the exit probe and the reconcilers. The reconcilers rewrite the ledger."""
+    """Sweeps and the reconcilers. The reconcilers rewrite the ledger."""
+
+    lane_exits_width: int = 1
+    """The check of the exits, one part of 500 at a time (D264). One: a part dials many side by
+    side already."""
 
     lane_hub_leases_width: int = 1
     """The renewal of a desk's leases on the hub (H-INTAKE-10). One HTTP call, no files; one at

@@ -708,3 +708,115 @@ def test_sets_put_back_under_the_old_name_are_still_brought_under_the_new_key(
     assert made["backups_rewrapped"] == 4
     assert not _opens(copy, pc["old"])
     assert _opens(copy, made["recovery_key"])
+
+
+def test_the_new_key_is_shown_whatever_fails_after_it_was_saved(fake, monkeypatch):
+    """It is in the row and in every key file by then, and this answer is the only place it is
+    ever shown: a *database is locked* on the audit row after it was a 500, and the key was gone."""
+    browser, old = _the_owner(fake)
+    report = backup.run_backup()
+    record = auth.audit.record
+
+    def locked(session, *, action, **more):
+        if action == "vault.backup_keys_rewrapped":
+            raise RuntimeError("database is locked")
+        return record(session, action=action, **more)
+
+    monkeypatch.setattr(auth.audit, "record", locked)
+
+    made = _new_key(browser)
+
+    assert made["backups_rewrapped"] == 1
+    assert _opens(Path(report["key_file"]), made["recovery_key"])
+    assert not _opens(Path(report["key_file"]), old)
+
+
+def test_a_database_file_that_could_not_be_rebuilt_is_said(fake, monkeypatch):
+    """Rebuilding waits two seconds for a writer and then leaves it. The dialog said the old key
+    opens nothing here, and the log alone knew that the old row was still in the file."""
+    browser, _ = _the_owner(fake)
+    assert _new_key(browser)["old_row_wiped"] is True
+
+    def busy():
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(auth, "get_engine", busy)
+    assert _new_key(browser)["old_row_wiped"] is False
+
+
+def test_a_long_read_that_keeps_the_old_pages_is_said_too(fake):
+    """The file is rebuilt in the write-ahead log and copied into place after. A read that began
+    before holds that copy up, so the old row was still in ``app.db``, and the answer said that it
+    was gone (the security audit of 2026-12-26)."""
+    browser, _ = _the_owner(fake)
+    database = Path(get_settings().db_path)
+    with session_scope() as session:
+        old_half = session.get(SettingRow, SETTINGS_KEY).value["recovery"]["ciphertext"].encode()
+    with contextlib.closing(sqlite3.connect(database)) as plain:
+        plain.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+    assert old_half in database.read_bytes(), "or there is nothing to leave behind"
+
+    with contextlib.closing(sqlite3.connect(database, isolation_level=None)) as reader:
+        reader.execute("BEGIN")
+        reader.execute("SELECT count(*) FROM settings").fetchone()
+        made = _new_key(browser)
+        still_there = old_half in database.read_bytes()
+        reader.execute("ROLLBACK")
+    assert still_there and made["old_row_wiped"] is False
+
+    assert _new_key(browser)["old_row_wiped"] is True
+    assert old_half not in database.read_bytes()
+
+
+def test_a_copy_that_a_stopped_start_left_half_done_is_brought_under_the_new_key_too(
+    fake, tmp_path
+):
+    """The earlier copy is moved aside under a ``.part`` name while a new one takes its place. A
+    start stopped in between leaves a whole database under that name, and a new key passed it
+    over without a word (the security audit of 2026-12-26)."""
+    browser, old = _the_owner(fake)
+    copy = keep_a_copy("e0")
+    assert copy is not None
+    aside = copy.with_name("app.pre-e0.before.db.part")
+    os.replace(copy, aside)
+
+    made = _new_key(browser)
+
+    key_file = tmp_path / "key-from-the-copy.json"
+    key_file.write_bytes(backup._key_file_bytes(_the_row_in(aside)))
+    assert _opens(key_file, made["recovery_key"]) and not _opens(key_file, old)
+    assert made["backups_left"] == []
+
+
+def test_a_half_written_copy_is_named(fake):
+    browser, _ = _the_owner(fake)
+    half = get_settings().data_dir / "app.pre-e0.db.part"
+    half.write_bytes(b"not a database yet")
+    assert _new_key(browser)["backups_left"] == [str(half)]
+
+
+def test_a_copy_that_was_changed_and_then_failed_is_as_old_as_it_was(fake, monkeypatch):
+    """Its row is written before the file is rebuilt: a rebuild that failed left it changed, and
+    new, so the plain copy of the database stayed two weeks more."""
+    browser, _ = _the_owner(fake)
+    copy = keep_a_copy("before-the-update")
+    assert copy is not None
+    ten_days_ago = copy.stat().st_mtime - 10 * 86400
+    os.utime(copy, (ten_days_ago, ten_days_ago))
+    connect = sqlite3.connect
+
+    class Refusing(sqlite3.Connection):
+        def execute(self, sql, *args):
+            if sql == "VACUUM":
+                raise sqlite3.OperationalError("database or disk is full")
+            return super().execute(sql, *args)
+
+    def connecting(path, *args, **more):
+        if Path(path) == copy:
+            more["factory"] = Refusing
+        return connect(path, *args, **more)
+
+    monkeypatch.setattr(sqlite3, "connect", connecting)
+
+    assert str(copy) in _new_key(browser)["backups_left"]
+    assert copy.stat().st_mtime == ten_days_ago

@@ -27,11 +27,12 @@ import QRCode from "qrcode";
 
 import { api, ApiError } from "../../api/client";
 import type { BuyerSummary, Dialog, SellerLogin } from "../../api/client";
-import { useOnAServer } from "../account/session";
+import { useCan, useOnAServer } from "../account/session";
 import * as Icon from "../../components/icons";
 import { ICON } from "../../components/icons";
 import { useToast } from "../../components/toast";
 import {
+  ConfirmDialog,
   Button,
   Callout,
   EmptyState,
@@ -50,13 +51,21 @@ import {
 } from "../../components/ui";
 import { FlowModal } from "../../components/flowModal";
 import { Tooltip } from "../../components/tooltip";
-import { CONNECT_STEPS, codeHelp, dismissibleAt, stepOf, type Phase } from "./connectFlow";
+import {
+  asksBeforeClosing,
+  codeHelp,
+  connectSteps,
+  dismissibleAt,
+  stepOf,
+  type Phase,
+} from "./connectFlow";
 import {
   afterRetry,
   allEnded,
   firstSyncLine,
   firstSyncView,
   isSlow,
+  noBuyerYet,
   retryKinds,
   type FirstSyncView,
   type Stage,
@@ -77,6 +86,7 @@ export function ConnectAccountModal({
   const queryClient = useQueryClient();
   const toast = useToast();
   const onAServer = useOnAServer();
+  const mayRun = useCan().can("sellers.manage");
 
   const [phase, setPhase] = useState<Phase>(() => (onAServer && !initialPhone ? "qr" : "phone"));
   const [phone, setPhone] = useState(initialPhone ?? "");
@@ -318,7 +328,13 @@ export function ConnectAccountModal({
     () => setPhase("done"),
   );
 
+  const [leaving, setLeaving] = useState(false);
   const cancel = () => {
+    // The code Telegram sent is of no use after this, so it is asked once (§27).
+    if (loginId && asksBeforeClosing(phase) && !leaving) {
+      setLeaving(true);
+      return;
+    }
     const activeId = loginId;
     setLoginId(null);
     if (activeId && phase !== "done" && phase !== "syncing") {
@@ -378,251 +394,265 @@ export function ConnectAccountModal({
   const current = titles[phase];
 
   return (
-    <FlowModal
-      title={current.title}
-      subtitle={current.subtitle}
-      icon={current.icon}
-      onClose={cancel}
-      dismissible={dismissibleAt(phase)}
-      width={phase === "done" ? "lg" : "md"}
-      steps={CONNECT_STEPS}
-      current={stepOf(phase)}
-      error={error}
-      footer={
-        phase === "qr" ? (
-          <>
-            <Button onClick={cancel}>Cancel</Button>
-            {qrExpired || qrStart.isError ? (
-              <>
+    <>
+      <FlowModal
+        title={current.title}
+        subtitle={current.subtitle}
+        icon={current.icon}
+        onClose={cancel}
+        dismissible={dismissibleAt(phase)}
+        width={phase === "done" ? "lg" : "md"}
+        steps={connectSteps(phase)}
+        current={stepOf(phase, sync.view.succeeded)}
+        error={error}
+        footer={
+          phase === "qr" ? (
+            <>
+              <Button onClick={cancel}>Cancel</Button>
+              {qrExpired || qrStart.isError ? (
+                <>
+                  <Button onClick={() => switchMode("phone")}>Use phone number</Button>
+                  <Button
+                    variant="primary"
+                    loading={qrStart.isPending}
+                    onClick={() => {
+                      setQrExpired(false);
+                      setError(null);
+                      qrAutoStarted.current = true;
+                      qrStart.mutate();
+                    }}
+                  >
+                    <Icon.Refresh size={13} {...ICON} />
+                    Refresh QR code
+                  </Button>
+                </>
+              ) : (
                 <Button onClick={() => switchMode("phone")}>Use phone number</Button>
+              )}
+            </>
+          ) : phase === "phone" ? (
+            <>
+              <Button onClick={cancel}>Cancel</Button>
+              <Button
+                variant="primary"
+                loading={start.isPending}
+                disabled={phone.replace(/\D/g, "").length < 7}
+                onClick={() => start.mutate()}
+              >
+                <Icon.Sell size={13} {...ICON} />
+                Send code
+              </Button>
+            </>
+          ) : phase === "code" ? (
+            <>
+              <Button onClick={() => switchMode("phone")} disabled={submitCode.isPending}>
+                Change number
+              </Button>
+              {codeVia === "email_setup_required" ? (
+                <Button variant="primary" onClick={() => switchMode("qr")}>
+                  <Icon.Secure size={13} {...ICON} />
+                  Scan QR code
+                </Button>
+              ) : (
                 <Button
                   variant="primary"
-                  loading={qrStart.isPending}
-                  onClick={() => {
-                    setQrExpired(false);
-                    setError(null);
-                    qrAutoStarted.current = true;
-                    qrStart.mutate();
-                  }}
+                  loading={submitCode.isPending}
+                  disabled={code.length < codeLength}
+                  onClick={() => submitCode.mutate()}
                 >
-                  <Icon.Refresh size={13} {...ICON} />
-                  Refresh QR code
+                  <Icon.Check size={13} {...ICON} />
+                  Sign in
+                </Button>
+              )}
+            </>
+          ) : phase === "password" ? (
+            <>
+              <Button onClick={cancel}>Cancel</Button>
+              <Button
+                variant="primary"
+                loading={submitPassword.isPending}
+                disabled={password.length < 1}
+                onClick={() => submitPassword.mutate()}
+              >
+                <Icon.Secure size={13} {...ICON} />
+                Sign in
+              </Button>
+            </>
+          ) : phase === "syncing" ? (
+            sync.view.settled && !sync.view.succeeded ? (
+              // Settled with steps that did not do their work: the screen stays and says which (S7).
+              <>
+                {mayRun && (
+                  <Button loading={sync.retry.isPending} onClick={() => sync.retry.mutate()}>
+                    <Icon.Refresh size={13} {...ICON} />
+                    Try again
+                  </Button>
+                )}
+                <Button variant="primary" onClick={() => setPhase("done")}>
+                  Continue
                 </Button>
               </>
             ) : (
-              <Button onClick={() => switchMode("phone")}>Use phone number</Button>
-            )}
-          </>
-        ) : phase === "phone" ? (
-          <>
-            <Button onClick={cancel}>Cancel</Button>
-            <Button
-              variant="primary"
-              loading={start.isPending}
-              disabled={phone.replace(/\D/g, "").length < 7}
-              onClick={() => start.mutate()}
-            >
-              <Icon.Sell size={13} {...ICON} />
-              Send code
-            </Button>
-          </>
-        ) : phase === "code" ? (
-          <>
-            <Button onClick={() => switchMode("phone")} disabled={submitCode.isPending}>
-              Change number
-            </Button>
-            {codeVia === "email_setup_required" ? (
-              <Button variant="primary" onClick={() => switchMode("qr")}>
-                <Icon.Secure size={13} {...ICON} />
-                Scan QR code
-              </Button>
-            ) : (
-              <Button
-                variant="primary"
-                loading={submitCode.isPending}
-                disabled={code.length < codeLength}
-                onClick={() => submitCode.mutate()}
-              >
-                <Icon.Check size={13} {...ICON} />
-                Verify
-              </Button>
-            )}
-          </>
-        ) : phase === "password" ? (
-          <>
-            <Button onClick={cancel}>Cancel</Button>
-            <Button
-              variant="primary"
-              loading={submitPassword.isPending}
-              disabled={password.length < 1}
-              onClick={() => submitPassword.mutate()}
-            >
-              <Icon.Secure size={13} {...ICON} />
-              Sign in
-            </Button>
-          </>
-        ) : phase === "syncing" ? (
-          sync.view.settled && !sync.view.succeeded ? (
-            // Settled with steps that did not do their work: the screen stays and says which (S7).
-            <>
-              <Button loading={sync.retry.isPending} onClick={() => sync.retry.mutate()}>
-                <Icon.Refresh size={13} {...ICON} />
-                Try again
-              </Button>
-              <Button variant="primary" onClick={() => setPhase("done")}>
-                Continue
-              </Button>
-            </>
-          ) : (
-            // No cancel: the tasks are already queued and the worker owns them. Closing does not
-            // stop them, and says so: the sync leaves a line that opens it again (S4).
-            <>
-              <Button onClick={cancel}>Continue in the background</Button>
-              <Button variant="primary" disabled loading>
-                Setting up
-              </Button>
-            </>
-          )
-        ) : (
-          <Button variant="primary" onClick={onClose}>
-            Done
-          </Button>
-        )
-      }
-    >
-      {(phase === "qr" || phase === "phone") && (
-        <div className="mb-4 flex justify-center">
-          <Segmented
-            ariaLabel="Sign-in method"
-            size="sm"
-            value={phase}
-            onChange={(next) => switchMode(next)}
-            options={[
-              { value: "qr", label: "QR code" },
-              { value: "phone", label: "Phone number" },
-            ]}
-          />
-        </div>
-      )}
-
-      {phase === "qr" && (
-        <div className="flex flex-col items-center gap-3 text-center">
-          {qrExpired || (qrStart.isError && !qrStart.isPending && !qrDataUrl) ? (
-            <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 rounded-control border border-line bg-sunken px-4">
-              <Icon.Alert size={22} {...ICON} className="text-warn" />
-              <p className="text-sm text-muted">
-                {error ?? deliveryDetail ?? "That QR code could not be loaded."}
-              </p>
-            </div>
-          ) : qrDataUrl ? (
-            <img
-              src={qrDataUrl}
-              alt="Telegram QR sign-in code"
-              className="h-[220px] w-[220px] rounded-control border border-line bg-surface p-2"
-            />
-          ) : (
-            <div className="flex h-[220px] w-[220px] items-center justify-center rounded-control border border-line bg-sunken">
-              <Loading label="Generating QR code" />
-            </div>
-          )}
-
-          {!qrExpired && !qrStart.isError && <QrCountdown expiresAt={qrExpiresAt} />}
-
-          <ol className="max-w-sm space-y-1 text-left text-sm text-muted">
-            <li>1. Open Telegram on your phone.</li>
-            <li>2. Go to Settings &rarr; Devices &rarr; Link Desktop Device.</li>
-            <li>3. Point your phone at this QR code.</li>
-          </ol>
-        </div>
-      )}
-
-      {phase === "phone" && (
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (phone.replace(/\D/g, "").length >= 7) start.mutate();
-          }}
-        >
-          <Field
-            label="Telegram number"
-            hint="With the country code; spaces and dashes are fine"
-          >
-            <input
-              autoFocus
-              type="tel"
-              inputMode="tel"
-              placeholder="+44 7700 900123"
-              className={cx(inputClass, "h-[38px] font-mono text-lg tracking-wide")}
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </Field>
-
-          <p className="text-sm text-muted">{codeHelp(onAServer)}</p>
-        </form>
-      )}
-
-      {phase === "code" && (
-        <div className="space-y-4">
-          {deliveryDetail && (
-            <Callout
-              compact
-              tone={codeVia === "email_setup_required" || codeVia === "email" ? "warn" : "info"}
-              title={codeVia ? `Delivery: ${codeVia.replaceAll("_", " ")}` : "Code delivery"}
-              action={
-                <Button size="sm" onClick={() => switchMode("qr")}>
-                  Scan QR instead
+              // No cancel: the tasks are already queued and the worker owns them. Closing does not
+              // stop them, and says so: the sync leaves a line that opens it again (S4).
+              <>
+                <Button onClick={cancel}>Continue in the background</Button>
+                <Button variant="primary" disabled loading>
+                  Setting up
                 </Button>
-              }
+              </>
+            )
+          ) : (
+            <Button variant="primary" onClick={onClose}>
+              Done
+            </Button>
+          )
+        }
+      >
+        {(phase === "qr" || phase === "phone") && (
+          <div className="mb-4 flex justify-center">
+            <Segmented
+              ariaLabel="Sign-in method"
+              size="sm"
+              value={phase}
+              onChange={(next) => switchMode(next)}
+              options={[
+                { value: "qr", label: "QR code" },
+                { value: "phone", label: "Phone number" },
+              ]}
+            />
+          </div>
+        )}
+
+        {phase === "qr" && (
+          <div className="flex flex-col items-center gap-3 text-center">
+            {qrExpired || (qrStart.isError && !qrStart.isPending && !qrDataUrl) ? (
+              <div className="flex h-[220px] w-[220px] flex-col items-center justify-center gap-2 rounded-control border border-line bg-sunken px-4">
+                <Icon.Alert size={22} {...ICON} className="text-warn" />
+                <p className="text-sm text-muted">
+                  {error ?? deliveryDetail ?? "That QR code could not be loaded."}
+                </p>
+              </div>
+            ) : qrDataUrl ? (
+              <img
+                src={qrDataUrl}
+                alt="Telegram QR sign-in code"
+                className="h-[220px] w-[220px] rounded-control border border-line bg-surface p-2"
+              />
+            ) : (
+              <div className="flex h-[220px] w-[220px] items-center justify-center rounded-control border border-line bg-sunken">
+                <Loading label="Generating QR code" />
+              </div>
+            )}
+
+            {!qrExpired && !qrStart.isError && <QrCountdown expiresAt={qrExpiresAt} />}
+
+            <ol className="max-w-sm space-y-1 text-left text-sm text-muted">
+              <li>1. Open Telegram on your phone.</li>
+              <li>2. Go to Settings &rarr; Devices &rarr; Link Desktop Device.</li>
+              <li>3. Point your phone at this QR code.</li>
+            </ol>
+          </div>
+        )}
+
+        {phase === "phone" && (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (phone.replace(/\D/g, "").length >= 7) start.mutate();
+            }}
+          >
+            <Field
+              label="Telegram number"
+              hint="With the country code; spaces and dashes are fine"
             >
-              {deliveryDetail}
-            </Callout>
-          )}
-          {codeVia !== "email_setup_required" && (
-            <>
-              <CodeInput
-                length={codeLength}
-                value={code}
-                onChange={setCode}
-                onComplete={() => !submitCode.isPending && submitCode.mutate()}
-                disabled={submitCode.isPending}
+              <input
+                autoFocus
+                type="tel"
+                inputMode="tel"
+                placeholder="+44 7700 900123"
+                className={cx(inputClass, "h-[38px] font-mono text-lg tracking-wide")}
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
               />
-              <Countdown
-                expiresAt={expiresAt}
-                resendAt={resendAt}
-                nextCodeVia={nextCodeVia}
-                onResend={() => resend.mutate()}
-                resending={resend.isPending}
-              />
-            </>
-          )}
-        </div>
-      )}
+            </Field>
 
-      {phase === "password" && (
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (password) submitPassword.mutate();
-          }}
-        >
-          {/* The app's own secret field — typed blind before, then a toggle of its own here;
-              one control now, so the label, the hint and Caps Lock all reach it (§253). */}
-          <Field label="Cloud password" hint={hint ? `Hint: ${hint}` : undefined}>
-            <SecretInput autoFocus autoComplete="off" capsHint className="h-[38px]" value={password} onChange={setPassword} />
-          </Field>
-          <p className="text-sm text-muted">Checked by Telegram; never saved</p>
-        </form>
-      )}
+            <p className="text-sm text-muted">{codeHelp(onAServer)}</p>
+          </form>
+        )}
 
-      {phase === "syncing" && <FirstSyncProgress name={syncName} view={sync.view} startError={sync.startError} pollError={sync.pollError} slow={sync.slow} />}
+        {phase === "code" && (
+          <div className="space-y-4">
+            {deliveryDetail && (
+              <Callout
+                compact
+                tone={codeVia === "email_setup_required" || codeVia === "email" ? "warn" : "info"}
+                title={codeVia ? `Delivery: ${codeVia.replaceAll("_", " ")}` : "Code delivery"}
+                action={
+                  <Button size="sm" onClick={() => switchMode("qr")}>
+                    Scan QR instead
+                  </Button>
+                }
+              >
+                {deliveryDetail}
+              </Callout>
+            )}
+            {codeVia !== "email_setup_required" && (
+              <>
+                <CodeInput
+                  length={codeLength}
+                  value={code}
+                  onChange={setCode}
+                  onComplete={() => !submitCode.isPending && submitCode.mutate()}
+                  disabled={submitCode.isPending}
+                />
+                <Countdown
+                  expiresAt={expiresAt}
+                  resendAt={resendAt}
+                  nextCodeVia={nextCodeVia}
+                  onResend={() => resend.mutate()}
+                  resending={resend.isPending}
+                />
+              </>
+            )}
+          </div>
+        )}
 
-      {phase === "done" && connected && (
-        <ConnectedSummary login={connected} phone={connected.phone ?? phone} synced={sync.view.succeeded} />
+        {phase === "password" && (
+          <form
+            className="space-y-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (password) submitPassword.mutate();
+            }}
+          >
+            {/* The app's own secret field — typed blind before, then a toggle of its own here;
+                one control now, so the label, the hint and Caps Lock all reach it (§253). */}
+            <Field label="Cloud password" hint={hint ? `Hint: ${hint}` : undefined}>
+              <SecretInput autoFocus autoComplete="off" capsHint className="h-[38px]" value={password} onChange={setPassword} />
+            </Field>
+            <p className="text-sm text-muted">Checked by Telegram; never saved</p>
+          </form>
+        )}
+
+        {phase === "syncing" && <FirstSyncProgress name={syncName} view={sync.view} startError={sync.startError} pollError={sync.pollError} slow={sync.slow} />}
+
+        {phase === "done" && connected && (
+          <ConnectedSummary login={connected} phone={connected.phone ?? phone} synced={sync.view.succeeded} />
+        )}
+      </FlowModal>
+      {leaving && (
+        <ConfirmDialog
+          title="Stop signing in?"
+          body={`Telegram has already sent the code for ${phone}. Closing cancels this sign-in, and the next one needs a new code.`}
+          confirmLabel="Stop signing in"
+          cancelLabel="Go on"
+          onConfirm={cancel}
+          onCancel={() => setLeaving(false)}
+        />
       )}
-    </FlowModal>
+    </>
   );
 }
 
@@ -785,9 +815,8 @@ function FirstSyncProgress({
   slow: boolean;
 }) {
   const { stages, settled, succeeded, incomplete, percentage } = view;
-  // The common first run: the account has never chatted with a buyer's bot, so the scan found
-  // none and the history had nothing to read along. That is the person's to fix, in Telegram.
-  const noBuyerYet = stages.some((stage) => stage.kind === "seller_history_sync" && stage.status === "skipped");
+  // The server refuses the start to anybody else, so *Try again* is not offered to them.
+  const mayRun = useCan().can("sellers.manage");
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-3 rounded-control bg-sunken px-4 py-3">
@@ -866,11 +895,15 @@ function FirstSyncProgress({
       {settled && !succeeded && (
         <Callout tone={startError ? "bad" : "warn"} icon={<Icon.Alert size={14} {...ICON} />}>
           {startError ? `${startError} ` : ""}
-          {noBuyerYet &&
+          {noBuyerYet(stages) &&
             "A buyer's bot can be read through this account only once they have chatted: open each buyer's bot in Telegram, press Start, then try again. "}
-          The account is connected. <strong className="font-semibold">Try again</strong> runs{" "}
-          {startError ? "the sync" : "these steps"} now; the app also runs {startError ? "it" : "them"} on its own
-          schedule.
+          The account is connected.{" "}
+          {mayRun && (
+            <>
+              <strong className="font-semibold">Try again</strong> runs {startError ? "the sync" : "these steps"} now;{" "}
+            </>
+          )}
+          {mayRun ? "the" : "The"} app {mayRun ? "also " : ""}runs {startError ? "it" : "them"} on its own schedule.
         </Callout>
       )}
     </div>
@@ -933,6 +966,7 @@ function FirstSyncModal({
 }) {
   const sync = useFirstSync(phone, name, () => undefined, ids);
   const { settled, succeeded } = sync.view;
+  const mayRun = useCan().can("sellers.manage");
   return (
     <Modal
       title="Setting up your account"
@@ -941,7 +975,7 @@ function FirstSyncModal({
       onClose={onClose}
       footer={
         <>
-          {settled && !succeeded && (
+          {settled && !succeeded && mayRun && (
             <Button loading={sync.retry.isPending} onClick={() => sync.retry.mutate()}>
               <Icon.Refresh size={13} {...ICON} />
               Try again

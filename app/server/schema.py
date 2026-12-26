@@ -190,6 +190,13 @@ def _let_an_old_copy_go() -> None:
         if taken < kept_until:
             _remove_a_copy(copy)
             log.info("schema.copy_removed", copy=copy.name, kept_days=COPY_KEPT_FOR.days)
+    # And what a start stopped while copying left, as plain as a whole one. Not a new one:
+    # another start may be writing it now.
+    a_day_ago = time.time() - 86400
+    for half in get_settings().data_dir.glob(f"{COPY_BEFORE_UPGRADE.format(revision='*')}.part"):
+        with contextlib.suppress(OSError):
+            if half.stat().st_mtime < a_day_ago:
+                _remove_a_copy(half)
 
 
 def keep_a_copy(revision: str) -> Path | None:
@@ -222,13 +229,35 @@ def keep_a_copy(revision: str) -> Path | None:
             if older != target:
                 _remove_a_copy(older)
     part = target.with_name(f"{target.name}.part")
+    # The copy from an earlier try at this revision is moved aside whole, and overwritten only
+    # once the new one has its place. Overwritten first, one that another program held open was
+    # destroyed and then not deleted, and nothing took its place (``todo.md`` §27). Under a
+    # ``.part`` name, so a start stopped in between leaves nothing that is not swept.
+    aside = target.with_name(f"{COPY_BEFORE_UPGRADE.format(revision=f'{revision}.before')}.part")
     try:
         if part.exists():
             _remove_a_copy(part)
         _vacuum_into(part)
         if target.exists():
-            _remove_a_copy(target)
-        os.replace(part, target)
+            try:
+                os.replace(target, aside)
+            except PermissionError as exc:
+                _remove_a_copy(part)
+                log.error("schema.copy_in_use", revision=revision, copy=str(target))
+                raise SchemaError(
+                    "Saba Center keeps a copy of this PC's data before updating it, and the one "
+                    f"from an earlier try, {target.name}, is open in another program. Nothing "
+                    "was changed. Close that program and open Saba Center again.",
+                    code="schema.copy_in_use",
+                ) from exc
+        try:
+            os.replace(part, target)
+        except OSError:
+            if aside.exists():
+                os.replace(aside, target)
+            raise
+        if aside.exists():
+            _remove_a_copy(aside)
     except (OSError, sqlite3.Error, DBAPIError) as exc:
         if part.exists():
             _remove_a_copy(part)
@@ -285,9 +314,18 @@ def rewrap_the_copies(
     new key has been made and saved.
     Rebuilt, it keeps the time it was taken at, which is when it goes (:data:`COPY_KEPT_FOR`): a
     new key must not keep it longer.
+
+    A ``.part`` that a stopped start left (:func:`keep_a_copy`) is a copy too: the one moved
+    aside is a whole database, and stands for a day. It was passed over in silence, still
+    opening with the old key (the security audit of 2026-12-26). A half-written one cannot be
+    read, and is named.
     """
     settings = get_settings()
-    copies = sorted(settings.data_dir.glob(COPY_BEFORE_UPGRADE.format(revision="*")))
+    copies = sorted(
+        copy
+        for named in (COPY_BEFORE_UPGRADE, f"{COPY_BEFORE_UPGRADE}.part")
+        for copy in settings.data_dir.glob(named.format(revision="*"))
+    )
     if not copies:
         return 0, ()
     live: dict[str, tuple] = {}
@@ -301,6 +339,7 @@ def rewrap_the_copies(
     done = 0
     left: list[str] = []
     for copy in copies:
+        taken = None
         try:
             taken = copy.stat()
             with contextlib.closing(sqlite3.connect(copy)) as database:
@@ -333,12 +372,15 @@ def rewrap_the_copies(
                         database.execute("DELETE FROM settings WHERE key = ?", (name,))
                 database.commit()
                 database.execute("VACUUM")
-            with contextlib.suppress(OSError):  # it is under the new key; it stays a little longer
-                os.utime(copy, ns=(taken.st_atime_ns, taken.st_mtime_ns))
         except (OSError, sqlite3.Error, ValueError, TypeError) as exc:
             log.warning("schema.copy_not_rewrapped", copy=copy.name, reason=type(exc).__name__)
             left.append(str(copy))
             continue
+        finally:
+            # Rebuilt, or changed and then not rebuilt: either way it is as old as it was.
+            if taken is not None:
+                with contextlib.suppress(OSError):  # at worst it stays a little longer
+                    os.utime(copy, ns=(taken.st_atime_ns, taken.st_mtime_ns))
         done += 1
     return done, tuple(left)
 

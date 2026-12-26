@@ -3,12 +3,14 @@
  *
  * One tab is one axis of the URL: `ready`, `twofa_waiting`, a `disposition` (or two), or an
  * `availability`. Choosing a tab clears every other axis, the page and the sort, so each tab
- * opens on its own default. *Frozen & banned* is one tab over two fates (2026-11-04, at the
+ * opens on its own default, and the filters that only one tab can answer (`ONE_TAB_ONLY`); the
+ * others stay, and their chips say so. *Frozen & banned* is one tab over two fates (2026-11-04, at the
  * operator's request): it writes both dispositions, and a link that carries only one of them —
  * an old bookmark, the bell's link — still lands on it. The stamp on each row says which.
  */
 
 import type { AccountStats } from "../../api/client";
+import { CLIENT_FILTER_PREFIX, NOT_A_FILTER } from "./inventoryFilters.ts";
 
 export const TAB_FROZEN_BANNED = "frozen_banned";
 export const TAB_TWOFA_WAITING = "twofa_waiting";
@@ -18,10 +20,38 @@ export const FATES = ["banned", "frozen", "dead", "deleted", "waiting", "duplica
 const MERGED = ["frozen", "banned"];
 
 /** Every key a tab writes, and the paging and sorting a new tab must not inherit. */
-const AXES = ["availability", "disposition", "undispositioned", TAB_TWOFA_WAITING, "ready", "page", "sort", "col.sort"];
+const AXES = ["availability", "disposition", "undispositioned", TAB_TWOFA_WAITING, "ready", "page", "sort"];
+
+/** The filters that no row of another tab can match: only a number for sale is ready or has a
+ *  reason not to be, and only a sold one has a buyer. Kept, they left *Sold 3* over an empty
+ *  list. What the browser filters and sorts by itself (`col.…`) belongs to its column, and goes
+ *  with it. */
+const ONE_TAB_ONLY = [
+  "blocker",
+  "sold_to",
+  "sold_by",
+  "sale_status",
+  "sold_quoted",
+  "sold_price",
+  "sold_window",
+  "sold_from",
+  "sold_until",
+];
+
+/** Are these params states of two tabs picked together, rather than one tab in two words? */
+function statesOfTwoTabs(params: URLSearchParams): boolean {
+  const outside = (allowed: string[]) => params.getAll("availability").some((state) => !allowed.includes(state));
+  const fates = params.getAll("disposition");
+  if (params.get(TAB_TWOFA_WAITING) === "true") {
+    return outside(["locked_2fa"]) || fates.some((fate) => fate !== "waiting");
+  }
+  if (fates.length > 0) return outside(["quarantined"]);
+  return params.get("undispositioned") === "true" && outside(["quarantined"]);
+}
 
 export function tabFromParams(params: URLSearchParams): string {
   if (params.get("ready") === "true") return "ready";
+  if (statesOfTwoTabs(params)) return "multi";
   if (params.get(TAB_TWOFA_WAITING) === "true") return TAB_TWOFA_WAITING;
   const dispositions = params.getAll("disposition");
   if (dispositions.length > 0 && dispositions.every((value) => MERGED.includes(value))) return TAB_FROZEN_BANNED;
@@ -35,7 +65,10 @@ export function tabFromParams(params: URLSearchParams): string {
 
 export function applyTab(params: URLSearchParams, value: string): URLSearchParams {
   const next = new URLSearchParams(params);
-  for (const key of AXES) next.delete(key);
+  for (const key of [...AXES, ...ONE_TAB_ONLY]) next.delete(key);
+  for (const key of [...next.keys()]) if (key.startsWith(CLIENT_FILTER_PREFIX)) next.delete(key);
+  // What a country pays today is nothing to a number that has gone, and Sold has no such column.
+  if (value === "sold") next.delete("worth");
   if (value === "ready") next.set("ready", "true");
   else if (value === TAB_TWOFA_WAITING) next.set(TAB_TWOFA_WAITING, "true");
   else if (value === TAB_FROZEN_BANNED) MERGED.forEach((fate) => next.append("disposition", fate));
@@ -69,7 +102,11 @@ export function tabCountFor(
 
 /** Does a page arriving on these params open on *Active*? Only when the link names no tab
  *  — a bell link or bookmark (`?disposition=frozen`, `?twofa_waiting=true`) already is one —
- *  and only when there is sellable stock to land on; otherwise *All* is the better first view. */
+ *  and no filter either, and only when there is sellable stock to land on; otherwise *All* is
+ *  the better first view.
+ *
+ *  A filter is what the link is for: *Open these accounts*, after an import, showed 27 of its 38
+ *  here, and a sold number looked up with Ctrl+K was not found (2026-12-26). */
 export function opensOnActiveStock(params: URLSearchParams, sellable: number): boolean {
-  return tabFromParams(params) === "" && sellable > 0;
+  return sellable > 0 && [...params.keys()].every((key) => NOT_A_FILTER.has(key));
 }

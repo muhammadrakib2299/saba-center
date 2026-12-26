@@ -58,6 +58,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
+from ..domain.batches import batch_id as this_pcs_batch_id
 from ..domain.states import AccountDisposition, Availability, ImportItemOutcome
 from ..infra import hub_client as hub
 from ..infra.db import in_parts, utcnow
@@ -338,7 +339,7 @@ def _send(session: Session, row: HubUpload, ask: Ask, deadline: float) -> bool:
     key = hub_sending.intake_key(ask)
     work = _work_dir() / str(row.import_id)
     run = session.get(ImportRun, row.import_id)
-    note = f"{(run.operator_note if run else None) or 'Import'} · desktop import {row.import_id}"
+    note = f"{(run.operator_note if run else None) or 'Import'} · desktop batch {this_pcs_batch_id(row.import_id)}"
     phones = list(row.phones or [])
     size = _part_size(list(row.batches or []))
     for number, start in enumerate(range(0, len(phones), size)):

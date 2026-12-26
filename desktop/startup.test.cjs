@@ -300,6 +300,21 @@ test("a server that answers with an error is said as that, with the status, and 
   assert.ok(words.detail.includes("Application startup complete."));
   assert.ok(words.detail.endsWith(`Its logs are in:\n${LOGS}`));
   assert.deepEqual(words.choices, ["folder", "again", "close"]);
+
+  // Errors for a moment, at the end of the two minutes: not "each time", and it may yet come.
+  const lately = said({ kind: "unhealthy", status: 502, lately: true }, []);
+  assert.doesNotMatch(lately.detail, /each time/);
+  assert.match(lately.detail, /its last answer was error 502/);
+  assert.match(lately.detail, /You can keep waiting/);
+  assert.equal(lately.type, "warning");
+  assert.deepEqual(lately.choices, ["wait", "folder", "again", "close"]);
+});
+
+test("a page that could not be loaded is written down before it is said", () => {
+  const main = fs.readFileSync(path.join(__dirname, "main.cjs"), "utf8");
+  const failed = main.slice(main.indexOf("mainWindow.loadURL(url).catch"));
+  const box = failed.slice(0, failed.indexOf("app.quit()"));
+  assert.match(box, /writeDown\([^;]*kind: "other", error[^;]*;\s+dialog\.showErrorBox/s);
 });
 
 test("a server that stopped while the app was open is 'stopped', and can be started again", () => {

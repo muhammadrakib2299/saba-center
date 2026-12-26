@@ -51,7 +51,7 @@ export const MAIN_TOUR: TourStep[] = [
     target: "proxy-account",
     placement: "bottom",
     title: "Step 2 · Connect the proxy account",
-    body: <p>Every imported account dials Telegram through a kookeey exit; without it nothing can be verified or sold.</p>,
+    body: <p>Every imported account dials Telegram through an exit built from a kookeey or NodeMaven account, whichever its file names; without either, nothing can be verified or sold.</p>,
   },
   {
     route: "/imports",

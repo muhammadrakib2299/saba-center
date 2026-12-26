@@ -299,3 +299,19 @@ def test_a_price_pass_that_reached_no_account_still_fails_with_each_reason(read,
 
     assert len(report.errors) == 2 and report.passed_over == []
     assert _graded("sync_prices_all", report)[0] == "failed"
+
+
+def test_a_buyer_that_tells_no_balance_does_not_keep_the_sync_from_finishing(read, monkeypatch):
+    """BOT - STAR and NewOne have no command for it. The step ended *skipped*, which *Try again*
+    ran again with the whole chat scan, and nothing the person did could make it pass."""
+    _seed(new_knows_the_buyer=True)
+    with session_scope() as session:
+        session.scalar(select(Buyer)).commands = {"start": "/start"}
+    _accounts(monkeypatch)
+
+    report = asyncio.run(price_sync.sync_buyer_books(phone=NEW))
+
+    outcome, note, problems = _graded("sync_buyer_books", report)
+    assert (outcome, problems) == ("ok", 0)
+    assert "tells a balance" in (note or "")
+    assert read == []

@@ -21,6 +21,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from sqlalchemy import String, and_, case, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..config import get_settings
@@ -1297,15 +1298,14 @@ def get_or_create(session: Session, proxy: ProxyValue) -> Proxy:
     re-associated to it, leaving rows other accounts still use untouched.
     """
     kind, host, port, username, fingerprint = proxy.identity
-    existing = session.scalar(
-        select(Proxy).where(
-            Proxy.kind == kind,
-            Proxy.host == host,
-            Proxy.port == port,
-            Proxy.username == (username or None),
-            Proxy.credential_fingerprint == fingerprint,
-        )
+    this_one = select(Proxy).where(
+        Proxy.kind == kind,
+        Proxy.host == host,
+        Proxy.port == port,
+        Proxy.username == (username or None),
+        Proxy.credential_fingerprint == fingerprint,
     )
+    existing = session.scalar(this_one)
     if existing is not None:
         # Back in service the moment something dials through it again. This is the path an
         # import onto an exit that used to be retired takes, so a returning exit needs no
@@ -1324,8 +1324,17 @@ def get_or_create(session: Session, proxy: ProxyValue) -> Proxy:
         credential_fingerprint=fingerprint,
         rdns=proxy.rdns,
     )
-    session.add(row)
-    session.flush()
+    try:
+        with session.begin_nested():
+            session.add(row)
+    except IntegrityError:
+        # Another pair brought the same new exit between the look and the write: pairs are taken
+        # several at a time (D264), and folders too. Its row is this one's.
+        existing = session.scalar(this_one)
+        if existing is None:  # pragma: no cover - some other key, and a real fault
+            raise
+        existing.retired_at = None
+        return existing
     return row
 
 

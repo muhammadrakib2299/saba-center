@@ -67,13 +67,14 @@ def device(session: Session) -> center.Device:
     )
 
 
-def keep(user: User, tokens: center.Tokens) -> None:
+def keep(user: User, tokens: center.Tokens, *, given_at: datetime | None = None) -> None:
     """The gateway answered: seal its refresh token, hold its access token, note the contact.
-    The vault must be open."""
+    The vault must be open. ``given_at`` is when it answered, where that was not just now: an
+    access token's life runs from then."""
     user.center_refresh_enc = secret_box.encrypt(
         tokens.refresh_token, table="users", column="center_refresh", row=user.id
     )
-    renew = utcnow() + timedelta(seconds=max(0, tokens.expires_in - 60))
+    renew = (given_at or utcnow()) + timedelta(seconds=max(0, tokens.expires_in - 60))
     _access[user.id] = (tokens.access_token, renew)
     contacted(user)
 

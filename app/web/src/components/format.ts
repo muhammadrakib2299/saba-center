@@ -26,6 +26,53 @@ export function duration(seconds: number): string {
   return `${shown} ${rounded === 1 ? one : many}`;
 }
 
+/** `26 Dec 2026` — the day a row happened, unambiguous about the month. */
+export function dayLabel(value: string): string {
+  return new Date(value).toLocaleDateString("en-GB", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+/** `13:59` — 24-hour, because a sale at 01:12 and one at 13:12 are different sales. */
+export function timeLabel(value: string): string {
+  return new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+/** `26 Dec 2026, 13:59`, in this PC's time — the one way a whole moment is written. It was
+ *  written in three, and in UTC in the middle of the server's sentences (`pcTime`). */
+export function momentLabel(value: string | number | Date | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return "—";
+  const iso = when.toISOString();
+  return `${dayLabel(iso)}, ${timeLabel(iso)}`;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const LONG_UTC = /\b(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?: UTC|Z)/g;
+const SHORT_UTC = /\b(\d{2}) ([A-Z][a-z]{2}) (\d{2}):(\d{2})(?: UTC|Z)/g;
+
+/** The server's sentence with its times in this PC's time. The server does not know which that is,
+ *  so it writes UTC and says so: `2026-12-26 14:05 UTC`, or `26 Dec 14:05 UTC` for a time that is
+ *  near, which has no year and is taken as the nearest one. A time without a day is left alone. */
+export function pcTime(sentence: string, now: number = Date.now()): string {
+  return sentence
+    .replace(LONG_UTC, (_whole, year, month, day, hour, minute) =>
+      momentLabel(Date.UTC(+year, +month - 1, +day, +hour, +minute)),
+    )
+    .replace(SHORT_UTC, (whole, day, month, hour, minute) => {
+      const index = MONTHS.indexOf(month);
+      if (index < 0) return whole;
+      const thisYear = new Date(now).getUTCFullYear();
+      const near = [thisYear - 1, thisYear, thisYear + 1]
+        .map((year) => Date.UTC(year, index, +day, +hour, +minute))
+        .sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0];
+      return momentLabel(near);
+    });
+}
+
 /** `text` without `name` at its start (and the verb after it) or after a preposition. */
 function withoutName(text: string, name: string): string {
   const lower = text.toLowerCase();

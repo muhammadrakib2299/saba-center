@@ -63,7 +63,10 @@ def _moment(value: str) -> datetime:
 def onboarding_status(
     session: Session = Depends(db_session), _: str = Depends(require_operator)
 ) -> OnboardingOut:
-    """Which of the six steps from an empty app to a live sale are done."""
+    """Which of the six steps from an empty app to a live sale are done.
+
+    The first read that finds both connections in also writes down that the setup is finished
+    (`setup_done_at`), once. Nothing else is changed by it."""
     return OnboardingOut(**onboarding.status(session))
 
 

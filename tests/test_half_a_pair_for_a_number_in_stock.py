@@ -23,6 +23,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
+from a_pair import key_of
 from sqlalchemy import select
 
 from app.server import worker
@@ -50,7 +51,8 @@ WITH, LONE = "19998887770", "19998887771"
 THE_PASSWORD = "the registrator's own cloud password"
 
 
-def _forge_session(folder: Path, phone: str, key: bytes = bytes(range(256))) -> None:
+def _forge_session(folder: Path, phone: str) -> None:
+    """With a key of its own, as real sessions have: two files with one key are one session."""
     path = folder / f"{phone}.session"
     con = sqlite3.connect(path)
     con.execute(
@@ -59,7 +61,7 @@ def _forge_session(folder: Path, phone: str, key: bytes = bytes(range(256))) -> 
     )
     con.execute("CREATE TABLE version (version INTEGER)")
     con.execute("INSERT INTO version VALUES (7)")
-    con.execute("INSERT INTO sessions VALUES (2, '149.154.167.51', 443, ?, NULL)", (key,))
+    con.execute("INSERT INTO sessions VALUES (2, '149.154.167.51', 443, ?, NULL)", (key_of(phone),))
     con.commit()
     con.close()
 

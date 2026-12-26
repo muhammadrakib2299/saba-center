@@ -1314,3 +1314,69 @@ assumed, and what to do differently next time.
   same to the service. Pass on what was said (`exclude_unset`).
 - **Two switches that only work together are one switch.** The second is only ever the reason why the first does
   nothing. And the question before it must name what both allow.
+
+## 62. What the page works out from fifty rows is not about the list (2026-12-26)
+
+- **A total, an order or a filter made in the browser is about the page in hand.** It is right until the stock is
+  longer than a page, so it passes every try on a small copy. Ask of each figure: of what is this the count?
+- **Two answers to one question part sooner or later.** *Ready* and the run's own refusal, the row's state of a sale
+  and the filter's. One function, or a test that asks both and compares.
+- **A button that is always refused is a wrong sentence.** Let the row carry the server's reason, from the rule that
+  refuses, and the button can say it.
+- **`pytest … | tail` ends with tail's exit code.** Write pytest's own (`echo "rc=$?"` right after it, with the output
+  in a file), and read the lines that say FAILED. A 0 from a pipe is no result.
+- **A test that compares two answers has to reach the question.** With no script on its buyer, the run gave another
+  reason first. Check which reason was given, not only that there was one.
+- **Something nobody can see still takes room.** An invisible button held two lines at 28 px each. Measure the
+  tallest thing in the cell before looking for padding.
+- **A click goes to what holds both ends of the press.** Text chosen in a panel and let go outside it is a click on
+  the ground behind it. Remember where the press began.
+
+## 63. A preview that has its own rules is a second program (2026-12-26)
+
+- **Let the preview ask the function that does the work.** The pre-scan and the import had each their own answer to
+  *is this number new?*, and they parted in three cases. Neither was wrong by itself.
+- **A file's name is what somebody called it.** Windows adds ` (1)` to a copy, and the digits of that are digits. When the
+  file says inside who it is, hold the two against each other.
+- **A state that nothing leaves is a defect, also when the state is right.** *No exit, so not dialled* was correct, and
+  nothing ever gave it one. Ask of each refusal: what ends it?
+- **What a program skips, it has to say.** A folder too deep and a folder that could not be opened looked like an empty one.
+- **A test that fails on the other system only may be a test that never did its work there.** `SO_LINGER` takes two
+  shorts on Windows and two ints on Linux. The call was refused, the helper's thread ended without a word, and the
+  line that should have been reset was silent. A helper on a thread must not fail in silence.
+- **A test that needs a package the PC does not have should say so** (`importorskip`). Four red lines at every run teach
+  people to read past red lines.
+
+## 64. Figures side by side are read as a sum (2026-12-26)
+
+- **Numbers in a row are added up by whoever reads them.** *41 · 30 · 5 · 9* over 50 was right four times and wrong together. Show
+  parts of one total, let one part be *the rest*, and test that they add up.
+- **A figure that is a link has to open that many.** The count was the server's and the link was the page's, and they were two
+  questions. Ask both in one test, with one row in every state there is.
+- **Press everything once.** 660 tests were green with a link that opened an empty list. A script that pressed each figure and read the
+  answer found it in two minutes.
+- **An animation says that somebody moved something.** Let it run for a press and not for an answer that comes in.
+- **A colour has a meaning in each theme.** The accent is orange in one and red in the other, and red is *dead*.
+- **An ID that follows from the row needs no column,** as long as no row is ever deleted. Say so where the rule is, or somebody will
+  add a delete.
+- **A proposed fix is a guess until it is measured.** A review named `locationbar.visible` to tell the app's own window from a tab.
+  It is true in both, in Chrome and in Edge, and the fix would have taken the close button away for good.
+- **After a behaviour is changed on purpose, the older tests of it are found by the whole suite only.** Two still asked for the
+  old words, and the files run by hand beside each change had not shown it.
+
+## 65. What a refusal writes is taken back with it (2026-12-26)
+
+- **An error takes the transaction back, and what the error was meant to cost goes with it.** Five wrong PINs forgot the key's copy and
+  wrote five rows, and the 401 that said so undid all of it. Commit what a refusal takes before it is raised.
+- **A test with a session of its own does not see that.** It calls the service, looks in the same session, and finds the row. For
+  anything that is refused, go through the route and look from outside.
+- **A rule in a decision is not code.** *A session is held once* was decided, written down and ticked, and nothing did it. For each
+  sentence of a decision, name the test.
+- **What made a defect harmless can be the next thing mended.** A copied session was an account that nothing could dial, until every
+  account was given an exit. Ask of each mend: who was safe because this did not work?
+- **Made-up things that are all alike hide what tells the real ones apart.** Every session in two test files had the same key, so no
+  test about copies could have failed. Give each what the real one has of its own.
+- **3,726 green tests, and two faults that would have cost accounts.** Readers who had not written the change found both, by trying it:
+  names nobody had thought of, a second window, a read held open. Let them read before the push, not after.
+- **A pass with a limit, and rows it can only refuse, stops at the first 25 of those.** Take first what can be done.
+- **Look for every place that keeps an answer.** *Shown once* was true of the screen, and a table for repeated requests kept it for a day.

@@ -213,7 +213,7 @@ exit. Rows migrated from before the change carry the literal fingerprint `legacy
 | `other_sessions` / `other_sessions_at` | INTEGER / TEXT | How many authorizations **besides ours** were live at the last verification, and when that was counted. **This is what a buyer refuses to pay for** — TG GET's *"you have an active session you haven't logged out from"* is about the registrator's login, not ours (**D46**, **B7b**). Read on the same dial as the snapshot, never allowed to change a verdict. `NULL` means nobody has looked, which is a different fact from `0` and is drawn differently. Acted on since **D57**: the other devices are signed out *before* a hand-over, from the account's own connection, never after one |
 | `other_sessions_detail` | JSON | The other devices themselves — `device`, `app`, `ip`, `country`, `created_at`, `active_at` per entry, as Telegram's own Devices screen lists them. What turns "1 other session" into a registrator's tablet with a date. No secret in it (**D57**) |
 | `session_created_at` | TEXT | When *our* session on this account was created, as Telegram lists it. Telegram lets a session end the others only once it is a day old, so this plus 24 h is when a shared account can be made ours alone (**D57**) |
-| `waiting_until` | TEXT | When a *Waiting* fate ends. Set with the fate — a sessions reset Telegram will allow from then, a cloud-password reset that completes then — and read by the hourly `possession_sweep`, which puts the account back and re-checks it. Indexed; `NULL` on every other row |
+| `waiting_until` | TEXT | When a *Waiting* fate ends. Set with the fate — a sessions reset Telegram will allow from then, a cloud-password reset that completes then — and read by the hourly `possession_sweep`, which puts the account back and re-checks it, or holds it when a buyer may have it (**D98**). Indexed; `NULL` on every other row |
 | `waiting_kind` | TEXT | *What* it waits for, so the sweep knows what to do on the day: `sessions` (release, sign the other devices out — **D57**) · `twofa_reset` (ask Telegram again; only its *ok* puts the account back — **D59**) · `NULL` (a date the operator typed; release and re-verify) |
 | `scrubbed_at` | TEXT | When this account was last **cleared back to what a fresh signup looks like** — photos, bio, last name, username, contacts, drafts, chat history, block list and the other devices, gone *at Telegram* (**B37**, **D68**). Not a sign-out: the credential is untouched and the account stays as sellable as it was. The date is here because the profile columns beside it are emptied by the same pass, and a cleared username is a different fact from a number that never had one |
 | `held_reason` | TEXT | the `keep/` policy, finally written down (**M7**) |
@@ -472,7 +472,9 @@ the number, it makes starting idempotent, and on record it is **reused** rather 
 second offer — one hand-sale is one row. `release_abandoned_sales` closes one older than an hour,
 because closing the browser tab makes a reservation by accident: `aborted`, or — once a login
 code was read for it — `needs_attention` with `error_code = manual_sale.closed_after_code` and
-the account `held` (**D98**, amended). Start-up recovery leaves a reservation alone.
+the account `held` (**D98**, amended). One that ends in *Dead*, *Banned*, *Frozen* or *Deleted* after a
+code is `aborted`, and is opened again in the same way when its number would otherwise come back into
+stock by itself (`manual_sales.ask_again`). Start-up recovery leaves a reservation alone.
 
 `sign_out_required` means *a sign-out is owed on this offer*, not *this buyer demands one*: the
 automated path writes `interpreter.sign_out_required or requires_sign_out` and the manual path

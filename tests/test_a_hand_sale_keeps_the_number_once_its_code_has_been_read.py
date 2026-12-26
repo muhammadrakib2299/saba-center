@@ -44,7 +44,13 @@ from test_the_buyers_own_sign_in_is_never_ended import (
 )
 
 from app.server.domain.errors import ConflictError
-from app.server.domain.states import Availability, OfferStage, OfferState, Verdict
+from app.server.domain.states import (
+    AccountDisposition,
+    Availability,
+    OfferStage,
+    OfferState,
+    Verdict,
+)
 from app.server.infra.db import utcnow
 from app.server.infra.models import Buyer, Offer, Sale
 from app.server.services import (
@@ -204,12 +210,18 @@ async def test_closing_the_drawer_before_any_code_gives_the_number_back(env):
 
 
 async def test_a_fate_the_operator_recorded_is_kept_when_the_drawer_closes(env):
-    """The drawer can end with the number marked frozen or banned. Closing it leaves that."""
+    """The drawer can end with the number marked frozen or banned. Closing it leaves that.
+
+    The fate is what closes the offer (**D42**). Set aside with none, the offer waits for a
+    person since 2026-12-26 (**D98**):
+    `test_a_wait_that_ends_does_not_sell_a_number_a_buyer_may_have.py` holds that.
+    """
     _open(env)
     await _read_the_code()
     with env["sf"]() as session:
         _, account = _rows(session)
         account.availability = Availability.QUARANTINED
+        account.disposition = AccountDisposition.FROZEN
         session.commit()
 
     with env["sf"]() as session:

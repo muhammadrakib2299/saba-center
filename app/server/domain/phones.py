@@ -120,6 +120,15 @@ def mask(phone: str) -> str:
     return f"{phone[:5]}…{phone[-3:]}"
 
 
+def mask_in(text: str, phone: str) -> str:
+    """``text`` with ``phone`` in it as :func:`mask` shows it, however its digits are spaced.
+
+    For a buyer's own words about a number, where the number itself is known: only that number is
+    looked for, so a date or a price beside it is left as the buyer wrote it.
+    """
+    return re.sub(r"[\s().-]*".join(map(re.escape, phone)), mask(phone), text)
+
+
 @dataclass(frozen=True, slots=True)
 class ResolvedCountry:
     iso: str | None

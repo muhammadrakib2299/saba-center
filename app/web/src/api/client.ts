@@ -378,11 +378,13 @@ export const api = {
 
   /** *Release* of numbers a buyer may be signed in to, once a person has read the buyer's chat
    *  and answered that the buyer does not have them. The server keeps that word on the trail;
-   *  without it the same release comes back skipped (`account.with_a_buyer`). */
-  releaseFromABuyer: (phones: string[]) =>
+   *  without it the same release comes back skipped (`account.with_a_buyer`). *Waiting* is a
+   *  release with a date, and takes the same word. The move has no default: left out, a person's
+   *  *Waiting* would be sent as a release. */
+  releaseFromABuyer: (phones: string[], move: "release" | "waiting") =>
     request<BulkResult>("/accounts/bulk", {
       method: "POST",
-      body: JSON.stringify({ action: "release", phones, buyer_does_not_have_it: true }),
+      body: JSON.stringify({ action: move, phones, buyer_does_not_have_it: true }),
     }),
 
   /** *Change proxy → From a proxy account*, before it is pressed: every proxy account exits can
@@ -456,7 +458,8 @@ export const api = {
       method: "POST",
     }),
   /** Closing a hand-sale gives the number back — unless a login code was read for it. Then
-   *  the buyer may be signed in, the number is held, and `detail` is the sentence to show. */
+   *  the buyer may be signed in: the number is held, or stays where the person put it, and
+   *  `detail` is the sentence to show. */
   cancelManualSale: (phone: string) =>
     request<{ cancelled: boolean; availability: string; detail?: string | null }>(
       `/accounts/${phone}/manual-sale/cancel`,

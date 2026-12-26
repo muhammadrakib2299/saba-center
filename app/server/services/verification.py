@@ -809,6 +809,32 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
         if wrong_number and availability in (Availability.SELLABLE, Availability.LOCKED_2FA):
             availability = Availability.QUARANTINED
 
+        # Telegram's answer is not the buyer's (**D98**). *Alive* is about our own session, and a
+        # buyer that has had the login code can have one beside it. So a number on its way back
+        # into stock is held while nobody has said what became of its hand-over. Asked here
+        # because every job that brings a number back ends here: the daily check of one filed
+        # *Dead*, the end of a cloud-password removal, the hourly pass over silent accounts, an
+        # import over a dead session. Each of them put it on sale (2026-12-26). It does not go
+        # behind a password either: the password can be the buyer's own, and that place resets it.
+        #
+        # One that is for sale is not asked about: it was asked about on its way there.
+        unanswered = None
+        if (
+            result.outcome is VerifyOutcome.ALIVE
+            and availability in (Availability.SELLABLE, Availability.LOCKED_2FA)
+            and account.availability is not Availability.SELLABLE
+        ):
+            unanswered = possession.unanswered_offer(session, account)
+        if unanswered is not None:
+            possession.hold_for_an_answer(
+                session,
+                account,
+                unanswered,
+                because="Telegram says that the account is alive",
+                actor=owner,
+            )
+            availability = Availability.HELD
+
         if result.identity is not None:
             account.telegram_user_id = result.identity.user_id or account.telegram_user_id
             if result.identity.username:
@@ -912,9 +938,11 @@ async def verify_account(phone: str, *, owner: str = "worker") -> VerificationRe
             from . import cloud_password as cloud_password_service
 
             cloud_password_service.held_found_at_verification(session, account, actor=owner)
-        log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=result.detail)
+        # Whoever asked reads why the number is not for sale, where there is a reason to give.
+        detail = result.detail if unanswered is None else account.held_reason or ""
+        log.info("verify.done", phone=phone, outcome=result.outcome.value, detail=detail)
         return VerificationReport(
-            phone, result.outcome.value, liveness.value, availability.value, result.detail
+            phone, result.outcome.value, liveness.value, availability.value, detail
         )
 
 

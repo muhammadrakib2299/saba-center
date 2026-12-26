@@ -158,7 +158,8 @@ Numbered so code and tests can cite them.
   and were two screens. It is still not stock: `quarantined` is outside every sellable count and
   every run's pre-flight. And it is not final: the same **B3** sign-in that admits an account
   clears a `dead`/`banned` fate if the number is ever registered again — while every other fate
-  outranks a fresh sign-in, the way a held account stays held. **[O → R]**
+  outranks a fresh sign-in, the way a held account stays held. A number a buyer may have is then
+  held, not sold (**D98**). **[O → R]**
 - **B4** Country comes from the phone number via a real E.164 library; the sidecar's
   `reg_country` is provenance only (it contains `107`, `117`, `70`, `78` and one `?`). **[E]**
 - **B37** **An account may be cleared back to what a fresh signup looks like, and that is not

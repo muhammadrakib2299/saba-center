@@ -476,7 +476,8 @@ POST   /accounts/{phone}/verify  → 202 task; also fetches the profile photo an
                                  with `disposition = dead`/`banned` and Telegram's own sentence
                                  in `notes`, the pair still in the vault. The way back is this
                                  same endpoint — a number that signs in again loses that fate
-                                 and becomes sellable, while any *other* fate (a buyer's
+                                 and becomes sellable, or `held` when a buyer may have it
+                                 (**D98**), while any *other* fate (a buyer's
                                  refusal, **D62**) outranks a fresh sign-in and stands.
                                  409 for an account with **no exit** (`account.no_exit`, **D99**):
                                  the dial would leave from this machine's own IP. A task that
@@ -566,6 +567,7 @@ POST   /accounts/{phone}/cloud-password/reset
                                  account as Waiting · `twofa_reset` with the date; the hourly
                                  sweep asks again on the day, and Telegram's *ok* puts it
                                  back sellable and re-verified. 409 for a sold account, one
+                                 a buyer may have (**D98**), one
                                  with no password, one filed **frozen** or one with no API
                                  credentials (§258), an unverified/non-2FA row, an active
                                  account operation, or an already active reset timer. Requires
@@ -591,7 +593,8 @@ GET    /accounts/recovery/2fa/batches/{batch_id}
                                    operator review. Includes no password or session material.
 POST   /accounts/{phone}/cloud-password/cancel
                                  → 202 task. Withdraws a pending reset; the account goes back
-                                 to `locked_2fa`. 409 when nothing is pending
+                                 to `locked_2fa`, or to `held` when a buyer may have it
+                                 (**D98**). 409 when nothing is pending
 GET    /accounts/{phone}/photo   the stored profile photo as image/jpeg, no-store.
                                  404 is a real answer and the drawer draws it
 GET    /accounts/{phone}/files   both of the account's own files, read from the vault at
@@ -625,7 +628,9 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  hold · release · quarantine · frozen · banned · dead ·
                                  deleted · waiting · duplicate. `until` is
                                  for `waiting` only: when the wait ends, and the hourly
-                                 sweep puts the account back on that date (**D57**).
+                                 sweep puts the account back on that date (**D57**), or to
+                                 `held` when a buyer may have it and nobody has said
+                                 otherwise (**D98**).
                                  `refresh_exit` gives an unreachable account a fresh kookeey exit
                                  (a new IP in its own country) and re-verifies it — a proved
                                  sign-in turns it sellable on its own. The six fates set an
@@ -674,7 +679,8 @@ POST   /accounts/bulk            {action, phones[], reason?, until?, line?, kind
                                  progress keeps its fates and `quarantine` — its drawer's own
                                  buttons — and skips `hold` and `release`. A `release` of a
                                  number with an open offer (held, or set aside after it: a
-                                 sign-out owed, an answer nobody could read — **D98**) is
+                                 sign-out owed, an answer nobody could read — **D98**), and
+                                 `waiting` on one, which ends on sale by itself (2026-12-26), is
                                  skipped with `account.with_a_buyer` unless
                                  `buyer_does_not_have_it` is true: a person's word, kept on the
                                  trail as `account.released_from_a_buyer` with the offer, which
@@ -811,7 +817,11 @@ POST   /accounts/{phone}/manual-sale/cancel  closes a hand-sale that was not rec
                                              `cancelled:false` when there was nothing to
                                              close — not an error. Never overrides a fate
                                              recorded meanwhile: an account the operator
-                                             marked frozen stays frozen. The
+                                             marked frozen stays frozen. One filed `waiting`,
+                                             `duplicate` or with no fate after a code stays
+                                             there too, and its offer still waits for a person
+                                             (2026-12-26): none of those three is an answer
+                                             about the buyer. The
                                              `release_abandoned_sales` job does the same for a
                                              reservation older than an hour, since closing the
                                              tab reserves an account by accident
@@ -1616,7 +1626,15 @@ POST   /sales/{id}/adjust        {delta_cents, reason} — a signed row, never a
                                  *Correct this sale*, in the same dialog as the receipt (5c-3).
                                  No UI door since 2026-09-01: the Sales actions column is
                                  verify/unverify only, by request
-GET    /sales/export.csv         ?from=&to=&seller=   (no secrets; phones masked by default);
+GET    /sales/export.csv         ?from=&to=&seller=&reveal=   (no secrets; phones masked by
+                                 default, in the buyer's words (`raw_line`) too; `reveal=true`
+                                 gives both whole). **`paid_cents` adds up to the page**
+                                 (`net_cents` of the summary): corrections included, 0 for a
+                                 refused sale, blank where no figure was ever stated. Until
+                                 2026-12-25 it was the booked figure of every sale, which is
+                                 `booked_cents` now. `status` is the word `/sales` takes, so
+                                 what is owed can be told from what is credited; with it came
+                                 `corrections_cents` and `rejected_at`, all four at the end;
                                  `seller` takes the list's shapes, so the file is the page —
                                  and it carries `sold_by` beside `buyer` for the same reason,
                                  a column the table shows and the file omits being a file that
@@ -2368,7 +2386,7 @@ Also added across auth, inventory, prices, imports, AI, hub, and MCP (`app/serve
 
 * **Kept sign-in & browser sign-in (`auth.py`, D208/D210):** `POST /auth/resume` (5-digit PIN resume when *Keep me signed in* is active), `POST /auth/device/start`, `GET /auth/device/callback`, `GET /auth/device/status`, `POST /auth/device/claim`, `POST /auth/device/cancel`.
 * **Desktop read-only profile (`me.py`, D236):** `PATCH /me` and profile mutation routes return `409 site_only` on a PC (`center.sabamobela.com` owns account settings).
-* **Inventory multi-select & immediate 2FA removal (`accounts.py`, 2026-11-29 `bbd2c4d5`):** `GET /accounts/facets` (disjunctive per-axis counts), `POST /accounts/{phone}/cloud-password/remove` (queues `remove_cloud_password` in `interactive`, returns `202`), plus multi-select/date-range query params on `GET /accounts` and `GET /accounts/export.csv` (`twofa`, `import_ids`, `proxy_health`, `proxy_provider`, `reg_outcome`, `has_notes`, `blocker`, `sold_to`, `sold_by`, `sale_status`, `imported_from`, `imported_to`, `registered_from`, `registered_to`, `sold_from`, `sold_until`).
+* **Inventory multi-select & immediate 2FA removal (`accounts.py`, 2026-11-29 `bbd2c4d5`):** `GET /accounts/facets` (disjunctive per-axis counts), `POST /accounts/{phone}/cloud-password/remove` (queues `remove_cloud_password` in `interactive`, returns `202`; 409 for a number a buyer may have, **D98**), plus multi-select/date-range query params on `GET /accounts` and `GET /accounts/export.csv` (`twofa`, `import_ids`, `proxy_health`, `proxy_provider`, `reg_outcome`, `has_notes`, `blocker`, `sold_to`, `sold_by`, `sale_status`, `imported_from`, `imported_to`, `registered_from`, `registered_to`, `sold_from`, `sold_until`).
 * **Realtime prices (`selling.py`):** `GET /prices/realtime`, `GET /prices/realtime/stream` (SSE), `GET /prices/realtime/{country}`.
 * **Resumable piece uploads & hub forwarding (`imports.py`, D198/D235):** `POST /imports/uploads`, `GET /imports/uploads/{upload_id}`, `PUT /imports/uploads/{upload_id}/zip`, `POST /imports/uploads/{upload_id}/files`, `POST /imports/uploads/{upload_id}/finish`, `DELETE /imports/uploads/{upload_id}`, `POST /imports/{import_id}/hub/send-again`.
 * **AI Assistant, Brief & Explain (`ai.py`, D221 & `734ade45`, server-only):** 15 endpoints under `/api/v1/ai/*` including `GET /ai/status`, `GET /ai/settings`, `PUT`/`POST`/`GET`/`DELETE /ai/providers/{name}*`, `PUT /ai/config`, `POST /ai/ask` (`mode: "fast"|"deep"`), `POST /ai/ask/stream` (`text/event-stream` SSE), `POST /ai/explain/{phone}`, `GET`/`POST /ai/brief`, `GET`/`DELETE /ai/threads*`.

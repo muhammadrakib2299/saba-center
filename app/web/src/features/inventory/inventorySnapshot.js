@@ -9,22 +9,28 @@ export function inventoryAccountsQueryKey(query) {
   return ["accounts", query];
 }
 
-function present(value) {
-  return value !== undefined && value !== null && value !== false && value !== "";
+/** What a query carries beside its filters: which page, how long, in what order. */
+const PAGING = new Set(["page", "page_size", "sort"]);
+
+/** *False* is a choice of its own — `stale=false` is *Fresh*, `has_notes=false` is *No note* —
+ *  and a filter nobody set is `undefined`. */
+function isSet(value) {
+  if (Array.isArray(value)) return value.length > 0;
+  return value !== undefined && value !== null && value !== "";
 }
 
+/**
+ * The filters a query carries, read off the query itself.
+ *
+ * A list of names stood here, and the column filters written after it were never added: what
+ * is ready, the exit, the dates, the notes. *Ready to sell now* was then taken for *Active
+ * Stock* alone, its 84 rows were held against that tab's 116, and the page said *Totals do not
+ * reconcile* for as long as the filter was on, with Verify, Sell and More off and *Refresh
+ * both* unable to end it (2026-12-26). A filter this file was never taught must leave the pair
+ * uncompared, never compared with the count of something else.
+ */
 function filtersFor(query) {
-  const filters = [];
-  for (const key of ["availability", "liveness", "disposition", "country"]) {
-    if ((query[key] ?? []).length > 0) filters.push(key);
-  }
-  for (const key of ["undispositioned", "twofa_waiting", "twofa_wall", "stale", "country_ambiguous", "ready"]) {
-    if (query[key] === true) filters.push(key);
-  }
-  if (query.has_2fa !== undefined) filters.push("has_2fa");
-  if (present(query.q)) filters.push("q");
-  if (present(query.import_id)) filters.push("import_id");
-  return filters;
+  return Object.keys(query).filter((name) => !PAGING.has(name) && isSet(query[name]));
 }
 
 /**

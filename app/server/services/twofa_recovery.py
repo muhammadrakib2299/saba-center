@@ -121,6 +121,12 @@ def _summary(session: Session, batch: TwofaRecoveryBatch) -> dict:
             elif task.state is TaskState.LEASED:
                 running += 1
                 item["status"] = "running"
+            elif task.state is TaskState.DONE and (task.result or {}).get("skipped"):
+                # The number was set aside, or a buyer may have it, before its turn came: nothing
+                # was asked of Telegram. It read *completed* (2026-12-26).
+                skipped += 1
+                item["status"] = "skipped"
+                item["reason"] = task.result.get("reason")
             elif task.state is TaskState.DONE:
                 if account and account.disposition in (
                     AccountDisposition.FROZEN,

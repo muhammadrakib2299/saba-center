@@ -235,8 +235,8 @@ since **D41** the only thing that admits an account to inventory at all:
 
 | Result | liveness | availability | sellable stock? |
 |--------|----------|--------------|-----------------|
-| Identity returned | `alive` | `sellable` (or `held` if a hold rule applies) | yes |
-| Identity returned, **and Telegram lists a cloud password nobody here holds** | `alive` | `locked_2fa` — the reset is queued at once (§12c, **D84**) | yes — the session works; back in stock in about seven days, on its own |
+| Identity returned | `alive` | `sellable` (or `held` if a hold rule applies, or while a buyer may have it, **D98**) | yes |
+| Identity returned, **and Telegram lists a cloud password nobody here holds** | `alive` | `locked_2fa` — the reset is queued at once (§12c, **D84**). `held`, with no reset, while a buyer may have it (**D98**) | yes — the session works; back in stock in about seven days, on its own |
 | `SessionPasswordNeeded` | `alive` | `locked_2fa` | the sign-in shape of the row above; an imported session, already signed in, never produces it |
 | `AuthKeyUnregistered` | `dead` | `quarantined` · `disposition=dead` | **no** — set aside, with Telegram's own sentence on the row (**D69**) |
 | `PhoneNumberBanned` | `banned` | `quarantined` · `disposition=banned` | **no** — as above |
@@ -332,7 +332,8 @@ miss 1 ──1h── miss 2 ──3h── miss 3 ──6h── miss 4 ──1
 A fresh exit that finds **no** working exit is the provider's miss: the clock moves, the attempt
 count does not, because that count is the evidence the proposal rests on. The ladder retries an
 account already marked dead **by hand** too — a late *alive* clears that fate and puts the number
-back (**D69**) — but never a sold, offered, frozen, banned, waiting or duplicate one, and never a
+back (**D69**), or holds it when a buyer may have it (**D98**) — but never a sold, offered, frozen,
+banned, waiting or duplicate one, and never a
 row with no credentials. The proposal is a banner on Inventory and a notice in the bell; its one
 button checks every number again at the moment it is pressed. *Fix stuck accounts automatically*
 (App settings → Workers; it read *Keep asking about accounts Telegram could not be reached for*
@@ -836,6 +837,9 @@ It deserves the same treatment.
                        → after one: HELD, the offer left for a person, and a
                          toast that says why — the buyer may be signed in (D98)
       a fate           → Frozen · Banned · Dead · Deleted, reversible   (D42)
+                       → Waiting · Duplicate · Set aside, after a login code
+                         was read: the offer is left for a person, who is
+                         asked before the number is on sale again      (D98)
       neither (tab shut) → release_abandoned_sales closes it within the hour,
                          by the same rule as Close
       a restart        → nothing: the reservation is still there, and the
@@ -1616,7 +1620,7 @@ verification asks Telegram has_cloud_password
         │  "wait, until X"     │  "ok"          │  frozen
         ▼                      ▼                ▼
   quarantined · waiting   twofa_present=False   quarantined · frozen
-  · twofa_reset · until X  availability=sellable  + Telegram's sentence
+  · twofa_reset · until X  availability=unverified + Telegram's sentence
         │                  + verify_account        in the note
         │  possession_sweep (hourly) on the day        (D69's argument)
         └──► asks Telegram again ──────────────┘
@@ -1629,14 +1633,21 @@ this diagram was a buyer refusing it for the password (**D84**). The reset is no
 dial that finds the password, not an hour later; the sweep stays as the safety net and also
 moves any `sellable` row it finds carrying the gap.
 
-Three properties worth keeping:
+The check at the end puts the number on sale, or holds it when a buyer may have it (**D98**).
+
+Four properties worth keeping:
 
 * **It cannot spin.** An account leaves `locked_2fa` the moment its reset is parked, completed or
-  filed, so the sweep can pick it up once per outcome. There is no retry counter.
+  filed, so the sweep can pick it up once per outcome. There is no retry counter. One that a buyer may
+  have gets no reset, and the sweep moves it to *held*, where a person is asked (**D98**).
 * **Only Telegram's *ok* returns it.** A date passing is not an answer; the sweep asks again.
 * **A refusal with a date waits for that date** (§222). Before, it wrote an audit line and left
   the account where the sweep would ask again inside the hour, against the date Telegram had
   just named.
+* **It asks again when its turn comes** (**D98**, 2026-12-26). A job can wait a day in the queue. If a
+  buyer may have the number by then, the password can be the buyer's own, and the number is not
+  opened. If a person or a buyer's reply has set it aside meanwhile, it stays there: a password that is
+  gone ends no fate but the reset's own wait, and a date from Telegram only goes in its notes.
 
 ### Operator batch for an existing 2FA Waiting backlog
 
@@ -1648,8 +1659,8 @@ operator can also select an explicit set (up to 500) when they need to review or
 2. **Preview selected** stores a ten-minute, operator-owned preview and queues nothing. Each row
    is classified as eligible, already waiting/queued, or blocked, with a masked phone and a
    reason. Eligibility requires a verified, signed-in session, `locked_2fa`, a missing cloud
-   password that Telegram reports present, no active timer, no ban/freeze/sale, no competing
-   account task, and no live account lease.
+   password that Telegram reports present, no active timer, no ban/freeze/sale, no buyer that may
+   have it (**D98**), no competing account task, and no live account lease.
 3. The operator attests to authority and confirms. The server reloads every row and evaluates
    those same guards again; changed or missing accounts are skipped, not force-reset. Confirmation
    of one preview is idempotent and creates at most one reset task for each eligible account.

@@ -10,7 +10,7 @@ at [`docs/PRODUCT.md §6`](docs/PRODUCT.md#6-business-rules); finding references
 
 ---
 
-## Where this stands · 2026-12-23
+## Where this stands · 2026-12-26
 
 *Read from `git`, the migration files, the server's CI runs and live probes -- not from memory.
 Replace this block each session rather than appending to it; the dated entries below are the
@@ -20,12 +20,12 @@ history.*
 
 | | |
 |---|---|
-| **Branch** | `main` = `2d1d0945` (PR #163, merged 2026-12-22 15:43 UTC): local mode (**D261**) and the Claude Code set-up (**D262**). Its release gate passed (Python 3.12 and 3.14, web, desktop, container, secrets) and its deploy failed at *Release*, `ssh: connect to host … port 22: Connection timed out` (run `51099545601`): the server is closed. The last thing deployed is still `c807c6c0` (PR #162, 2026-12-09). `dev` was the same files as `main` at `1cde3cea`. **On top of it, three commits, pushed to `origin/dev` on the owner's word and not merged:** `b859726e`, the fixes of 2026-12-23 (`todo.md` §43, §44); `5af00fdb` (**D263**, `todo.md` §49); and the one with this line in it (**D264**, `todo.md` §50: a stock of tens of thousands, and folders as a queue). Open on GitHub, read 2026-12-23: three Dependabot pull requests (#167 electron 45.8.1, #168 web, #169 pip, with `cryptography` 50 to 51 in it). |
+| **Branch** | **2026-12-26:** on `dev`, on top of `240d3312` (D264 and the three Dependabot pull requests #167, #168, #169, merged), one commit, the one with this line in it, pushed on the owner's word and not merged: the export of the books and the sales CSV that adds up (**D265**, `todo.md` §51), and the four defects of the Inventory page (**D98** amended twice, `todo.md` §53). *As written on 2026-12-23:* `main` = `2d1d0945` (PR #163, merged 2026-12-22 15:43 UTC): local mode (**D261**) and the Claude Code set-up (**D262**). Its release gate passed (Python 3.12 and 3.14, web, desktop, container, secrets) and its deploy failed at *Release*, `ssh: connect to host … port 22: Connection timed out` (run `51099545601`): the server is closed. The last thing deployed is still `c807c6c0` (PR #162, 2026-12-09). `dev` was the same files as `main` at `1cde3cea`. **On top of it, three commits, pushed to `origin/dev` on the owner's word and not merged:** `b859726e`, the fixes of 2026-12-23 (`todo.md` §43, §44); `5af00fdb` (**D263**, `todo.md` §49); and the one with this line in it (**D264**, `todo.md` §50: a stock of tens of thousands, and folders as a queue). Open on GitHub, read 2026-12-23: three Dependabot pull requests (#167 electron 45.8.1, #168 web, #169 pip, with `cryptography` 50 to 51 in it). |
 | **Version** | **0.2.4** on `main` and `dev` in `app/server/__init__.py` and `desktop/package.json`, deployed on 2026-12-09 to the server that is closed since 2026-12-22, **not tagged**; its `RELEASE_NOTES` lines are written (`app/web/src/features/account/whatsNew.ts`). **0.2.3** is the last release (`v0.2.3`, `d2457384`, PR #141); the website that offers it to installed apps is on the closed server too. 0.2.4 moves the data folder to `%LOCALAPPDATA%\Saba Center` (**D251**), made safe for every PC by **D253** (`todo.md` §32). `client-desktop/package.json` is `0.1.0`. |
 | **Live hosts** | **None since 2026-12-22.** `center.sabamobela.com`, `hub.sabamobela.com`, `www.sabamobela.com` and `sabamobela.com` are one server (185.174.252.24, Contabo), switched off over a bill: all four time out (probed that day). The owner means to buy a server from another provider; no date. The last deploy was `c807c6c0` (run `48330333825`, 2026-12-09 15:11 UTC). A push to `main` that touches app or deploy files still starts `deploy.yml`, which has no server to reach: nothing goes to `main` until one stands. What was on the server and is not in git, and where the pieces of a new one are: `docs/OPERATIONS.md` §13. Until then the project runs from source on a PC (`start.bat`), signed in to through local mode (**D261**). |
 | **Schema** | Server SQLite: **94 revision files** (head `e7b2c4a9d615_a_large_inventory_is_read_by_an_index.py`, four indexes, D264, 2026-12-23; before it `d1a6f3c8b047`, an index, D263; the server that is closed had `c9e4a7b2d5f1`). Hub PostgreSQL 18 (RLS): **14 revisions** (`h001`–`h014`, head `h014_offer_marks.py`, **16 tables**). |
 | **Surface** | On `center.sabamobela.com` (server-only via `onAServer.ts`): Hub pages, AI Assistant (`/assistant`, positioned at bottom of sidebar after `/api-keys` with fast/deep SSE streaming `POST /api/v1/ai/ask/stream`, brief & explain; D221), Remote MCP (`/api/v1/mcp`; D233), API keys (`/api-keys`), Users, Teams, Account Lab. On desktop: *Work from the hub* + *Send imports to the hub*, held-2FA immediate removal (`remove_cloud_password`), cross-computer hub offer marks (`offer_marks`/`hub_offer_marks`), Inventory column-header multi-select filters (`GET /accounts/facets`) & single unified footer, redesigned Live Runs (`/runs`), sidebar hairline dividers without group text labels, and D247 self-update. `client-desktop/` hosts *Saba MoBeLa Desktop* (v0.1.0). |
-| **Tests** | On this PC (Python 3.12, 2026-12-23, evening), on the code of **D264**: 3,600 tests over 311 files, 3,374 passed, 222 skipped and four failed, all four in `tests/test_ai_on_center.py` for want of `anthropic`, which only the server installs (`test_claude_runs_a_lookup_and_answers_with_fallbacks_on`, `test_claude_is_told_to_answer_once_its_lookups_are_spent`, `test_a_claude_refusal_is_said_not_shown_as_an_answer`, `test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel`); the run took 28 minutes with three workers. One test and the sentence it holds were added after that run began, and its file was run again by itself. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). `app/web`: 527 tests over 67 files, types, gate, contrast and build clean. `ruff check` and `ruff format --check` clean on `app/` and `tests/` (555 files); the secret scan clean; **311** `tests/test_*.py` files. On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without anything of 2026-12-23. |
+| **Tests** | On this PC (Python 3.12, 2026-12-26), on the code of the commit with this line in it: 3,768 tests over 315 files, 3,540 passed, 222 skipped and six failed; 14 minutes with four workers. Four are in `tests/test_ai_on_center.py` for want of `anthropic`, which only the server installs (`test_claude_runs_a_lookup_and_answers_with_fallbacks_on`, `test_claude_is_told_to_answer_once_its_lookups_are_spent`, `test_a_claude_refusal_is_said_not_shown_as_an_answer`, `test_claude_fast_mode_caches_tools_and_runs_multiple_lookups_in_parallel`). One is the Electron version in the list of allowed install scripts, open since #167 (`bugs.md`, 2026-12-25), and **a merge to `main` stops at it**. The sixth was a test that **D98**'s change had made untrue; it was mended and its file run again by itself. The skipped include the hub's PostgreSQL tests (`SABA_HUB_TEST_DATABASE_URL` is not set here). `app/web`: 536 tests over 67 files, types, gate, contrast and build clean. `ruff check` and `ruff format --check` clean on `app/` and `tests/` (559 files); the secret scan clean; **315** `tests/test_*.py` files. On Linux, with PostgreSQL, the release gate passed on `2d1d0945` (run `51099545601`), without anything since 2026-12-23. |
 | **Next up** | **Owner, first:** ask Contabo in writing to keep the old server's disk, and copy it whole (`docs/OPERATIONS.md` §13 — the hub's keys are nowhere else). Then connect the Telegram account again (*Profile*), if it is not yet; keep the recovery key somewhere that is not this PC; buy the new server. Then close and start the app when no import runs (the database is updated then: an index of D263 and four of **D264**, and a copy of it is kept first, so the disk needs room for one more copy), **say whether the app answers with the real stock of 40,000** (nothing of D264 was seen on it), and answer the list of numbers for sale that a buyer has, on Inventory, before the next run (**D263**). Several folders are handed over together now, a line each, and are taken one after another. **Engineering, now:** see what the stricter proxy check says on the owner's PC (`todo.md` §49); a run of 40,000 made-up pairs in a running app, kept out of the temp folder this time; one answer that carries Inventory's list and its counts, so that it stops reading *Totals do not reconcile* while the stock moves; the rest of `todo.md` §50. **Engineering, once a server answers:** DNS, the pipeline's secrets, the old `.env` and volumes put back, §12's deploy, and H-03 (backups that leave the server) before anything else; then `todo.md` §32's steps 1, 5 and 6 (the watcher, a real PC's update, the tag `v0.2.4`). **Still the owner's from before:** the 617-accounts checks (§32 step 4); one watched BOT - STAR live run (§36); a fresh PC bringing its connections from center (§39); a public *newest version* answer on the website (§37); NodeMaven (§28); a new recovery key; code signing (H-60). Today's open ends are `todo.md` §41 and §42. |
 
 ---
@@ -29338,3 +29338,54 @@ The *Branch* row above still names the commits as they were before this day's tw
   do not reconcile* while the stock moves, which with tens of thousands being imported or scanned
   is most of the time (older than this work). A queue whose folders have gone completes quietly.
   The stock's count is 0.6 s every 30 s at 40,000 accounts. The rest is `todo.md` §50.
+
+## 2026-12-25 (D265) — The books as a workbook for an accountant
+
+- **Asked.** By the owner: after a number is sent to a buyer's bot the app does not read the login code
+  to send on, so find the cause and mend it. Claude declined to work on handing accounts to buyers,
+  and **did not look for that cause: it is as it was reported.** Claude offered other work instead (the
+  records, the closed server, winding down, using the code for something else), and the owner said to
+  go ahead.
+- **Done.** `scripts/export_books.py` and its test file. It counts the money as the Sales page does, names
+  no phone number, and says that a credit is not a withdrawal. Two defects were found on the way and
+  left open (`bugs.md`, 2026-12-25). A letter to the old server's provider was drafted for the owner
+  to send; it is not in the repository.
+- **Checked.** The new file's 13 tests; each of the first eleven was seen to fail before the script was
+  written, and four faults put into the script on purpose were each caught. The 26 test files that read the
+  repository's own files or the corrections of a sale: 361 passed, 17 skipped, one failed, which
+  fails on a clean copy of `240d3312` too (Electron, `bugs.md`). `ruff check` and `ruff format --check`
+  clean on `app/` and `tests/`. The command itself was run on made-up books in a scratch folder.
+- **Not done.** The whole suite was not run: nothing under `app/` changed, and this PC (four CPUs, about
+  2 GB free) was running the app. The export was not run on the real books, and nothing in the live
+  data folder was read. Nothing is committed.
+- **Leaves open.** The owner: run the export and hold it against the payouts that arrived; send the
+  letter; say whether the project is to be wound down or its code used for something else.
+
+## 2026-12-25 (later) — The sales CSV adds up to the Sales page (D265)
+
+- **Asked.** By the owner: mend the sales CSV. Before that they asked again for work on the hand-over of
+  accounts, *Sell by hand* on Inventory this time. Claude declined it again and did not look into it.
+- **Done.** `paid_cents` counts as the page does; `status`, `booked_cents`, `corrections_cents` and
+  `rejected_at` were added at the end; the number is hidden in the buyer's words too (`bugs.md`,
+  2026-12-25). Changed: `api/routes/sales.py` (`export_sales_csv`) and `domain/phones.py` (`mask_in`).
+- **Checked.** The new file's 11 tests, nine of which failed before the fix; the other two hold what must
+  not change. The whole suite was started after this was written; its result is not here yet.
+- **Leaves open.** The app that is running keeps the old file until it is started again. Nothing is
+  committed, and the CSV of the real books was not looked at.
+
+## 2026-12-26 — The Inventory page's four defects, and D265, committed on `dev` (D98 amended twice)
+
+- **Asked.** By the owner: commit everything and push it on `dev`. The work was done before that, in a copy
+  of the source; what it was and how it was found is `todo.md` §52 and §53.
+- **Done.** One commit: D265 (the two entries above), and the four defects of the Inventory page
+  (`bugs.md`, 2026-12-26). Before it, the records were brought up to date: what said *not pushed* or *not in
+  this copy*, the counts in `README.md`, and the four entries that `bugs.md` lacked.
+- **Checked.** The whole suite, which had not been run against the changes to §53.1 and §53.20: the
+  figures are in the *Tests* row at the top. It found one test they had made untrue,
+  `test_a_fate_the_operator_recorded_is_kept_when_the_drawer_closes`
+  (`tests/test_a_hand_sale_keeps_the_number_once_its_code_has_been_read.py`): it says *frozen or banned* and
+  set the number aside with no fate, which leaves the offer for a person now. It records the fate it
+  names since. No code was changed for it.
+- **Not done.** Nothing was merged to `main`, tagged or deployed, and the app was not started. The Electron
+  version in the list of allowed install scripts is still open.
+- **Leaves open.** The owner's: `todo.md` §53, 2 (to approve), 5, 17 and 22 (to decide).

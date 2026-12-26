@@ -47,7 +47,7 @@ from ..domain.states import (
 )
 from ..infra.db import session_scope, utcnow
 from ..infra.logging import get_logger
-from ..infra.models import Account, Buyer, Offer, Task
+from ..infra.models import Account, AuditEvent, Buyer, Offer, Task
 from ..infra.telegram import Authorization, SessionTooYoung, account_frozen
 from ..infra.telegram.gateway import iso_utc
 from . import app_settings, audit, inventory, outcomes
@@ -187,7 +187,7 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
     "others" (**D46**), so ending them ends the sale: the buyer is signed out and never pays
     (review **S3**, 2026-11-11).
 
-    Three states say the number is with a buyer:
+    Four states say the number is with a buyer:
 
     * ``offered`` — a sale is in progress. A run takes possession itself, from its own
       connection, before its first message. The one thing left for a task is a **hand-sale
@@ -202,6 +202,14 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
       *inside* the sign-out door (``settling``: the sale written, the archive not verified).
       A number the operator is merely keeping has no such offer, and one a person released
       is ``sellable`` again: their word that the buyer does not have it.
+    * **set aside**, not checked yet, or behind a cloud password, while nobody has answered for
+      such an offer (:func:`unanswered_offer`). A fate says what became of the account, not who
+      is signed in to it, and neither does the place it waits in. Not asked until 2026-12-26,
+      so any fate filed on a held number let both buttons below end the buyer's own sign-in.
+
+    In the last two, a hand-sale that ended after its login code counts as well
+    (:func:`standing_offer`).
+
     * **not for sale, and a buyer has it** (**D140**): the books or the buyer's own chat say so
       (``inventory.who_has_it``), whether it was set aside for that or came in before anybody
       knew. Not asked until 2026-12-23, and *Sign out other devices* and *Clear all data* went
@@ -239,13 +247,17 @@ def with_a_buyer(session: Session, account: Account) -> str | None:
                 f"{account.phone} is being sold by hand to {_buyer_name(session, reservation)}, "
                 "and a login code has been read for it"
             )
-    elif account.availability is not Availability.HELD:
+    elif account.availability in (Availability.SELLABLE, Availability.SOLD):
         return inventory.who_has_it(account)
-    still_open = open_offer(session, account.phone, besides=reservation)
-    if still_open is not None:
+    if account.availability is Availability.OFFERED:
+        standing = open_offer(session, account.phone, besides=reservation)
+    elif account.availability is Availability.HELD:
+        standing = standing_offer(session, account.phone)
+    else:
+        standing = unanswered_offer(session, account)
+    if standing is not None:
         return (
-            f"{account.phone} is with {_buyer_name(session, still_open)} "
-            f"(offer #{still_open.id} is not closed)"
+            f"{account.phone} is with {_buyer_name(session, standing)} ({how_it_stands(standing)})"
         )
     return inventory.who_has_it(account)
 
@@ -308,28 +320,51 @@ def in_a_sale(session: Session, account: Account, *, ends_a_hand_sale: bool) -> 
 def a_buyer_may_have(session: Session, account: Account) -> Offer | None:
     """For a release: the offer that says a buyer may be signed in to this number, or ``None``.
 
-    The same open offer :func:`with_a_buyer` reads for a held number, asked of every state a
+    And for *Waiting*, which is a release with a date: when the date comes the number is on
+    sale (:func:`sweep`), so the click is asked what a release is (2026-12-26).
+
+    The same offer :func:`with_a_buyer` reads for a held number, asked of every state a
     release moves — so a fate filed first does not get round the question: a number a buyer
     has, set aside as a duplicate and then released, is still released from that buyer.
+
+    A verdict that ended a hand-sale is the person's own to take back while the row carries it:
+    *a misclick costs one click* (**D42**). So that sale is asked about here once something else
+    has taken the verdict's place, or when another offer is open and the question is asked
+    anyway. The one answer is then for both.
+
     ``sellable`` is already where a release goes, ``offered`` is :func:`in_a_sale`'s, and
     ``sold`` is settlement's.
     """
     if account.availability in (Availability.SELLABLE, Availability.OFFERED, Availability.SOLD):
         return None
-    return open_offer(session, account.phone)
+    from . import manual_sales  # it imports this module
+
+    its_verdict = account.disposition in manual_sales.IT_WILL_NOT_BE_SOLD
+    if its_verdict and open_offer(session, account.phone) is None:
+        return None
+    return standing_offer(session, account.phone)
 
 
-def refuse_a_release(session: Session, account: Account, offer: Offer) -> ConflictError:
+def refuse_a_release(
+    session: Session, account: Account, offer: Offer, *, waits: bool = False
+) -> ConflictError:
     """What a release of a number a buyer may have says before it is done.
+
+    ``waits`` is *Waiting*: the same end, on a later day, and the words say so.
 
     The buyer and the offer ride along as details, so the screen can ask the person by name
     without reading a sentence that changes the day a buyer is renamed.
     """
     buyer = _buyer_name(session, offer)
+    means = (
+        "When its wait ends it is back on sale and the next run can give it to another buyer. "
+        "Let it wait only once the buyer's chat says the buyer does not have it"
+        if waits
+        else "Released, it is back on sale and the next run can give it to another buyer. "
+        "Release it only once the buyer's chat says the buyer does not have it"
+    )
     return ConflictError(
-        f"{account.phone} is with {buyer} (offer #{offer.id} is not closed). Released, it is "
-        "back on sale and the next run can give it to another buyer. Release it only once the "
-        "buyer's chat says the buyer does not have it",
+        f"{account.phone} is with {buyer} ({how_it_stands(offer)}). {means}",
         code=WITH_A_BUYER,
         details={"buyer": buyer, "offer_id": offer.id},
     )
@@ -379,6 +414,10 @@ _NEVER_SIGNED_OUT = frozenset(
 )
 
 
+#: On the trail when a person says that the buyer of an open offer does not have the number.
+RELEASED_FROM_A_BUYER = "account.released_from_a_buyer"
+
+
 def released_from_a_buyer(session: Session, account: Account, offer: Offer, *, actor: str) -> None:
     """A person's word, on the trail: the buyer of this open offer does not have the number.
 
@@ -387,7 +426,7 @@ def released_from_a_buyer(session: Session, account: Account, offer: Offer, *, a
     """
     audit.record(
         session,
-        action="account.released_from_a_buyer",
+        action=RELEASED_FROM_A_BUYER,
         actor=actor,
         entity_type="account",
         entity_id=account.phone,
@@ -421,6 +460,104 @@ def open_offer(session: Session, phone: str, *, besides: Offer | None = None) ->
     if besides is not None:
         query = query.where(Offer.id != besides.id)
     return session.scalar(query.order_by(Offer.id.desc()).limit(1))
+
+
+def standing_offer(session: Session, phone: str, *, besides: Offer | None = None) -> Offer | None:
+    """The newest offer that says a buyer may have this number.
+
+    One that is still open (:func:`open_offer`), or a **hand-sale that ended after its login
+    code was read, with no sale recorded** (``manual_sales.ended_after_its_code``). *Dead*,
+    *Banned*, *Frozen* or *Deleted* in the sale window ends the sale (**D42**), because nobody
+    has a number that is gone. But the number can come back: Telegram says that it is alive, a
+    fresh pair is imported over it, a person moves it. Then that word is gone, and nothing else
+    says that the buyer, who has had a code, does not have it. It went back on sale (2026-12-26).
+
+    Read from the offers and the trail, and not marked on the row where the fate is dropped:
+    there are several such places, and each one that forgot was a way round the question.
+    """
+    from . import manual_sales  # it imports this module
+
+    ended = manual_sales.ended_after_its_code(session, phone)
+    still_open = open_offer(session, phone, besides=besides)
+    return max(
+        (offer for offer in (ended, still_open) if offer is not None),
+        key=lambda offer: offer.id,
+        default=None,
+    )
+
+
+def how_it_stands(offer: Offer) -> str:
+    """What is the matter with such an offer, for the sentence that names it."""
+    if offer.state is OfferState.ABORTED:
+        return f"offer #{offer.id} ended after a login code was read, and no sale was recorded"
+    return f"offer #{offer.id} is not closed"
+
+
+def unanswered_offer(session: Session, account: Account) -> Offer | None:
+    """The offer that says a buyer may have this number, while nobody has said otherwise.
+
+    A person's word leaves its offer open (:func:`released_from_a_buyer`), so an open offer
+    alone does not say that the question still is. The trail does. The word names the newest
+    offer that was open then, and it is about the number: it answers for that offer and for
+    every older one. An offer made after it is another hand-over, and a new question.
+
+    A hand-sale that is still open counts once a login code has been read for it. Before that
+    its buyer has nothing to sign in with, and what was open before it decides.
+
+    Asked where nobody is there to be asked: by the pass that ends a wait, by the check that
+    finds a number alive (``verification``), and of a number that is neither held nor for sale.
+    A *held* number is asked about any standing offer (:func:`with_a_buyer`).
+    """
+    from . import manual_sales  # it imports this module
+
+    own = manual_sales.open_reservation(session, account)
+    if own is not None and manual_sales.code_was_read(session, own):
+        own = None
+    offer = standing_offer(session, account.phone, besides=own)
+    if offer is None or offer.id <= answered_up_to(session, account.phone):
+        return None
+    return offer
+
+
+def answered_up_to(session: Session, phone: str) -> int:
+    """The newest offer that a person's word answers for, by its id. ``0`` where nobody has said.
+
+    The word is about the number, so it answers for every older offer too.
+    """
+    word = session.scalar(
+        select(AuditEvent)
+        .where(AuditEvent.action == RELEASED_FROM_A_BUYER, AuditEvent.entity_id == phone)
+        .order_by(AuditEvent.id.desc())
+        .limit(1)
+    )
+    return int((word.after or {}).get("offer_id") or 0) if word is not None else 0
+
+
+def hold_for_an_answer(
+    session: Session, account: Account, offer: Offer, *, because: str, actor: str
+) -> None:
+    """*Held*, where a release asks first: the buyer of this offer may have the number.
+
+    For what happens with nobody there and would have put it on sale (**D98**): a wait that is
+    over, Telegram's word that our own session is alive, a reset taken back. None of them is the
+    buyer's answer. ``because`` is which one it was. The buyer and the offer follow it, so the
+    row says whose chat to read. A hand-sale that had ended is opened again for that person.
+    """
+    if offer.state is OfferState.ABORTED:
+        from . import manual_sales  # it imports this module
+
+        manual_sales.ask_again(session, offer, actor=actor)
+    inventory.set_availability(
+        session,
+        account,
+        Availability.HELD,
+        reason=(
+            f"{because}, and {_buyer_name(session, offer)} may have this number (offer "
+            f"#{offer.id} is not closed); check the buyer's chat, then record the sale or "
+            "release the number"
+        ),
+        actor=actor,
+    )
 
 
 def _buyer_name(session: Session, offer: Offer | None) -> str:
@@ -751,6 +888,8 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
     A third list since 2026-11-11: the numbers **left alone** because a buyer has them
     (:func:`with_a_buyer`). *Held* is where a number in stock is kept and also where a
     handed-over one waits, and the reset used to be queued for both.
+
+    A wait can end for such a number too. Then it ends in *held* and not on sale (2026-12-26).
     """
     from ..worker import enqueue
 
@@ -772,6 +911,17 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
         # Back on sale it would be dialled, and nothing asks about a number that is on sale. It
         # stays where it is until the buyer gives it back or a person releases it (**D140**).
         if inventory.who_has_it(account) is not None:
+            left_alone.append(account.phone)
+            continue
+        # Nor does a date answer for a buyer (**D98**). The code went to one, nobody could read
+        # what it said, and no person has said since that it does not have the number. On sale,
+        # the next run could give it to a second buyer. So it is *held* again, where a release
+        # asks first, and it is not dialled.
+        offer = unanswered_offer(session, account)
+        if offer is not None:
+            hold_for_an_answer(
+                session, account, offer, because="the wait is over", actor="scheduler"
+            )
             left_alone.append(account.phone)
             continue
         # A cloud-password reset is not over on the day — Telegram has to be asked again, and
@@ -814,7 +964,9 @@ def sweep(session: Session, *, now: datetime | None = None) -> dict:
             )
         ).all()
         for account in shared:
-            if account.phone in queued or endable_at(account, now=now) is not None:
+            if account.phone in queued or account.phone in left_alone:
+                continue
+            if endable_at(account, now=now) is not None:
                 continue
             if with_a_buyer(session, account) is not None:
                 left_alone.append(account.phone)

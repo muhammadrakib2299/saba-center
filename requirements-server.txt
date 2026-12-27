@@ -4,5 +4,5 @@
 # code that uses them (app/server/services/ai, imported only on the server).
 -r requirements.txt
 
-anthropic==2.22.0     # Claude, through Anthropic's official SDK (services/ai/providers.py)
-google-genai==3.11.1   # Gemini, through Google's official SDK (services/ai/providers.py)
+anthropic==2.25.0     # Claude, through Anthropic's official SDK (services/ai/providers.py)
+google-genai==3.12.0   # Gemini, through Google's official SDK (services/ai/providers.py)
